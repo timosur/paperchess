@@ -24,14 +24,15 @@ backend dies with its parent; every start restores `gadget` in any case.
 #### Scenario: Backend killed
 
 - **WHEN** the backend process is killed while the board is connected
-- **THEN** the port ends up in `gadget` at the next start (the start-time restore covers any
-  exit, including one where no cleanup could run)
+- **THEN** the port ends up in `gadget`: when the backend's parent dies the kernel sends it
+  SIGTERM and its handler writes `gadget`, and the start-time restore covers whatever remains
 
 #### Scenario: App closed from the AppLoad UI
 
 - **WHEN** the user closes the app while the port is in `host`
-- **THEN** the backend notices the socket closing or the terminate message, writes `gadget`
-  and exits, and the port is in `gadget` when the app is gone
+- **THEN** the backend notices the socket closing, the terminate message or the SIGTERM it
+  gets from its parent's death, writes `gadget` and exits, and the port is in `gadget` when
+  the app is gone
 
 #### Scenario: Board unplugged
 

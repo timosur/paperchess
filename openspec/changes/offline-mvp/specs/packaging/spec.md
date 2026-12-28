@@ -34,8 +34,9 @@ the Stockfish binary with its licence files. The backend binary SHALL be built f
 `backend/entry` SHALL be a wrapper that writes `gadget` to the USB role file at start, runs
 the real backend with the socket path from argv[1], forwards SIGTERM to the backend, and
 writes `gadget` again when the backend exits. Because AppLoad stops the wrapper itself, the
-backend additionally exits by itself when its socket closes and dies with its parent; the
-start-time restore covers whatever remains.
+backend additionally exits by itself when its socket closes, and on the SIGTERM the kernel
+sends it when its parent dies — writing `gadget` on that path; the start-time restore is the
+fallback for whatever remains.
 
 #### Scenario: Wrapper covers a backend panic
 
@@ -49,9 +50,9 @@ start-time restore covers whatever remains.
 
 #### Scenario: Wrapper is killed
 
-- **WHEN** the wrapper itself is killed (AppLoad's close path stops that process)
-- **THEN** the backend dies with its parent, and the port is back in `gadget` at the next
-  start whatever happened before
+- **WHEN** the wrapper itself is killed (AppLoad's close path may stop that process)
+- **THEN** the kernel sends the backend SIGTERM because its parent died, the backend's
+  handler writes `gadget` and it exits, and the start-time restore covers whatever remains
 
 ### Requirement: Stockfish ships under its licence
 

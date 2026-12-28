@@ -115,7 +115,9 @@ Checked on 2026-12-28:
   so the app validates every move with `shakmaty` before sending it.
 - **Engine lifecycle:** the engine child is spawned with `PR_SET_PDEATHSIG` (SIGKILL) so it
   dies with the backend on every backend exit path, and the backend kills it explicitly on
-  clean shutdown and game end. No Stockfish process survives the app.
+  clean shutdown and game end. No Stockfish process survives the app. `PR_SET_PDEATHSIG`
+  fires when the **thread that spawned the child exits**, so the engine is spawned from the
+  long-lived main/controller thread (decision 9), never from a short-lived helper.
 - **Licence:** Stockfish is GPL-3.0-or-later (`src/Makefile` header of `sf_19`), compatible with
   this GPL-3.0 repository. The package ships the `stockfish` binary, a copy of the GPL-3.0 text
   and a `stockfish/SOURCE` file naming the exact source (tag `sf_19`, its commit) and build
@@ -181,30 +183,34 @@ wrapper is the process AppLoad stops on close**, and a SIGKILL of the wrapper ru
 would orphan the backend — possibly with the port still in `host`. The design therefore does
 not rely on the wrapper alone:
 
-1. **The backend exits by itself.** When its socket closes (AppLoad gone) or message `-1`
-   (terminate) arrives, it writes `gadget` to the role file, kills the engine, saves and
-   exits. The role file path is a config value (default
+1. **The backend exits by itself.** When its socket closes (AppLoad gone), message `-1`
+   (terminate) arrives, or it receives SIGTERM/SIGHUP, it runs the same exit path: write
+   `gadget` to the role file, kill the engine, save and exit. The signal handlers only set a
+   flag (or write to a self-pipe); the exit runs in the main loop, so the whole path is
+   testable. The role file path is a config value (default
    `/sys/devices/soc0/soc/30800000.aips-bus/30b20000.usb/ci_hdrc.0/role`, from
    `docs/chessnut-air.md`), set to a temporary file in tests — the "socket closed → gadget
-   written" path is unit-tested (tasks 8.2–8.3).
-2. **The backend sets `PR_SET_PDEATHSIG`** (SIGKILL) on itself at startup, so if the wrapper
-   dies for any reason — including SIGKILL from AppLoad — the backend dies too and cannot be
-   orphaned in `host`.
+   written" path is unit-tested (task 8.3).
+2. **The backend sets `prctl(PR_SET_PDEATHSIG, SIGTERM)`** on itself at startup, so if the
+   wrapper dies for any reason — including a SIGKILL from AppLoad, which runs no trap — the
+   kernel delivers SIGTERM to the backend, and the handler above writes `gadget` before the
+   backend exits. `PR_SET_PDEATHSIG` fires when the **thread that spawned the child exits**,
+   so the backend sets it on its long-lived main/controller thread — the same thread that
+   spawns the engine (decision 2).
 3. **`backend/entry`** is a `/bin/sh` wrapper (AppLoad execs it via QProcess, so a shebang
    script works) that writes `gadget` to the role file at **every start** (covers "next start
    after a crash" whatever happened before; the path and the reset-on-restart fact are from
    `docs/chessnut-air.md`), runs the real binary `backend/paperchess-backend "$@"`, forwards
    SIGTERM to it, waits, and writes `gadget` again when the backend exits (covers a backend
-   panic or a kill of the backend).
+   panic or a kill of the backend). It is the fallback, not the primary path.
 
-Coverage: panic ✔ (wrapper exit path), backend killed ✔ (wrapper exit path), app close ✔
-(backend self-exit via socket close; wrapper-killed case covered by PDEATHSIG + next-start
-restore — behaviour on app close is **(unverified)** until Manual check 10.10), disconnect ✔
-(backend writes `gadget`), next start ✔ (wrapper). Not covered and known: the wrapper being
-killed leaves `host` until the next start (restart also resets the role per
-`docs/chessnut-air.md`). What happens when the **tablet sleeps with the board connected** is
-unknown → Manual check 10.9. Whether the AppLoad-started backend may write the sysfs role file
-(the probe ran as root over ssh) is **(unverified)** → Manual check 10.11.
+Coverage: panic ✔ (wrapper exit path), backend killed ✔ (wrapper exit path), app close ✔ —
+whether AppLoad SIGTERMs or SIGKILLs the wrapper, the backend's PDEATHSIG (SIGTERM) + signal
+handler write `gadget`; what remains **(unverified)** is *how* AppLoad actually stops the
+process (which signal, wrapper or child) → Manual check 10.10. Disconnect ✔ (backend writes
+`gadget`), next start ✔ (wrapper, as fallback). What happens when the **tablet sleeps with the
+board connected** is unknown → Manual check 10.9. Whether the AppLoad-started backend may write
+the sysfs role file (the probe ran as root over ssh) is **(unverified)** → Manual check 10.11.
 
 ### 5. Move recognition on the board: a diff-against-accepted-position state machine
 
@@ -341,6 +347,17 @@ to `save.prev` before the new `save` is written (temp file → `fsync(file)` →
 to. Rotation on every save is deliberate: it costs one rename and guarantees the "previous
 save" is exactly one save older, with no separate policy.
 
+Three edge cases of the rotation are specified and tested (task 4.2):
+
+- **A damaged `save` is never rotated into `save.prev`.** After a fallback to `save.prev`,
+  the damaged `save` is deleted (or overwritten by the new game's first save), so the good
+  older save survives the fallback.
+- **A crash between the rotation and the new rename** leaves `save.prev` and no `save`. The
+  app continues **silently from `save.prev`** — no message; the user loses at most the move
+  since the last rotation, which is exactly the "crash during saving" guarantee.
+- **Neither file exists** (first start) — the app starts a new game **silently**, with no
+  message.
+
 **Message payloads** (types from decision 3, contents JSON):
 
 - `1` command: `{"cmd": "new", "colour": "white", "strength": 11}` ·
@@ -381,10 +398,12 @@ The backend runs a single controller loop: it owns the game state, asks the engi
 stdout is read on its own thread/reader, so a running search never blocks commands), reads
 the board device, and exchanges JSON messages with the frontend over the AppLoad endpoint
 (decisions 3 and 7). Every frontend command is answered while a search runs — the engine's
-reader thread delivers `bestmove` asynchronously into the loop. An integration test drives
-the whole backend through the endpoint with a fake board and the real `/usr/games/stockfish`
-(skip-with-message when missing): new game, move, engine reply, take back, resign, restore
-(task 6.1).
+reader thread delivers `bestmove` asynchronously into the loop. It is the long-lived thread
+that spawns the engine and sets the backend's own `PR_SET_PDEATHSIG` (decision 4). An
+integration test drives the whole backend through the endpoint with the real
+`/usr/games/stockfish` (skip-with-message when missing): new game, move, engine reply, take
+back, resign, restore (task 6.1); the board is wired and tested with a fake device in task
+8.6.
 
 ## Risks / Trade-offs
 
@@ -406,7 +425,7 @@ the whole backend through the endpoint with a fake board and the real `/usr/game
   **(unverified)**; task 9.1 reads rm-appload's build for its Qt version (Qt 6 confirmed in
   its own build), Manual check 10.2 settles it on the tablet.
 - [A held piece or transient reading could flash the screen] → piece-count rule and the
-  one-second mismatch delay (decision 5); tested in tasks 8.2–8.3, felt on the tablet in 10.6.
+  one-second mismatch delay (decision 5); tested in tasks 7.2–7.3, felt on the tablet in 10.6.
 
 ## Open Questions
 

@@ -29,13 +29,37 @@ during saving SHALL leave either the old or the new save, never a half-written o
 ### Requirement: A previous save is kept
 
 Before every save the app SHALL rotate the current save file to a backup (`save.prev`), so a
-damaged current save can fall back to the state one save earlier.
+damaged current save can fall back to the state one save earlier. A damaged `save` SHALL
+never be rotated into `save.prev`: after a fallback the damaged file is deleted or
+overwritten, so the good older save survives.
 
 #### Scenario: Rotation happens on every save
 
 - **WHEN** the game is saved twice
 - **THEN** the first save's content is found in the backup file and the newest content in the
   save file
+
+#### Scenario: Fallback does not destroy the backup
+
+- **WHEN** the app falls back to `save.prev` because `save` is damaged
+- **THEN** the damaged `save` is deleted or overwritten, and `save.prev` still holds the good
+  older game
+
+### Requirement: Missing save files start cleanly
+
+When the backup exists but the current save does not (a crash between the rotation and the
+new rename), the app SHALL continue silently from the backup. When neither file exists (first
+start), the app SHALL start a new game silently, with no message.
+
+#### Scenario: Only the backup exists
+
+- **WHEN** the app starts and finds `save.prev` but no `save`
+- **THEN** the game continues silently from `save.prev`, with no error message
+
+#### Scenario: First start
+
+- **WHEN** the app starts and finds no save files at all
+- **THEN** a new game starts silently, with no message
 
 ### Requirement: The game continues after close, sleep or crash
 
@@ -90,7 +114,7 @@ oversized — SHALL panic the app.
 The app SHALL keep its saved game in a data directory outside the AppLoad package folder
 (`/home/root/.local/share/paperchess/` on the tablet, configurable for tests), which survives
 reinstalling or updating the package, and SHALL not depend on any network or account for
-reading or writing it.
+reading or writing it. The directory SHALL be created on the first save.
 
 #### Scenario: Saved game without network
 
@@ -101,3 +125,8 @@ reading or writing it.
 
 - **WHEN** the AppLoad package folder is replaced by a new version of the package
 - **THEN** the saved game is still found and restored, because it lives outside the folder
+
+#### Scenario: Directory is created on first save
+
+- **WHEN** the app saves for the first time and the data directory does not exist
+- **THEN** the app creates it and the save lands in it

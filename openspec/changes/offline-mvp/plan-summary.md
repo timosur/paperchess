@@ -3,7 +3,7 @@
 Planning artifacts for the offline MVP (Stockfish + touch + Chessnut Air on the reMarkable 2).
 No code. Files: `proposal.md`, `design.md`, `specs/*/spec.md` (7 capabilities), `tasks.md`
 (10 sections, 50 tasks: 37 automated, 13 `Manual:` in section 10). `design.md` holds the full
-decision write-ups; this is the index. Revised after review round 1 (PAPER-3).
+decision write-ups; this is the index. Revised after review rounds 1 and 2 (PAPER-3).
 
 ## Decisions (one line each: reason + source)
 
@@ -53,12 +53,14 @@ decision write-ups; this is the index. Revised after review round 1 (PAPER-3).
     `QT += core gui qml quickcontrols2`; its CI installs `qt6-base-dev`, links
     `/usr/lib/qt6/libexec/rcc`), checked 2026-12-28. Whether our Qt 6 `resources.rcc` and
     `QtQuick` imports load in the installed AppLoad is **(unverified)** → task 9.1 + 10.2.
-11. **USB role: layered recovery, not the wrapper alone** — AppLoad stops the wrapper process
-    itself, so a SIGKILL of it runs no trap: the backend exits by itself on socket close /
-    terminate (writing `gadget`), sets `PR_SET_PDEATHSIG` so it dies with the wrapper, the
-    wrapper forwards SIGTERM and restores `gadget` on backend exit, and every start restores
-    `gadget` in any case. App-close behaviour **(unverified)** → 10.10. Source: review
-    finding 2; `docs/chessnut-air.md`.
+11. **USB role: layered recovery, the wrapper is the fallback** — AppLoad stops the wrapper
+    itself and may SIGKILL it, so: the backend sets `prctl(PR_SET_PDEATHSIG, SIGTERM)` on its
+    long-lived controller thread and installs SIGTERM/SIGHUP handlers (flag/self-pipe; the
+    exit runs in the main loop) — the exit path writes `gadget`, kills the engine, saves and
+    exits, and runs on socket close, message −1 or either signal; the wrapper forwards SIGTERM
+    and restores `gadget` on backend exit; every start restores `gadget`. Only *how* AppLoad
+    actually stops the process is **(unverified)** → Manual 10.10. Source: review findings
+    N1/N2; `docs/chessnut-air.md`.
 12. **Board move recognition = stable-position diff state machine with two safety rules** —
     stable = identical position in 3 consecutive reports (~10/s); only positions whose piece
     count is unchanged or one lower (capture) are judged, so a held piece never triggers
@@ -79,8 +81,12 @@ decision write-ups; this is the index. Revised after review round 1 (PAPER-3).
     oversized input never panics. Source: crates.io (checked 2026-12-28); review finding 5.
 15. **Save guarantee: rotate + fsync + rename + fsync(dir), outside the package folder** —
     `save` is rotated to `save.prev` before every save, then written temp → `fsync(file)` →
-    rename → `fsync(dir)`; stored in `/home/root/.local/share/paperchess/` (configurable for
-    tests) so a reinstall or update cannot replace it. Source: review finding 4.
+    rename → `fsync(dir)`; stored in `/home/root/.local/share/paperchess/` (created on first
+    save, configurable for tests) so a reinstall or update cannot replace it. Rotation edge
+    cases are specified and tested: a damaged `save` is never rotated into `save.prev`
+    (deleted or overwritten after fallback); a crash between rotation and rename continues
+    **silently** from `save.prev`; neither file (first start) starts a new game **silently**.
+    Source: review findings 4, N4, N7.
 16. **Board access: usbfs device behind a `BoardDevice` trait** — no `hidraw` on the tablet;
     `libc` ioctls find `2d80:8002` under `/dev/bus/usb`, detach `usbhid`, claim interface 0,
     interrupt transfers on 0x81/0x01, release and reattach; every error maps to "board
@@ -105,7 +111,7 @@ decision write-ups; this is the index. Revised after review round 1 (PAPER-3).
 | Sandbox-built Stockfish starts on tablet glibc | Manual 10.3; fallback in `ghcr.io/toltec-dev/rust:v4.0`, image checked by task 9.1 |
 | Stockfish size/memory on 1 GB tablet | Manuals 10.3–10.4 |
 | Qt 6 `resources.rcc` + `QtQuick` imports load in installed AppLoad | Task 9.1 (rm-appload source read: Qt 6 confirmed) + Manual 10.2 |
-| App close from AppLoad's UI restores `gadget` | Manual 10.10 |
+| App close from AppLoad's UI restores `gadget` | Signal path automated (8.3); how AppLoad stops the process settled by Manual 10.10 |
 | Backend may write the sysfs role file (probe ran as root) | Manual 10.11 |
 | LED byte/bit order | Task 7.1 decode/encode test + Manual 10.5 (light a2 only) |
 | Real partial refresh / ghosting on e-ink | Dirty-set model tested in 6.2; reality in Manual 10.12 |
@@ -124,21 +130,51 @@ decision write-ups; this is the index. Revised after review round 1 (PAPER-3).
    queen default.
 4. **Piece-in-the-air rule** — judge only positions with unchanged or one-lower piece count,
    and delay the mismatch text one second (design decision 5)? Recommendation: yes; trades a
-   slower mismatch report for a screen that never updates mid-move.
+   slower mismatch report for a screen that never updates mid-move. If the answer is **no**:
+   task 7.2 (drop the piece-count rule from the state machine) and task 7.3 (drop the
+   one-second delay; judge after the 3-report window) change.
 5. **Save rotation** — `save.prev` rotated on every save (design decision 7)? Recommendation:
-   yes; the fallback is then exactly one save older, at one rename per move.
+   yes; the fallback is then exactly one save older, at one rename per move. If the answer is
+   **no**: task 4.1 (no rotation in the save path), task 4.2 (no `save.prev` fallback and its
+   silent-path scenarios) and the saved-game spec's "A previous save is kept" and "Missing
+   save files start cleanly" requirements change.
 
-## Coverage of review findings (round 1)
+## Coverage of review findings
 
-All 6 major and 8 minor findings addressed; the mapping lives in the task list itself:
-endpoint + controller (1.5, 6.1), wrapper/kill gaps (design 4, packaging spec, 8.2–8.3, 9.3,
-10.10), usbfs layer (design 8, 8.1, 10.13), save guarantee (design 7, 4.1–4.3), serialisation
-(design 7, 1.1, 4.2, 6.1), coverage gaps (3.4, 4.3, 1.4, 10.9, `Connecting to the board…`
-in the spec), Toltec check first in section 9 (9.1), Qt version (design 2, 9.1, 10.2),
-`.cargo/config.toml` + CI image (1.3, project-setup spec), take-back cases (chess-game spec,
-2.3), board interplay (chessnut-air spec, 7.3, 8.4–8.5), promotion correction (design 5,
-5.2, 7.4), engine leak + restart button (design 2/6, 3.1–3.2, engine spec), references fixed
-(here and in `design.md`), sections split 5/6 and 7/8 (tasks.md).
+**Round 1** (6 major, 8 minor — all resolved, confirmed by the reviewer): endpoint +
+controller (1.5, 6.1), wrapper/kill gaps (design 4, packaging spec, 8.2–8.3, 9.3, 10.10),
+usbfs layer (design 8, 8.1, 10.13), save guarantee (design 7, 4.1–4.3), serialisation
+(design 7, 1.1, 4.2), coverage gaps (3.4, 1.4, 10.9, `Connecting to the board…`), Toltec
+check first in section 9 (9.1), Qt version (design 2, 9.1, 10.2), `.cargo/config.toml` + CI
+image (1.3, project-setup spec), take-back cases (chess-game spec, 2.3), board interplay
+(chessnut-air spec, 7.3, 8.4), promotion correction (design 5, 5.2, 7.4), engine leak +
+restart button (design 2/6, 3.1–3.2, engine spec), references fixed, sections split 5/6 and
+7/8.
+
+**Round 2** (2 major, 6 minor — all addressed here):
+
+- N1 wrapper-SIGKILL gap → design 4 rewritten: backend `PR_SET_PDEATHSIG(SIGTERM)` +
+  SIGTERM/SIGHUP handlers (flag/self-pipe, exit in the main loop) run the same exit path as
+  socket close/−1; case now counts as covered, only *how* AppLoad stops the process is
+  unverified (10.10); chessnut-air + packaging specs updated; test in 8.3.
+- N2 no PDEATHSIG task / shell fake → prctl call + test added to 8.3; 9.3 builds the real
+  backend binary for its test; the spawning-thread rule stated in design 2/4/9 and task 3.1.
+- N3 forward dependencies → board dropped from 6.1, wired and tested in new 8.6; restore-on-
+  start wiring moved from 4.3 to 6.1, 4.3 keeps library-level save-lifecycle tests.
+- N4 save rotation edge cases → damaged `save` never rotated into `save.prev` (deleted or
+  overwritten after fallback); crash between rotation and rename → silent continue from
+  `save.prev`; first start (no files) → silent new game; all three in design 7, the
+  saved-game spec and task 4.2.
+- N5 sections 7/8 overlap → mismatch handling has a single owner (7.3, incl. connect-mid-
+  game and engine-turn interlocks); lights-pending and take-back-clears-lights moved to 8.4
+  (no dependency of 7.3 on lights); socket-close → `gadget` test lives in 8.3 only; 8.2 keeps
+  start/disconnect role writes.
+- N6 gate-failure test scope → `make test-gates` is a separate target CI runs in addition to
+  `make check`; it calls the individual gate commands on a temporary copy, never `make check`
+  recursively (tasks 1.3–1.4, project-setup spec).
+- N7 save directory → created on first save (task 4.1, saved-game spec scenario); "created,
+  writable, survives a reboot" added to Manual 10.2.
+- N8 open questions 4/5 → the tasks that change on a "no" are named above.
 
 ## Validation
 
