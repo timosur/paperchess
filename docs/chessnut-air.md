@@ -31,6 +31,6 @@ Squares run h8, g8 … a8, h7 … a1, the lower four bits first. Values: 0 empty
 
 ## Not known yet
 
-- Whether the LEDs light up as described: the board accepts the command, nobody has confirmed what it showed.
+- The order of the LED bytes and bits. The lights work, but the tested pattern (corners and centre) looks the same from every side. Light a single square such as a2 to check it.
 - Battery use over a whole game; the board fell from 33 % to 25 % during about 20 minutes of tests.
 - What happens when the tablet sleeps with the board connected.
