@@ -8,9 +8,10 @@ Chess for the reMarkable 2: offline against Stockfish, later online on Lichess.
 
 A calm chess board on e-ink that starts from the tablet's own app launcher and works without Wi-Fi or an account.
 
-1. **Offline against Stockfish.** The real engine runs on the tablet. Choose colour and strength, take moves back, and continue a saved game later.
-2. **Online on Lichess.** The same board, played through the official [Board API](https://lichess.org/api#tag/Board): Rapid, Classical and Correspondence, plus games against Lichess's own computer. The local engine stays off during these games.
-3. **Maybe: a real board.** Play on a Chessnut Air while the tablet shows the position, clock and moves. The reMarkable 2 has no Bluetooth, so this needs a USB cable, if the tablet can power and read the board, or a small Bluetooth-to-Wi-Fi bridge. That has to be tried first.
+1. **First version: offline against Stockfish, on the screen or on a real board.** The real engine runs on the tablet. Choose colour and strength, take moves back, and continue a saved game later. Play by touch, or connect a Chessnut Air with a USB-C cable: move the pieces there, and the board's lights show Stockfish's reply.
+2. **Later: online on Lichess.** The same game screen, played through the official [Board API](https://lichess.org/api#tag/Board): Rapid, Classical and Correspondence, plus games against Lichess's own computer. The local engine stays off during these games.
+
+The Chessnut Air has been [tried on the tablet](docs/chessnut-air.md): it reads the position with nothing but the cable.
 
 ## How it will work
 
