@@ -9,7 +9,7 @@ The repository holds only the idea (`README.md`), the Chessnut Air notes (`docs/
 - **Project setup**: a Rust backend crate and a QML frontend in this repository; a `Makefile` whose `make check` runs formatting, clippy (`-D warnings`), Rust tests, `qmllint`, QML tests and a compile for `armv7-unknown-linux-gnueabihf`; a CI workflow that runs `make check`.
 - **Game**: all standard chess rules — castling, en passant, promotion choice, checkmate, stalemate, threefold repetition, the 50-move rule, insufficient material. New game with colour and strength, take back, resign, flip the board, move list.
 - **Stockfish**: a separate process on the tablet with adjustable strength; the app stays usable while it thinks and recovers if it crashes or hangs.
-- **Saved game**: saved after every move (write a new file, rename it); continued after the app closes, the tablet sleeps or crashes; a damaged save file never panics and loses no more than necessary.
+- **Saved game**: saved after every move (temp file, sync, rename, sync directory, with a `save.prev` backup) in a data directory outside the package folder; continued after the app closes, the tablet sleeps or crashes; a damaged save file never panics and loses no more than necessary.
 - **Chessnut Air**: connect and disconnect from the app; the USB port goes back to `gadget` on disconnect, app close and every start, and to `host` only when the user asks. The user's move is read from the board's stable positions; Stockfish's reply is shown on screen and on the board's lights until it is played on the board. If board and game differ, the app shows which squares are wrong and waits. Touch play always works, also with the cable pulled.
 - **Packaging**: `make package` builds the AppLoad folder for the tablet (`manifest.json`, `icon.png`, `resources.rcc`, `backend/entry`, Stockfish and its licence).
 
@@ -40,7 +40,7 @@ None: `openspec/specs/` is empty; this change introduces every capability.
 ## Impact
 
 - New code: a Rust backend crate (rules, save, engine process, board protocol, AppLoad endpoint), a QML frontend, `Makefile`, one CI workflow file.
-- New dependencies from crates.io: `shakmaty` (rules), `libc` (the AppLoad `SOCK_SEQPACKET` socket, which `std` does not expose). No git dependencies.
+- New dependencies from crates.io: `shakmaty` (rules), `libc` (the AppLoad `SOCK_SEQPACKET` socket, which `std` does not expose, and the usbfs ioctls for the board), `serde` + `serde_json` (frontend messages and the save file, which QML parses natively). No git dependencies.
 - External program: Stockfish 19 (`sf_19`), cross-compiled for `armv7` and shipped inside the package under GPL-3.0 with a source offer.
 - The AppLoad runtime on the tablet (GPL-3.0) is used but not modified; our side of its protocol is implemented fresh in our crate.
 - `README.md` is updated to describe what is built.

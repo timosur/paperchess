@@ -3,27 +3,39 @@
 ## Purpose
 
 The saved game: the position and history survive closing the app, the tablet sleeping and
-crashes, saved after every move by writing a new file and renaming it, and a damaged save file
-never panics the app and loses no more than necessary.
+crashes, saved after every move by writing a new file, syncing it, and renaming it, and a
+damaged save file never panics the app and loses no more than necessary.
 
 ## ADDED Requirements
 
 ### Requirement: The game is saved after every move
 
 After every move — by the user or the engine — and after take back, resign and new game, the
-app SHALL save the game by writing a complete new save file and renaming it over the previous
-one, so a crash during saving leaves either the old or the new save, never a half-written one.
+app SHALL save the game atomically: write the complete new save to a temporary file next to
+the save file, sync the file, rename it over the save file, and sync the directory. A crash
+during saving SHALL leave either the old or the new save, never a half-written one.
 
 #### Scenario: Save after the user's move
 
 - **WHEN** the user plays a move
-- **THEN** the save file is replaced (write-then-rename) before the app is ready for the next
-  input, and it contains the position after the move
+- **THEN** the save file is replaced (write, sync, rename, sync directory) before the app is
+  ready for the next input, and it contains the position after the move
 
 #### Scenario: Crash during saving
 
 - **WHEN** the app or the tablet dies while the new save file is being written
 - **THEN** the previous complete save file is still intact and the game continues from it
+
+### Requirement: A previous save is kept
+
+Before every save the app SHALL rotate the current save file to a backup (`save.prev`), so a
+damaged current save can fall back to the state one save earlier.
+
+#### Scenario: Rotation happens on every save
+
+- **WHEN** the game is saved twice
+- **THEN** the first save's content is found in the backup file and the newest content in the
+  save file
 
 ### Requirement: The game continues after close, sleep or crash
 
@@ -38,7 +50,7 @@ strength — so the game continues exactly where it stopped.
 #### Scenario: Tablet slept mid-game
 
 - **WHEN** the tablet sleeps while the game is open and wakes again
-- **THEN** the game is unchanged and playable
+- **THEN** the game is unchanged and playable, and the save file still holds the last state
 
 #### Scenario: App crashed mid-game
 
@@ -48,29 +60,44 @@ strength — so the game continues exactly where it stopped.
 
 ### Requirement: A damaged save file never panics and loses no more than necessary
 
-The app SHALL validate the save file strictly (known format, legal position, consistent move
-history). On a damaged file it SHALL fall back to the previous good save if one exists, and to
-a new game otherwise, and SHALL report what it did in the status line.
+The app SHALL validate the save file strictly (known format and version, replayable legal move
+history, consistent position). On a damaged, empty or unreadable file it SHALL fall back to
+the backup save if one exists, and to a new game otherwise, and SHALL report what it did in
+the status line. No malformed input — truncated, garbage, wrong version, illegal move or
+oversized — SHALL panic the app.
 
 #### Scenario: Save file is truncated
 
 - **WHEN** the save file is found truncated or half-written at start
-- **THEN** the app does not crash; if the previous save exists it restores it and shows
+- **THEN** the app does not crash; if the backup save exists it restores it and shows
   `The saved game could not be read. Started the previous save.`, otherwise it starts a new
   game and shows `The saved game could not be read. Started a new game.`
 
-#### Scenario: Save file contains an illegal position
+#### Scenario: Save file contains an illegal move
 
-- **WHEN** the save file parses but its position is not a legal chess position
+- **WHEN** the save file parses as JSON but replaying its moves fails or yields an illegal
+  position
 - **THEN** the app treats it as damaged: the fallback of the scenario above applies and no
   illegal position is ever shown or played
 
+#### Scenario: Save file has an unknown version or is oversized
+
+- **WHEN** the save file's version is not known to the app or its size exceeds the limit
+- **THEN** the app treats it as damaged without panicking and applies the fallback above
+
 ### Requirement: The saved game is the only persistent state
 
-The app SHALL keep its saved game inside the app's own directory on the tablet and SHALL not
-depend on any network or account for reading or writing it.
+The app SHALL keep its saved game in a data directory outside the AppLoad package folder
+(`/home/root/.local/share/paperchess/` on the tablet, configurable for tests), which survives
+reinstalling or updating the package, and SHALL not depend on any network or account for
+reading or writing it.
 
 #### Scenario: Saved game without network
 
 - **WHEN** the tablet has no Wi-Fi and the app is started
 - **THEN** the saved game loads normally
+
+#### Scenario: Saved game survives a package update
+
+- **WHEN** the AppLoad package folder is replaced by a new version of the package
+- **THEN** the saved game is still found and restored, because it lives outside the folder

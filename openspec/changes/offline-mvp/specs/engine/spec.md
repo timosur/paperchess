@@ -40,7 +40,8 @@ Max (20).
 ### Requirement: The app stays usable while the engine thinks
 
 While the engine computes, the app SHALL keep responding to touch: the user MAY look at the
-move list, flip the board, take back or start a new game without waiting for the engine's move.
+move list, flip the board, take back or start a new game without waiting for the engine's
+move, and requests for the game state SHALL be answered while the search runs.
 
 #### Scenario: Touch during thinking
 
@@ -48,29 +49,34 @@ move list, flip the board, take back or start a new game without waiting for the
 - **THEN** the interface responds immediately and the status line still reads
   `Stockfish is thinking…`
 
+#### Scenario: Commands are answered during search
+
+- **WHEN** a search is running and the frontend requests the game state
+- **THEN** the response arrives without waiting for the engine's move
+
 ### Requirement: The engine is restarted after a crash
 
-If the engine process exits without returning a move, the app SHALL show
-`Stockfish stopped. Tap to restart it.` and SHALL restart the engine and play a move for the
-current position when the user taps the status line or the button appears.
+If the engine process exits without returning a move, the app SHALL show `Stockfish stopped.`
+on the status line and a button `Restart engine`; tapping that button SHALL restart the engine
+and play a move for the current position.
 
 #### Scenario: Engine crashes while thinking
 
 - **WHEN** the engine process dies while computing its move
-- **THEN** the status line reads `Stockfish stopped. Tap to restart it.`, the game is
-  unchanged, and after the user taps, a new engine plays a legal move for the same position
+- **THEN** the status line reads `Stockfish stopped.`, a `Restart engine` button appears, the
+  game is unchanged, and after the tap a new engine plays a legal move for the same position
 
 ### Requirement: A hanging engine is killed and replaced
 
 If the engine does not return a move within 20 seconds of being asked, the app SHALL kill the
-process and recover as after a crash: show `Stockfish stopped. Tap to restart it.` and restart
-on tap.
+process and recover as after a crash: show `Stockfish stopped.` with a `Restart engine`
+button, and restart on tap.
 
 #### Scenario: Engine hangs
 
 - **WHEN** 20 seconds pass without the engine returning its move
-- **THEN** the app kills the engine process, shows `Stockfish stopped. Tap to restart it.`,
-  and the game remains playable by touch
+- **THEN** the app kills the engine process, shows `Stockfish stopped.` with a
+  `Restart engine` button, and the game remains playable by touch
 
 ### Requirement: No engine while the game is over
 
@@ -82,3 +88,13 @@ moves and SHALL kill the engine process when it is idle.
 - **WHEN** the user resigns while the engine is computing
 - **THEN** the engine's reply is discarded, the engine process is terminated, and no move is
   played
+
+### Requirement: No engine process survives the app
+
+When the app closes or the backend exits for any reason — cleanly, by crash or by kill — no
+Stockfish process SHALL be left running: the engine is configured to die with the backend.
+
+#### Scenario: Backend killed
+
+- **WHEN** the backend process is killed while the engine is running
+- **THEN** the engine process is gone as well, because it dies with its parent

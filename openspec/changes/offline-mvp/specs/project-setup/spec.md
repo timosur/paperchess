@@ -55,9 +55,11 @@ silently.
 ### Requirement: CI runs `make check`
 
 The repository SHALL contain one CI workflow that checks out the code and runs `make check`
-on pushes and pull requests to the default branch.
+on pushes and pull requests to the default branch, in an image that provides the same tools
+`make check` needs (the Dark Factory sandbox image, or an equivalent with Rust 1.100,
+`arm-linux-gnueabihf-gcc`, the Qt 6 tools, Stockfish and `openspec`).
 
 #### Scenario: Workflow exists and runs the gate
 
 - **WHEN** the workflow file is inspected
-- **THEN** it runs `make check` and fails when `make check` fails
+- **THEN** it runs `make check` in such an image and fails when `make check` fails

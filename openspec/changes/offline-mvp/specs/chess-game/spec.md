@@ -97,7 +97,9 @@ and SHALL reset the board, the move list and the saved game.
 ### Requirement: Take back undoes one full move
 
 Take back SHALL undo the player's last move and Stockfish's reply to it, restoring the position
-to before the player's move.
+to before the player's move. It SHALL also work after the game ended on the user's move, while
+the engine is thinking (the pending reply is then discarded), when only the engine's first move
+exists (the user plays Black), and after an engine crash.
 
 #### Scenario: Take back after the engine replied
 
@@ -110,9 +112,36 @@ to before the player's move.
 - **WHEN** the user taps `Take back` before any move has been played
 - **THEN** nothing changes and the status line stays as it was
 
+#### Scenario: Take back after the game ended on the user's move
+
+- **WHEN** the user's last move ended the game (checkmate or a draw the user delivered) and the
+  user taps `Take back`
+- **THEN** the position before the user's move is restored, the game is playable again, and the
+  status line no longer shows the end text
+
+#### Scenario: Take back while the engine is thinking
+
+- **WHEN** the user taps `Take back` while Stockfish is computing its reply
+- **THEN** the pending reply is discarded, the position is the one before the user's last move,
+  and no engine move is played afterwards
+
+#### Scenario: Take back as Black with only the engine's first move
+
+- **WHEN** the user plays Black, Stockfish has played the first move, and the user taps
+  `Take back`
+- **THEN** Stockfish's first move is undone, the position is the start position, and Stockfish
+  plays again
+
+#### Scenario: Take back after an engine crash
+
+- **WHEN** the engine crashed and the user taps `Take back` instead of restarting it
+- **THEN** the position is restored to before the user's last move and the engine stays stopped
+  with the `Restart engine` button available
+
 ### Requirement: Resign ends the game
 
-Resigning SHALL end the game immediately as a loss for the player.
+Resigning SHALL end the game immediately as a loss for the player, after a confirmation dialog
+with the labels fixed in the `game-screen` spec.
 
 #### Scenario: Resign during a game
 

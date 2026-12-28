@@ -3,7 +3,7 @@
 ## Purpose
 
 The package that runs on the tablet: the AppLoad folder `make package` produces — manifest,
-icon, compiled QML, the backend behind a `gadget`-resetting wrapper, and Stockfish with its
+icon, compiled QML, the backend behind a `gadget`-restoring wrapper, and Stockfish with its
 GPL-3.0 licence and source offer.
 
 ## ADDED Requirements
@@ -32,8 +32,10 @@ the Stockfish binary with its licence files. The backend binary SHALL be built f
 ### Requirement: `backend/entry` restores the `gadget` role
 
 `backend/entry` SHALL be a wrapper that writes `gadget` to the USB role file at start, runs
-the real backend with the socket path from argv[1], and writes `gadget` again when the backend
-exits — whatever the reason — so the port never stays in `host` after the app is gone.
+the real backend with the socket path from argv[1], forwards SIGTERM to the backend, and
+writes `gadget` again when the backend exits. Because AppLoad stops the wrapper itself, the
+backend additionally exits by itself when its socket closes and dies with its parent; the
+start-time restore covers whatever remains.
 
 #### Scenario: Wrapper covers a backend panic
 
@@ -44,6 +46,12 @@ exits — whatever the reason — so the port never stays in `host` after the ap
 
 - **WHEN** the real backend process is killed
 - **THEN** the wrapper's exit path runs and the port is back in `gadget`
+
+#### Scenario: Wrapper is killed
+
+- **WHEN** the wrapper itself is killed (AppLoad's close path stops that process)
+- **THEN** the backend dies with its parent, and the port is back in `gadget` at the next
+  start whatever happened before
 
 ### Requirement: Stockfish ships under its licence
 

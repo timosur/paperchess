@@ -12,14 +12,14 @@ See `proposal.md` for motivation and the specs for required behaviour.
 
 Checked on 2026-12-28 against the sources named in each decision below. Items that could not
 be checked from the sandbox are marked **(unverified)**; each one gets a verifying task or a
-`Manual:` check in `tasks.md`.
+`Manual:` check in `tasks.md` (task numbers refer to `tasks.md`).
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- One Rust backend crate owning rules, game state, saving, the engine process and the board
-  protocol; one QML frontend; Stockfish as a third process.
+- One Rust backend crate owning rules, game state, saving, the engine process, the board
+  protocol and the AppLoad endpoint; one QML frontend; Stockfish as a third process.
 - Everything testable in the sandbox: rules and game logic in Rust tests, board protocol from
   recorded messages, engine against `/usr/games/stockfish`, QML with `qmltestrunner`,
   compiles for the tablet in `make check`.
@@ -75,7 +75,7 @@ Checked on 2026-12-28:
 - The Makefile supports `ARCH=armv7` and `ARCH=armv7-neon`
   (`src/Makefile` sections 2.1–2.2 of tag `sf_19`: `armv7` → `arch=armv7 bits=32 prefetch=yes`;
   `armv7-neon` adds `popcnt` and `neon`). The reMarkable 2 CPU (Cortex-A9) NEON flag is
-  **(unverified)**; task 3 first builds plain `armv7`, and the Manual check reads
+  **(unverified)**; `make package` first builds plain `armv7`, and Manual check 10.1 reads
   `/proc/cpuinfo`. `armv7-neon` is only switched on after that check.
 - Cross-compiler: the sandbox provides `arm-linux-gnueabihf-g++`
   (`.dark-factory/Containerfile`), so `make package` builds Stockfish with
@@ -84,8 +84,8 @@ Checked on 2026-12-28:
   Fallback: rebuild in `ghcr.io/toltec-dev/rust:v4.0` (the image Vellum's chessmarkable uses,
   with `/opt/x-tools/switch-arm.sh` — source:
   `vellum-dev/vellum` `packages/chessmarkable/VELBUILD`); whether that image carries a C++
-  cross-compiler is **(unverified)** and task 7 checks it. Settled by the Manual check "the
-  Stockfish binary starts on the tablet".
+  cross-compiler is **(unverified)** and checked first by task 9.1. Settled by Manual check
+  10.3 "the Stockfish binary starts on the tablet".
 - **NNUE network: one network, embedded.** Stockfish 19 uses the SFNNv16 architecture and
   retired the secondary (small) net — "The secondary neural network … has been retired"
   (release notes of `sf_19`). The default net is `nn-1a298aa575a0.nnue`
@@ -94,15 +94,15 @@ Checked on 2026-12-28:
   size 98,511,183 bytes). `scripts/net.sh` downloads it at build time and
   `src/nnue/network.cpp` embeds it into the binary with `INCBIN` for non-universal builds —
   so **no separate network file ships**; the package only carries the binary. Build-time
-  download needs network access to `tests.stockfishchess.org` / `github.com`; if the sandbox
-  blocks it, request access then.
+  download needs network access; `media.githubusercontent.com:443` was approved for this
+  project on 2026-12-28 (instance scope). If the fetch host is blocked, request access then.
 - Binary size and memory on the tablet: **(unverified)** (net ~94 MiB embedded plus transposition
-  table) → Manual checks.
+  table) → Manual checks 10.3–10.4.
 - **Memory budget:** start the engine with `setoption name Hash value 16` (MB) and
   `Threads value 1` explicitly. `Hash` defaults to 16 and `Threads` to 1
   (`src/engine.cpp` of `sf_19`), but the design sets both explicitly so a future default change
   cannot blow the 1 GB budget. Expected resident use ≈ net (~94 MiB) + Hash + search stacks;
-  plausibly fine on 1 GB, settled by the Manual memory check.
+  plausibly fine on 1 GB, settled by Manual check 10.4.
 - **Strength:** `Skill Level` (0–20, default 20) and `UCI_LimitStrength`/`UCI_Elo`
   (1320–3190) exist (`src/engine.cpp` of `sf_19`); Elo is mapped onto skill internally
   (`src/search.h`, `struct Skill`: "Skill 0 .. 19 now covers CCRL Blitz Elo from 1320 to 3190").
@@ -113,6 +113,9 @@ Checked on 2026-12-28:
   ceiling and kills the process if no `bestmove` arrives within 20 s (hang watchdog). Stockfish
   19 terminates itself on invalid input ("info string CRITICAL ERROR" then exit — release notes),
   so the app validates every move with `shakmaty` before sending it.
+- **Engine lifecycle:** the engine child is spawned with `PR_SET_PDEATHSIG` (SIGKILL) so it
+  dies with the backend on every backend exit path, and the backend kills it explicitly on
+  clean shutdown and game end. No Stockfish process survives the app.
 - **Licence:** Stockfish is GPL-3.0-or-later (`src/Makefile` header of `sf_19`), compatible with
   this GPL-3.0 repository. The package ships the `stockfish` binary, a copy of the GPL-3.0 text
   and a `stockfish/SOURCE` file naming the exact source (tag `sf_19`, its commit) and build
@@ -120,6 +123,12 @@ Checked on 2026-12-28:
 - **Existing packaging:** neither Toltec nor Vellum packages Stockfish for the rM2. Checked
   2026-12-28 by listing `toltec-dev/toltec` `package/` and `vellum-dev/vellum` `packages/`:
   chess games present are `chessmarkable` (both), no `stockfish` entry. So we build it.
+- **Qt on the tablet side:** AppLoad itself is built with **Qt 6** (checked 2026-12-28:
+  `asivery/rm-appload` `appload.pro` has `QT += core gui qml quickcontrols2`; its CI installs
+  `qt6-base-dev` and links `/usr/lib/qt6/libexec/rcc`). Whether a Qt 6 `resources.rcc` and the
+  `QtQuick` imports our QML uses load inside the installed AppLoad runtime is
+  **(unverified)**; verified first by task 9.1 (read rm-appload's source for its Qt version and
+  its `resources.qrc` handling) and by Manual check 10.2 (first launch on the tablet).
 
 ### 3. AppLoad protocol: implement it in our crate with `std` + `libc`
 
@@ -154,32 +163,48 @@ MIT/Apache-2.0) for `socket`/`connect`/`send`/`recv`, about 80 lines. A crates.i
 `tokio-seqpacket`) exist but the framing here is AppLoad's own and small — the project rule
 "no new dependency for a few lines of code" wins.
 
-Message types used by the app (chosen by us, stable within the app): `1` = command from
-frontend, `2` = state to frontend, `3` = engine/board events to frontend, and we handle the
-system types `-1`/`-2` from AppLoad.
+The endpoint owns the connection: it enforces the 10 MiB limit on inbound frames, drops
+malformed ones (bad header, wrong packet count, non-UTF-8 contents) without panicking,
+handles the system types (`-1` → save and exit; `-2`/`-3` → log and continue), and reports
+socket close to the controller (decision 4). It is unit-tested with a
+`socketpair(AF_UNIX, SOCK_SEQPACKET)` peer: valid round-trips, garbage headers, oversized
+frames, and the close path. Task 1.5 builds it in section 1 so every later section can use it.
 
-### 4. USB port back to `gadget`: a shell wrapper around `backend/entry`
+Message types used by the app (chosen by us, stable within the app), contents serialised with
+serde_json (decision 7): `1` = command from frontend, `2` = state to frontend, `3` = engine/board
+events to frontend.
 
-`backend/entry` is a `/bin/sh` script (AppLoad execs it via `QProcess`, so a shebang script
-works) that:
+### 4. USB port back to `gadget`: backend self-exit + a wrapper that forwards and restores
 
-1. writes `gadget` to `/sys/devices/soc0/soc/30800000.aips-bus/30b20000.usb/ci_hdrc.0/role`
-   at **every start** (covers "next start after a crash"; the path and the reset-on-restart
-   fact are from `docs/chessnut-air.md`),
-2. runs the real binary `backend/paperchess-backend "$@"` and waits for it,
-3. writes `gadget` again when the child exits — for **any** exit reason: normal close, panic,
-   or `SIGKILL` of the child (the wrapper survives the child's death and its `wait` returns).
+The problem (found in review): AppLoad starts `backend/entry` through QProcess, so **the
+wrapper is the process AppLoad stops on close**, and a SIGKILL of the wrapper runs no trap and
+would orphan the backend — possibly with the port still in `host`. The design therefore does
+not rely on the wrapper alone:
 
-Runtime additions in the backend: write `gadget` when the board disconnects, and when the
-frontend calls `terminate()`/the app closes (AppLoad kills the backend, the wrapper's exit
-path runs). Switching to `host` happens only when the user taps "Connect board".
+1. **The backend exits by itself.** When its socket closes (AppLoad gone) or message `-1`
+   (terminate) arrives, it writes `gadget` to the role file, kills the engine, saves and
+   exits. The role file path is a config value (default
+   `/sys/devices/soc0/soc/30800000.aips-bus/30b20000.usb/ci_hdrc.0/role`, from
+   `docs/chessnut-air.md`), set to a temporary file in tests — the "socket closed → gadget
+   written" path is unit-tested (tasks 8.2–8.3).
+2. **The backend sets `PR_SET_PDEATHSIG`** (SIGKILL) on itself at startup, so if the wrapper
+   dies for any reason — including SIGKILL from AppLoad — the backend dies too and cannot be
+   orphaned in `host`.
+3. **`backend/entry`** is a `/bin/sh` wrapper (AppLoad execs it via QProcess, so a shebang
+   script works) that writes `gadget` to the role file at **every start** (covers "next start
+   after a crash" whatever happened before; the path and the reset-on-restart fact are from
+   `docs/chessnut-air.md`), runs the real binary `backend/paperchess-backend "$@"`, forwards
+   SIGTERM to it, waits, and writes `gadget` again when the backend exits (covers a backend
+   panic or a kill of the backend).
 
-Coverage: panic ✔, child killed ✔, app close ✔, disconnect ✔, next start ✔.
-Not covered: the wrapper itself being killed, and the tablet powering off — a restart resets
-the role to `gadget` per `docs/chessnut-air.md` ("Writing `gadget` switches back, and so does
-a restart"). What happens when the **tablet sleeps with the board connected** is unknown →
-`Manual:` check. Whether the AppLoad-started backend may write the sysfs role file (the probe
-ran as root over ssh) is **(unverified)** → `Manual:` check.
+Coverage: panic ✔ (wrapper exit path), backend killed ✔ (wrapper exit path), app close ✔
+(backend self-exit via socket close; wrapper-killed case covered by PDEATHSIG + next-start
+restore — behaviour on app close is **(unverified)** until Manual check 10.10), disconnect ✔
+(backend writes `gadget`), next start ✔ (wrapper). Not covered and known: the wrapper being
+killed leaves `host` until the next start (restart also resets the role per
+`docs/chessnut-air.md`). What happens when the **tablet sleeps with the board connected** is
+unknown → Manual check 10.9. Whether the AppLoad-started backend may write the sysfs role file
+(the probe ran as root over ssh) is **(unverified)** → Manual check 10.11.
 
 ### 5. Move recognition on the board: a diff-against-accepted-position state machine
 
@@ -188,7 +213,11 @@ h8…a1, values 0–12 (`docs/chessnut-air.md`). One reading can briefly miss a 
 briefly missed a rook"), so:
 
 - **Stable** = the same decoded position in **3 consecutive reports** (≈300 ms at 10/s).
-- The machine diffs each stable position against the **last accepted position** (not the
+- **A piece in the air is not judged.** A candidate position is only judged when its piece
+  count equals the last accepted position's count, or is exactly one lower (a capture in
+  progress). While a piece is held above the board longer than the stability window, no move
+  is played and no mismatch text is shown — no screen update mid-move.
+- The machine diffs each judged position against the **last accepted position** (not the
   previous report), so intermediate reports never lose information:
   - **Simple move**: one piece changed square → one legal move → play it.
   - **Capture**: the captured piece may vanish before or after the mover lands (or in the same
@@ -200,23 +229,35 @@ briefly missed a rook"), so:
     the legal en-passant move.
   - **Promotion**: the piece **put down on the last rank decides** the promotion piece. If a
     **pawn still rests** on the last rank when the position goes stable, the app defaults to
-    **queen** and the status line says "Promoted to a queen — change it on the screen", where
-    the promotion picker lets the user correct it. (Decision; reversible.)
+    **queen** and the status line says "Promoted to a queen — change it on the screen"; the
+    promotion picker on screen replaces the last move with the chosen promotion and restarts
+    the engine's search from the corrected position. (Decision; reversible; kept as an open
+    question for the board member.)
   - **Wrong square first, then corrected**: only the cumulative diff is judged, so a piece set
     down illegally and then moved on produces one legal move from the accepted position.
   - **Illegal / unexplainable position** (several pieces moved, no legal move explains the
     diff): the app shows the wrong squares and waits (see `game-screen` texts). It never
-    changes the game from the board in this state.
+    changes the game from the board in this state. The mismatch text appears only after the
+    unexplained position has been reported **continuously for one second** (≈10 reports), not
+    after the 3-report stability window, so transient readings and pieces in the air never
+    flash the screen.
 - **Stockfish's move**: when the engine's move is played in the game, the app lights the from
   and to squares (`0a 08` + 8 LED bytes) and keeps them lit **until the board position matches
-  the post-move position**; then it clears them. The LED byte/bit order is **(unverified)**
-  (`docs/chessnut-air.md`, "Not known yet" — the tested pattern looks symmetric); the first
-  task of the Chessnut section is a decode/encode unit test against the recorded messages plus
-  a `Manual:` check that lights **a2 only**.
+  the post-move position**; then it clears them. While the lights are pending, the board
+  showing the pre-move position is the **expected** state — not a mismatch — and the status
+  line reads `Make Stockfish's move on the board`. A board move is not accepted while the
+  engine is thinking (the game waits for the reply). The LED byte/bit order is
+  **(unverified)** (`docs/chessnut-air.md`, "Not known yet" — the tested pattern looks
+  symmetric); the decode/encode unit test (task 7.1) fixes the encoding and Manual check 10.5
+  lights **a2 only** to confirm it.
 
 Connection handling from the doc: send `21 01 00` (start positions) and repeat it until
 positions arrive; parse battery `2a` when it arrives; on disconnect, close the device, write
-`gadget`, and keep touch play working.
+`gadget`, and keep touch play working. Connecting mid-game adopts the board's position only
+when it matches the game; a differing position shows the mismatch text and leaves the game
+untouched. A take back with the board connected clears the lights and re-anchors the accepted
+position to the restored game position; if the physical board still shows the old position,
+the mismatch handling applies — the old position is never replayed.
 
 ### 6. Screen at 1404×1872: layout, touch targets, refresh, states
 
@@ -239,41 +280,133 @@ Portrait, full screen:
   the promotion picker shows four ≥120 px targets. All well above a fingertip.
 - **Refresh**: after a move, redraw only the two (or four, with capture/castling) changed
   squares, the move list and the status line; never touch the other 60+ squares. On e-ink this
-  limits ghosting and refresh time. How the AppLoad/xovi runtime exposes partial refresh
-  (chessmarkable sets `QTFB_SHIM_RESPECT_APP_REFRESH_MODES`/`…FULL_REFRESH_REQUESTS` env vars,
-  source: Vellum `external.manifest.armv7.json`) is **(unverified)** for our app; ghosting and
-  refresh speed are `Manual:` checks.
+  limits ghosting and refresh time. The QML tests assert the app's **dirty set** (which
+  elements are marked for redraw) — that is a model-level assertion; how the AppLoad/xovi
+  runtime actually exposes partial refresh (chessmarkable sets
+  `QTFB_SHIM_RESPECT_APP_REFRESH_MODES`/`…FULL_REFRESH_REQUESTS` env vars, source: Vellum
+  `external.manifest.armv7.json`) is **(unverified)** for our app; the real refresh, ghosting
+  and speed are Manual check 10.12.
 - Greyscale only; pieces are drawn as filled/hollow shapes plus a letter, so they survive
   greyscale and ghosting.
 - Exact user-facing texts (also written into the specs):
   - Waiting: `Stockfish is thinking…`
-  - Engine crashed: `Stockfish stopped. Tap to restart it.`
+  - Engine crashed: `Stockfish stopped.` (status line) plus a `Restart engine` button — one
+    unambiguous restart control.
   - Board disconnected: `Board is not connected. Touch play works.`
+  - Board connecting: `Connecting to the board…`
+  - Waiting for the user's board move (lights pending): `Make Stockfish's move on the board`
   - Board differs: `Board and game do not match: e4, d5. Move the pieces to match, or play on the screen.`
   - Game over: `Checkmate — you win.` / `Checkmate — Stockfish wins.` / `Stalemate — draw.` /
     `Draw — threefold repetition.` / `Draw — 50-move rule.` /
     `Draw — insufficient material.` / `You resigned — Stockfish wins.`
   - Damaged save: `The saved game could not be read. Started the previous save.` (or
     `…Started a new game.` when no usable backup exists)
+  - Promotion default: `Promoted to a queen — change it on the screen`
   - Buttons: `New game`, `Take back`, `Resign`, `Flip board`, `Connect board`,
-    `Disconnect board`; new-game choices: `Play as White`, `Play as Black`, and the five
-    strength labels from decision 2.
+    `Disconnect board`, `Restart engine`; new-game choices: `Play as White`, `Play as Black`,
+    and the five strength labels from decision 2.
+  - Confirmations: resign — `Resign this game?` with `Resign` / `Cancel`; new game mid-game —
+    `Start a new game? The current game will be lost.` with `New game` / `Cancel`.
+
+### 7. Serialisation: `serde` + `serde_json` for messages and the save file
+
+**Decision:** use `serde` + `serde_json` (crates.io; MIT/Apache-2.0) for both the frontend
+messages and the save file. Reasons: QML parses JSON natively (`JSON.parse`), the save file is
+untrusted input and a hand-written parser for it would be far more than "a few lines of code"
+(the AGENTS.md rule), and serde derives keep the schema and its validation in one place.
+Versions checked 2026-12-28 on crates.io: `serde` 1.x, `serde_json` 1.x (both actively
+maintained).
+
+**Save schema** (JSON, one file `save`, backup `save.prev`, at
+`/home/root/.local/share/paperchess/` on the tablet — outside the AppLoad package folder,
+which a reinstall or update replaces; the path is a config value set to a temporary directory
+in tests):
+
+```json
+{
+  "version": 1,
+  "colour": "white",
+  "strength": 11,
+  "startFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+  "moves": ["e4", "e5", "Nf3"]
+}
+```
+
+The position is **not stored**: it is rebuilt by replaying `moves` from `startFen` with
+`shakmaty`, and the replay doubles as validation — an illegal move, an unknown version,
+non-UTF-8 garbage, truncation or an oversized file (> 64 KiB) makes the save "damaged" and
+triggers the documented fallback, never a panic. Saving rotates: the current `save` is renamed
+to `save.prev` before the new `save` is written (temp file → `fsync(file)` → rename →
+`fsync(dir)`), so a damaged current save always has the state one save earlier to fall back
+to. Rotation on every save is deliberate: it costs one rename and guarantees the "previous
+save" is exactly one save older, with no separate policy.
+
+**Message payloads** (types from decision 3, contents JSON):
+
+- `1` command: `{"cmd": "new", "colour": "white", "strength": 11}` ·
+  `{"cmd": "move", "from": "e2", "to": "e4", "promotion": "q"}` ·
+  `{"cmd": "takeback"}` · `{"cmd": "resign"}` · `{"cmd": "flip"}` ·
+  `{"cmd": "connectBoard"}` · `{"cmd": "disconnectBoard"}` ·
+  `{"cmd": "state"}` · `{"cmd": "restartEngine"}` · `{"cmd": "promote", "piece": "q"}`
+- `2` state: `{"state": {"fen": "…", "moves": ["e4","e5"], "turn": "white", "orientation": "white",
+  "status": "…", "engine": "thinking"|"stopped"|"idle", "board": "connected"|"disconnected"|"connecting",
+  "mismatchSquares": ["e4","d5"], "dirty": ["e2","e4","status","moves"]}}`
+- `3` event: `{"event": "engineMoved", "move": "e5"}` · `{"event": "boardMoved", "move": "e4"}` ·
+  `{"event": "gameOver", "text": "Checkmate — you win."}`
+
+Inbound frames over 10 MiB, malformed JSON or unknown commands are logged and ignored — the
+endpoint never panics on untrusted input (AGENTS.md).
+
+### 8. Board access: a usbfs device behind a trait
+
+`docs/chessnut-air-probe.sh` proves the board works over **usbfs** (there is no `hidraw` on
+the tablet): open `/dev/bus/usb/BBB/DDD` for the device `2d80:8002`, detach the kernel
+`usbhid` driver, claim interface 0, and do interrupt transfers on endpoint `0x81` (in) and
+`0x01` (out).
+
+**Decision:** implement a `BoardDevice` trait (`open`, `read_position`, `write_leds`,
+`close`) with one usbfs implementation using `libc` ioctls — `USBDEVFS_CONNECTINFO`/sysfs
+scan to find `2d80:8002` under `/dev/bus/usb`, `USBDEVFS_DISCONNECT` (or `USBDEVFS_IOCTL`
+with the HID disconnect) to detach `usbhid`, `USBDEVFS_CLAIMINTERFACE` for interface 0,
+`USBDEVFS_SUBMITURB`/`REAPURB` for the interrupt transfers — and a fake implementation in
+tests driven by the recorded streams in `docs/`. **Every error from any usbfs operation maps
+to "board disconnected"**: the game continues by touch, `gadget` is restored, and the user can
+reconnect (spec `chessnut-air`). Unit tests cover what works without hardware: device lookup
+over a fake devfs/sysfs tree, and the error→disconnect mapping for each failing step
+(task 8.1). Claim, read, release and reattach on real hardware are Manual check 10.13.
+
+### 9. Controller: one loop wiring game, engine, save and UI
+
+The backend runs a single controller loop: it owns the game state, asks the engine (whose
+stdout is read on its own thread/reader, so a running search never blocks commands), reads
+the board device, and exchanges JSON messages with the frontend over the AppLoad endpoint
+(decisions 3 and 7). Every frontend command is answered while a search runs — the engine's
+reader thread delivers `bestmove` asynchronously into the loop. An integration test drives
+the whole backend through the endpoint with a fake board and the real `/usr/games/stockfish`
+(skip-with-message when missing): new game, move, engine reply, take back, resign, restore
+(task 6.1).
 
 ## Risks / Trade-offs
 
-- [Sandbox-built binaries may not start on the tablet's older glibc] → Manual check in
-  section 8; fallback build in `ghcr.io/toltec-dev/rust:v4.0` (decision 2).
-- [Stockfish binary is large (net ~94 MiB embedded)] → Manual size check; if the tablet cannot
-  take it, escalate to the board member (smaller/older engine is a scope decision).
+- [Sandbox-built binaries may not start on the tablet's older glibc] → Manual checks 10.3;
+  fallback build in `ghcr.io/toltec-dev/rust:v4.0` (decision 2, checked by task 9.1).
+- [Stockfish binary is large (net ~94 MiB embedded)] → Manual size check 10.4; if the tablet
+  cannot take it, escalate to the board member (smaller/older engine is a scope decision).
 - [`shakmaty` is GPL-3.0-or-later] → the project is already GPL-3.0; `cozy-chess` (MIT) is the
   documented fallback.
-- [LED byte/bit order guessed] → decode/encode test from recorded messages + `Manual:` single-
-  square light check before any board lights ship as "correct".
-- [Build-time NNUE download may be network-blocked in CI] → `make package` fetches once and
-  caches; if blocked, request access per the sandbox rules.
+- [LED byte/bit order guessed] → decode/encode test from recorded messages (task 7.1) +
+  `Manual:` single-square light check 10.5 before any board lights ship as "correct".
+- [Build-time NNUE download may be network-blocked] → `make package` fetches once and caches;
+  `media.githubusercontent.com:443` is approved for this project; if another host is needed,
+  request access per the sandbox rules.
 - [AppLoad protocol details could differ on the installed AppLoad version] → the backend treats
-  any unexpected socket close as "frontend gone" and exits cleanly; protocol facts above come
-  from the current master of rm-appload.
+  any unexpected socket close as "frontend gone", saves, writes `gadget` and exits cleanly;
+  protocol facts above come from the current master of rm-appload.
+- [Qt 6 `resources.rcc` / `QtQuick` imports may not load in the installed AppLoad] →
+  **(unverified)**; task 9.1 reads rm-appload's build for its Qt version (Qt 6 confirmed in
+  its own build), Manual check 10.2 settles it on the tablet.
+- [A held piece or transient reading could flash the screen] → piece-count rule and the
+  one-second mismatch delay (decision 5); tested in tasks 8.2–8.3, felt on the tablet in 10.6.
 
 ## Open Questions
 
@@ -282,7 +415,13 @@ For the board member (with recommendations; none blocks the plan):
 1. **Strength list**: five levels (Gentle 2, Easy 6, Normal 11, Strong 16, Max 20) as above —
    or a different count/labels? Reversible; the engine mapping is settled.
 2. **Release build path**: if the sandbox-built Stockfish binary does not start on the tablet
-   (Manual check), rebuild it in `ghcr.io/toltec-dev/rust:v4.0` for releases — recommended;
-   needs that image to carry a C++ cross-compiler (task 7 verifies).
-3. **Promotion default**: pawn left on the last rank becomes a queen with an on-screen way to
-   change it — recommended over blocking until the user places a piece.
+   (Manual check 10.3), rebuild it in `ghcr.io/toltec-dev/rust:v4.0` for releases —
+   recommended; task 9.1 checks whether that image carries a C++ cross-compiler.
+3. **Promotion default**: pawn left on the last rank becomes a queen, changeable on screen by
+   replacing the last move and restarting the engine's search (decision 5) — recommended over
+   blocking until the user places a piece.
+4. **Piece-in-the-air rule**: positions are judged only when the piece count is unchanged or
+   one lower (a capture), and the mismatch text waits one second (decision 5) — recommended;
+   it trades a slower mismatch report for a screen that never updates mid-move.
+5. **Save rotation**: `save.prev` is rotated on every save (decision 7) — recommended; it
+   guarantees the fallback is exactly one save older at the cost of one rename per move.

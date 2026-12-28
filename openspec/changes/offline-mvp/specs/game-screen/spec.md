@@ -39,8 +39,8 @@ buttons, and the scrollable move list, all within 1404×1872 without overlap.
 
 ### Requirement: Only changed areas refresh
 
-After a move or any other change, the app SHALL redraw only the areas that changed — the
-affected board squares, the move list and the status line — and SHALL NOT redraw the whole
+After a move or any other change, the app SHALL mark only the areas that changed for redraw —
+the affected board squares, the move list and the status line — and SHALL NOT redraw the whole
 screen for a single move.
 
 #### Scenario: Refresh after a quiet move
@@ -52,7 +52,7 @@ screen for a single move.
 #### Scenario: Refresh after castling
 
 - **WHEN** the user castles
-- **THEN** the four affected squares are redrawn and no other square is
+- **THEN** the four affected squares are marked for redraw and no other square is
 
 ### Requirement: The status line shows the waiting state
 
@@ -71,16 +71,28 @@ fixed in the scenarios below, and SHALL NOT use any other wording for them.
 #### Scenario: Engine crashed
 
 - **WHEN** the engine process dies
-- **THEN** the status line reads `Stockfish stopped. Tap to restart it.`
+- **THEN** the status line reads `Stockfish stopped.` and a `Restart engine` button appears
 
 #### Scenario: Board disconnected
 
 - **WHEN** the board disconnects or was never connected
 - **THEN** the status line reads `Board is not connected. Touch play works.`
 
+#### Scenario: Board connecting
+
+- **WHEN** the user has asked to connect the board and the board has not answered yet
+- **THEN** the status line reads `Connecting to the board…`
+
+#### Scenario: Waiting for the user's board move
+
+- **WHEN** Stockfish's move has been played, the lights are on, and the board still shows the
+  old position
+- **THEN** the status line reads `Make Stockfish's move on the board`
+
 #### Scenario: Board differs
 
-- **WHEN** the connected board's position cannot be explained as the next legal move
+- **WHEN** the connected board's position cannot be explained as the next legal move and has
+  been unexplained for one second
 - **THEN** the status line lists the squares that differ and tells the user to match them or
   play on the screen, for example
   `Board and game do not match: e4, d5. Move the pieces to match, or play on the screen.`
@@ -125,3 +137,20 @@ starting a new game SHALL ask for colour and strength with the labels `Play as W
 - **WHEN** the user taps `New game`
 - **THEN** the choices `Play as White`, `Play as Black`, `Gentle`, `Easy`, `Normal`, `Strong`
   and `Max` are shown as touch targets, and nothing changes until one of each is chosen
+
+### Requirement: Destructive actions ask for confirmation
+
+`Resign` and `New game` while a game is in progress SHALL show a confirmation dialog before
+changing anything, with the labels fixed below.
+
+#### Scenario: Resign confirmation
+
+- **WHEN** the user taps `Resign`
+- **THEN** a dialog asks `Resign this game?` with buttons `Resign` and `Cancel`, and the game
+  changes only on `Resign`
+
+#### Scenario: New game confirmation
+
+- **WHEN** the user taps `New game` while a game is in progress
+- **THEN** a dialog asks `Start a new game? The current game will be lost.` with buttons
+  `New game` and `Cancel`, and nothing changes on `Cancel`

@@ -11,8 +11,10 @@ the board's lights until it is played, and keeping the game intact when board an
 ### Requirement: The USB port always goes back to `gadget`
 
 The app SHALL ensure the tablet's USB port is in `gadget` role: at every app start, when the
-board disconnects, and when the app closes — including when the backend crashes or is killed —
-and SHALL switch it to `host` only when the user asks to connect the board.
+board disconnects, and when the app closes, and SHALL switch it to `host` only when the user
+asks to connect the board. Recovery is layered: the backend exits by itself when its socket
+closes, the wrapper forwards termination and restores `gadget` when the backend exits, and the
+backend dies with its parent; every start restores `gadget` in any case.
 
 #### Scenario: Start after a crash
 
@@ -22,8 +24,14 @@ and SHALL switch it to `host` only when the user asks to connect the board.
 #### Scenario: Backend killed
 
 - **WHEN** the backend process is killed while the board is connected
-- **THEN** the port ends up in `gadget` (the start-time wrapper restores it when the child
-  exits)
+- **THEN** the port ends up in `gadget` at the next start (the start-time restore covers any
+  exit, including one where no cleanup could run)
+
+#### Scenario: App closed from the AppLoad UI
+
+- **WHEN** the user closes the app while the port is in `host`
+- **THEN** the backend notices the socket closing or the terminate message, writes `gadget`
+  and exits, and the port is in `gadget` when the app is gone
 
 #### Scenario: Board unplugged
 
@@ -34,8 +42,8 @@ and SHALL switch it to `host` only when the user asks to connect the board.
 #### Scenario: User connects the board
 
 - **WHEN** the user taps `Connect board`
-- **THEN** the port switches to `host`, the app waits for the board, and the status line shows
-  that it is connecting
+- **THEN** the port switches to `host`, the app waits for the board, and the status line
+  reads `Connecting to the board…`
 
 ### Requirement: The user's move is read from stable positions
 
@@ -68,11 +76,32 @@ is not played.
 - **THEN** the game sees one move from the last accepted position to the final position, if
   that is a legal move
 
+### Requirement: A piece in the air is not judged
+
+A position is judged for a move or a mismatch only when its piece count equals the last
+accepted position's count, or is exactly one lower (a capture in progress). While a piece is
+in the air the app SHALL NOT play a move and SHALL NOT show the mismatch text, and it SHALL
+show the mismatch text for an unexplained position only after it has been reported
+continuously for one second — no screen update happens mid-move.
+
+#### Scenario: Piece held above the board
+
+- **WHEN** the reported position lacks one piece compared with the last accepted position and
+  stays that way across many reports (the user holds the piece)
+- **THEN** no move is played, no mismatch text is shown, and the screen does not change
+
+#### Scenario: Mismatch waits a second
+
+- **WHEN** a position that no legal move explains is reported continuously for one second
+- **THEN** the mismatch text appears; before that, nothing is shown for it
+
 ### Requirement: Promotion on the board follows the piece placed down
 
 When the user promotes on the board, the piece put down on the last rank decides the promotion
 piece. If a pawn still rests on the last rank when the position goes stable, the app SHALL
-play a queen promotion and offer to change it on screen.
+play a queen promotion and offer to change it on screen; changing it on screen replaces the
+last move with the chosen promotion and restarts the engine's search from the corrected
+position.
 
 #### Scenario: Knight placed down
 
@@ -85,17 +114,30 @@ play a queen promotion and offer to change it on screen.
 - **THEN** the game plays a queen promotion and the status line reads
   `Promoted to a queen — change it on the screen`, where the promotion picker can correct it
 
+#### Scenario: Correcting the promotion on screen
+
+- **WHEN** the user changes a queen-default promotion to a knight on screen
+- **THEN** the last move is replaced by the knight promotion and the engine searches again
+  from the corrected position
+
 ### Requirement: Stockfish's move is shown with lights until played
 
 When Stockfish's move is played, the app SHALL light the from and to squares on the board and
 keep them lit until the board position matches the position after the move; then it SHALL
-clear the lights.
+clear the lights. While the lights are pending, the board showing the position before
+Stockfish's move is the expected state, not a mismatch.
 
 #### Scenario: Lights stay until the reply is played
 
 - **WHEN** Stockfish's move is played while the board is connected
 - **THEN** the from and to squares light up and stay lit while the board still shows the old
   position, and go dark once the user has made the move on the board
+
+#### Scenario: Old position with lights is not a mismatch
+
+- **WHEN** Stockfish's move is played and the board still reports the position from before it
+- **THEN** no mismatch text is shown and the status line reads
+  `Make Stockfish's move on the board`
 
 #### Scenario: Lights cleared on board change
 
@@ -106,7 +148,8 @@ clear the lights.
 
 If the board's stable position cannot be explained as the next legal move, the app SHALL show
 which squares differ, SHALL wait, and SHALL NOT change the game. Touch play SHALL keep working
-in this state.
+in this state. This also covers connecting mid-game: the board's position must match the
+game, and a position that differs shows the mismatch text without touching the game.
 
 #### Scenario: Illegal position on the board
 
@@ -119,10 +162,38 @@ in this state.
 - **WHEN** the user moves the board's pieces until its position matches the game
 - **THEN** the app detects the match, clears the message, and board and game are in sync again
 
+#### Scenario: Connect mid-game with a different position
+
+- **WHEN** the board is connected mid-game and its position differs from the game without a
+  legal move explaining it
+- **THEN** the mismatch text is shown and the game is unchanged
+
+### Requirement: Board moves interlock with the engine
+
+While the engine is thinking, the app SHALL NOT accept board moves: the game waits for the
+engine's reply. Once the reply is played, the last accepted board position becomes the
+position after it, and board recognition continues from there. A take back with the board
+connected resets the accepted position to the restored game position and clears the lights;
+if the physical board still shows the pre-take-back position, the normal mismatch handling
+applies.
+
+#### Scenario: Board move while the engine thinks
+
+- **WHEN** the user moves a piece on the board while Stockfish is computing its reply
+- **THEN** the move is not played from the board and the game is unchanged until the engine's
+  reply is played
+
+#### Scenario: Take back with the board connected
+
+- **WHEN** the user takes back while the board is connected
+- **THEN** the lights are cleared, the accepted board position is the restored game position,
+  and a board still showing the old position is handled as a mismatch, never replayed
+
 ### Requirement: Board code is tested from recorded messages
 
 Board behaviour SHALL be testable from recorded message streams without the hardware:
-decoding position reports, encoding LED messages, and the move-recognition state machine.
+decoding position reports, encoding LED messages, the move-recognition state machine, and the
+usbfs device layer's error mapping and device lookup over a fake filesystem tree.
 
 #### Scenario: Position decode
 
@@ -135,6 +206,12 @@ decoding position reports, encoding LED messages, and the move-recognition state
 - **WHEN** the app asks to light square a2
 - **THEN** the encoded LED message is the byte sequence the decode/encode test fixes for a2,
   verified against the recorded-message test
+
+#### Scenario: Device errors map to disconnect
+
+- **WHEN** any usbfs operation on the board device fails (open, disconnect, claim, transfer,
+  release)
+- **THEN** the app treats it as the board being disconnected and keeps the game playable
 
 ### Requirement: The app works without the board
 
