@@ -226,14 +226,17 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   writes `gadget` (spec scenarios "Start after a crash", "Board unplugged", "User connects
   the board" — status text; the exit paths are 8.3, the wrapper 9.3 and the real AppLoad
   close `Manual:` 10.10).
-- [ ] 8.3 Implement the backend exit path and its signals: set
-  `prctl(PR_SET_PDEATHSIG, SIGTERM)` on the long-lived controller thread at startup; install
-  SIGTERM/SIGHUP handlers that only set a flag (or write to a self-pipe), with the exit run
-  in the main loop — write `gadget`, kill the engine, save, exit; the same path runs on
-  socket close and on message `-1`. Tests: SIGTERM to the backend writes `gadget` to the fake
-  role file and leaves no engine process; socket-close and `-1` each trigger the same path;
-  no orphan and no engine leak on any of them (spec scenarios "Backend killed", "App closed
-  from the AppLoad UI", "Wrapper is killed" — the signal half of packaging).
+- [ ] 8.3 Implement the backend exit path and its signals: early in `main`, **on the main
+  thread before any other thread starts**, set `prctl(PR_SET_PDEATHSIG, SIGTERM)` (the
+  wrapper is a single-threaded shell, so the spawning-thread rule of 3.1 does not apply here)
+  and immediately check `getppid()` — if the original parent is already gone, run the exit
+  path at once; install SIGTERM/SIGHUP handlers that only set a flag (or write to a
+  self-pipe), with the exit run in the main loop — write `gadget`, kill the engine, save,
+  exit; the same path runs on socket close and on message `-1`. Tests: SIGTERM to the backend
+  writes `gadget` to the fake role file and leaves no engine process; parent gone before the
+  `prctl` → the exit path runs; socket-close and `-1` each trigger the same path; no orphan
+  and no engine leak on any of them (spec scenarios "Backend killed", "App closed from the
+  AppLoad UI", "Wrapper is killed" — the signal half of packaging).
 - [ ] 8.4 Implement Stockfish-move lights and the pending-state interlocks: light from/to
   squares via `0a 08` + 8 bytes when the engine move is played, clear when the board matches
   the post-move position; while the lights are pending the old board position is expected,

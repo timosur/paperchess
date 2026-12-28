@@ -54,13 +54,16 @@ decision write-ups; this is the index. Revised after review rounds 1 and 2 (PAPE
     `/usr/lib/qt6/libexec/rcc`), checked 2026-12-28. Whether our Qt 6 `resources.rcc` and
     `QtQuick` imports load in the installed AppLoad is **(unverified)** → task 9.1 + 10.2.
 11. **USB role: layered recovery, the wrapper is the fallback** — AppLoad stops the wrapper
-    itself and may SIGKILL it, so: the backend sets `prctl(PR_SET_PDEATHSIG, SIGTERM)` on its
-    long-lived controller thread and installs SIGTERM/SIGHUP handlers (flag/self-pipe; the
-    exit runs in the main loop) — the exit path writes `gadget`, kills the engine, saves and
-    exits, and runs on socket close, message −1 or either signal; the wrapper forwards SIGTERM
-    and restores `gadget` on backend exit; every start restores `gadget`. Only *how* AppLoad
-    actually stops the process is **(unverified)** → Manual 10.10. Source: review findings
-    N1/N2; `docs/chessnut-air.md`.
+    itself and may SIGKILL it, so: the backend — on its **main thread, early in `main`,
+    before any other thread starts** (the wrapper is a single-threaded shell, so the
+    spawning-thread rule that governs the engine does not apply here) — sets
+    `prctl(PR_SET_PDEATHSIG, SIGTERM)` and checks `getppid()` right after: a wrapper already
+    gone triggers the exit path at once; SIGTERM/SIGHUP handlers (flag/self-pipe; exit runs
+    in the main loop) run the same exit path — write `gadget`, kill the engine, save and exit
+    — which also fires on socket close and message −1; the wrapper forwards SIGTERM, restores
+    `gadget` on backend exit, and every start restores `gadget`. Only *how* AppLoad actually
+    stops the process is **(unverified)** → Manual 10.10. Source: review findings N1/N2 and
+    round-4 fixes; `docs/chessnut-air.md`.
 12. **Board move recognition = stable-position diff state machine with two safety rules** —
     stable = identical position in 3 consecutive reports (~10/s); only positions whose piece
     count is unchanged or one lower (capture) are judged, so a held piece never triggers
@@ -156,9 +159,13 @@ restart button (design 2/6, 3.1–3.2, engine spec), references fixed, sections 
 - N1 wrapper-SIGKILL gap → design 4 rewritten: backend `PR_SET_PDEATHSIG(SIGTERM)` +
   SIGTERM/SIGHUP handlers (flag/self-pipe, exit in the main loop) run the same exit path as
   socket close/−1; case now counts as covered, only *how* AppLoad stops the process is
-  unverified (10.10); chessnut-air + packaging specs updated; test in 8.3.
+  unverified (10.10); chessnut-air + packaging specs updated; test in 8.3. Round 4 tightened
+  it: `getppid()` check right after the `prctl` (wrapper already gone → exit path at once)
+  and the backend's own `prctl` moved to the main thread early in `main` — the
+  spawning-thread rule applies to the engine only (design 2/4/9, 8.3).
 - N2 no PDEATHSIG task / shell fake → prctl call + test added to 8.3; 9.3 builds the real
-  backend binary for its test; the spawning-thread rule stated in design 2/4/9 and task 3.1.
+  backend binary for its test; the spawning-thread rule stated in design 2/9 and task 3.1
+  (engine only; the backend's own `prctl` is a main-thread-early-in-`main` rule, decision 4).
 - N3 forward dependencies → board dropped from 6.1, wired and tested in new 8.6; restore-on-
   start wiring moved from 4.3 to 6.1, 4.3 keeps library-level save-lifecycle tests.
 - N4 save rotation edge cases → damaged `save` never rotated into `save.prev` (deleted or

@@ -194,9 +194,12 @@ not rely on the wrapper alone:
 2. **The backend sets `prctl(PR_SET_PDEATHSIG, SIGTERM)`** on itself at startup, so if the
    wrapper dies for any reason — including a SIGKILL from AppLoad, which runs no trap — the
    kernel delivers SIGTERM to the backend, and the handler above writes `gadget` before the
-   backend exits. `PR_SET_PDEATHSIG` fires when the **thread that spawned the child exits**,
-   so the backend sets it on its long-lived main/controller thread — the same thread that
-   spawns the engine (decision 2).
+   backend exits. The wrapper is a single-threaded shell, so the "spawning thread" rule that
+   governs the *engine* (decision 2) does not apply here: the backend calls `prctl` on its
+   **main thread, early in `main`, before it starts any other thread**. Right after the
+   `prctl` it checks `getppid()`: if the original parent is already gone (the wrapper died
+   before the call), it runs the exit path at once instead of waiting for a signal that will
+   never come.
 3. **`backend/entry`** is a `/bin/sh` wrapper (AppLoad execs it via QProcess, so a shebang
    script works) that writes `gadget` to the role file at **every start** (covers "next start
    after a crash" whatever happened before; the path and the reset-on-restart fact are from
@@ -398,8 +401,9 @@ The backend runs a single controller loop: it owns the game state, asks the engi
 stdout is read on its own thread/reader, so a running search never blocks commands), reads
 the board device, and exchanges JSON messages with the frontend over the AppLoad endpoint
 (decisions 3 and 7). Every frontend command is answered while a search runs — the engine's
-reader thread delivers `bestmove` asynchronously into the loop. It is the long-lived thread
-that spawns the engine and sets the backend's own `PR_SET_PDEATHSIG` (decision 4). An
+reader thread delivers `bestmove` asynchronously into the loop. The controller thread is the
+long-lived thread that spawns the engine (decision 2); the backend's own `PR_SET_PDEATHSIG`
+is set on the main thread early in `main`, before any thread starts (decision 4). An
 integration test drives the whole backend through the endpoint with the real
 `/usr/games/stockfish` (skip-with-message when missing): new game, move, engine reply, take
 back, resign, restore (task 6.1); the board is wired and tested with a fake device in task
