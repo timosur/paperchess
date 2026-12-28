@@ -1,0 +1,68 @@
+# Spec Delta
+
+## Purpose
+
+The package that runs on the tablet: the AppLoad folder `make package` produces — manifest,
+icon, compiled QML, the backend behind a `gadget`-resetting wrapper, and Stockfish with its
+GPL-3.0 licence and source offer.
+
+## ADDED Requirements
+
+### Requirement: `make package` builds the AppLoad folder
+
+`make package` SHALL produce a folder containing exactly the files AppLoad needs:
+`manifest.json` (with `id`, `name`, `loadsBackend: true`, `entry` and the display fields),
+`icon.png`, `resources.rcc` (compiled from the QML sources with `rcc`), `backend/entry`, and
+the Stockfish binary with its licence files. The backend binary SHALL be built for
+`armv7-unknown-linux-gnueabihf`.
+
+#### Scenario: Package is complete
+
+- **WHEN** `make package` runs on a clean tree
+- **THEN** the output folder contains `manifest.json`, `icon.png`, `resources.rcc`,
+  `backend/entry`, the real backend binary, the Stockfish binary, the GPL-3.0 text and a
+  `stockfish/SOURCE` file
+
+#### Scenario: Manifest names the app
+
+- **WHEN** the produced `manifest.json` is read
+- **THEN** it declares a unique `id`, the name `Paperchess`, `loadsBackend: true`, and the
+  frontend entry point
+
+### Requirement: `backend/entry` restores the `gadget` role
+
+`backend/entry` SHALL be a wrapper that writes `gadget` to the USB role file at start, runs
+the real backend with the socket path from argv[1], and writes `gadget` again when the backend
+exits — whatever the reason — so the port never stays in `host` after the app is gone.
+
+#### Scenario: Wrapper covers a backend panic
+
+- **WHEN** the real backend panics
+- **THEN** the wrapper's exit path runs and the port is back in `gadget`
+
+#### Scenario: Wrapper covers a killed backend
+
+- **WHEN** the real backend process is killed
+- **THEN** the wrapper's exit path runs and the port is back in `gadget`
+
+### Requirement: Stockfish ships under its licence
+
+The package SHALL include the Stockfish binary, an unmodified copy of the GPL-3.0 licence
+text, and a `stockfish/SOURCE` file naming the exact Stockfish version (tag and commit), the
+build command and how to obtain the corresponding source, satisfying the GPL's written-offer
+requirement.
+
+#### Scenario: Licence travels with the binary
+
+- **WHEN** the package folder is inspected
+- **THEN** the GPL-3.0 text and `stockfish/SOURCE` sit next to the Stockfish binary
+
+### Requirement: The package works offline
+
+Installing the package on a tablet SHALL require no network: everything the app needs at
+runtime — QML, backend, engine and its embedded evaluation network — is inside the folder.
+
+#### Scenario: First launch without Wi-Fi
+
+- **WHEN** the package is copied onto a tablet with no Wi-Fi and started
+- **THEN** the app runs and Stockfish plays, with nothing downloaded at runtime

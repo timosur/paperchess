@@ -1,0 +1,147 @@
+# Spec Delta
+
+## Purpose
+
+The chess game itself: correct standard rules for every position and move, and the game
+operations around it — new game with colour and strength, take back, resign, flip the board
+and the move list.
+
+## ADDED Requirements
+
+### Requirement: Legal moves follow the standard rules
+
+The game SHALL accept exactly the legal moves of standard chess, including castling (with its
+preconditions: king and rook unmoved, no squares attacked, not in check), en passant, and
+promotion with a choice of queen, rook, bishop or knight. Illegal moves SHALL be rejected
+without changing the game.
+
+#### Scenario: Castling is legal when allowed and illegal when not
+
+- **WHEN** the king and rook have not moved, the squares between them are empty and the king
+  is not in, does not pass through, and does not land on an attacked square, the player
+  castles
+- **THEN** the move is played, moving the king two squares and the rook to the other side
+- **WHEN** any precondition fails and the player tries the same castling move
+- **THEN** the move is rejected and the position is unchanged
+
+#### Scenario: En passant capture
+
+- **WHEN** an enemy pawn has just moved two squares and lands beside one of the player's pawns,
+  and the player captures en passant
+- **THEN** the move is played and the passed pawn is removed from the board
+
+#### Scenario: Promotion choice
+
+- **WHEN** the player moves a pawn to the last rank and chooses a promotion piece
+- **THEN** the pawn is replaced by the chosen piece of queen, rook, bishop or knight
+- **WHEN** the player has not chosen a promotion piece yet
+- **THEN** the move is not played and no other piece may be substituted silently
+
+#### Scenario: Illegal move rejected
+
+- **WHEN** the player tries to move a piece in a way the rules forbid (for example into check
+  or off its movement pattern)
+- **THEN** the move is rejected, the position is unchanged, and the status line stays as it was
+
+### Requirement: Game end conditions are detected
+
+The game SHALL end and be reported when checkmate, stalemate, threefold repetition (the same
+position with the same side to move and the same possible moves occurring three times), the
+50-move rule (100 half-moves without capture or pawn move), or insufficient material occurs.
+
+#### Scenario: Checkmate
+
+- **WHEN** the side to move is in check and has no legal move
+- **THEN** the game ends and the status line reads `Checkmate — you win.` or
+  `Checkmate — Stockfish wins.` depending on who was mated
+
+#### Scenario: Stalemate
+
+- **WHEN** the side to move has no legal move and is not in check
+- **THEN** the game ends and the status line reads `Stalemate — draw.`
+
+#### Scenario: Threefold repetition
+
+- **WHEN** the same position occurs for the third time with the same side to move and the same
+  possible moves
+- **THEN** the game ends and the status line reads `Draw — threefold repetition.`
+
+#### Scenario: 50-move rule
+
+- **WHEN** 100 half-moves pass without a capture or a pawn move and no other end condition
+  holds
+- **THEN** the game ends and the status line reads `Draw — 50-move rule.`
+
+#### Scenario: Insufficient material
+
+- **WHEN** neither side has any possible sequence of legal moves to win (for example king
+  against king, or king and bishop against king)
+- **THEN** the game ends and the status line reads `Draw — insufficient material.`
+
+### Requirement: New game with colour and strength
+
+Starting a new game SHALL ask for the player's colour (white or black) and the engine strength,
+and SHALL reset the board, the move list and the saved game.
+
+#### Scenario: New game as Black
+
+- **WHEN** the user starts a new game, chooses `Play as Black` and a strength, and confirms
+- **THEN** the board shows Black at the bottom, the move list is empty, and Stockfish plays the
+  first move
+
+#### Scenario: New game as White
+
+- **WHEN** the user starts a new game, chooses `Play as White` and a strength, and confirms
+- **THEN** the board shows White at the bottom, the move list is empty, and the user moves first
+
+### Requirement: Take back undoes one full move
+
+Take back SHALL undo the player's last move and Stockfish's reply to it, restoring the position
+to before the player's move.
+
+#### Scenario: Take back after the engine replied
+
+- **WHEN** the user taps `Take back` after having moved and Stockfish having replied
+- **THEN** the position is the one before the user's last move, the move list loses the two
+  plies, and the saved game reflects the restored position
+
+#### Scenario: Take back is refused when there is nothing to take back
+
+- **WHEN** the user taps `Take back` before any move has been played
+- **THEN** nothing changes and the status line stays as it was
+
+### Requirement: Resign ends the game
+
+Resigning SHALL end the game immediately as a loss for the player.
+
+#### Scenario: Resign during a game
+
+- **WHEN** the user taps `Resign` and confirms
+- **THEN** the game ends, the status line reads `You resigned — Stockfish wins.`, and no
+  further moves are accepted
+
+### Requirement: The board can be flipped
+
+Flipping SHALL swap the board orientation (and the side at the bottom) without changing the
+game.
+
+#### Scenario: Flip during a game
+
+- **WHEN** the user taps `Flip board` mid-game
+- **THEN** the board is shown from the other side, the move list is unchanged, and the next
+  move is played normally
+
+### Requirement: The move list shows the game so far
+
+The move list SHALL show every move played in the game in standard algebraic notation,
+numbered, and SHALL stay readable after take back, flip and restore from a saved game.
+
+#### Scenario: Moves accumulate
+
+- **WHEN** White plays e4 and Stockfish replies e5
+- **THEN** the move list shows `1. e4 e5`
+
+#### Scenario: Move list after restore
+
+- **WHEN** a saved game is restored
+- **THEN** the move list shows exactly the moves of that game
