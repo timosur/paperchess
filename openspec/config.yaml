@@ -1,0 +1,26 @@
+schema: spec-driven
+
+context: |
+  Read `AGENTS.md` first: its facts and rules bind every change.
+  Verify every external behavior an artifact names (AppLoad, Stockfish, Lichess, reMarkable OS, Vellum) in its source or by trying it. Mark what you could not verify "(unverified)" and add a task that verifies it first.
+
+rules:
+  proposal:
+    - State what is out of scope.
+    - Say whether the change works offline.
+  specs:
+    - Cover the failure cases as scenarios where they apply (app closed or
+      tablet asleep mid-game, engine crashes or hangs, damaged save file, Wi-Fi
+      lost).
+    - Write labels and error texts the user sees into the scenarios.
+  design:
+    - For a UI change, describe layout at 1404×1872, touch targets, which areas
+      refresh, and the empty, waiting and error states.
+  tasks:
+    - Group tasks into numbered sections that each leave `make check` passing.
+    - Every spec scenario has a task with an automated test that fails when the
+      behavior breaks. Only what no test can show (ghosting, touch, speed on the
+      tablet) is a manual check; put those in a last section "Manual checks",
+      each starting with "Manual:".
+    - A change to what the user sees or does has a task that updates `README.md`.
+skillsScope: project

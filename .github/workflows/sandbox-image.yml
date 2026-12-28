@@ -1,0 +1,35 @@
+# Dark Factory builds and publishes the image itself; this only shows that it builds and works.
+name: sandbox image
+
+on:
+  push:
+    branches: [main]
+    paths: ['.dark-factory/**', '.github/workflows/sandbox-image.yml']
+  pull_request:
+    paths: ['.dark-factory/**', '.github/workflows/sandbox-image.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --platform linux/amd64 -t sandbox -f .dark-factory/Containerfile .dark-factory
+      - name: Compile for the tablet, run Stockfish and the QML tools
+        run: |
+          docker run --rm --entrypoint bash sandbox -euo pipefail -c '
+            test "$(id -u)" = 1000
+            openspec --version
+            rcc --version
+            qmllint --version
+            cd /tmp
+            printf "import QtQuick\nimport QtTest\nTestCase { function test_ok() { compare(1, 1) } }\n" > tst_ok.qml
+            QT_QPA_PLATFORM=offscreen qmltestrunner -input tst_ok.qml
+            printf "uci\nquit\n" | /usr/games/stockfish | grep uciok
+            cargo new --quiet hello && cd hello
+            cargo clippy --quiet && cargo fmt --check
+            cargo build --quiet --target armv7-unknown-linux-gnueabihf
+            od -An -tx1 -j4 -N1 target/armv7-unknown-linux-gnueabihf/debug/hello | grep -q 01
+          '
