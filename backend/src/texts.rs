@@ -35,16 +35,30 @@ pub const SAVE_FAILED: &str = "The game could not be saved. Play continues.";
 // ---- the board (sections 7 and 8) ----
 
 pub const BOARD_DISCONNECTED: &str = "Board is not connected. Touch play works.";
+/// The board did not answer after the user asked to connect it.
+pub const BOARD_NOT_FOUND: &str = "Board not found. Check the cable. Touch play works.";
 pub const BOARD_CONNECTING: &str = "Connecting to the board…";
 /// Writing the USB role failed (as the status when `host` failed, as a notice when `gadget` is
 /// still to be written).
 pub const USB_NOT_SWITCHED: &str = "The USB port could not be switched.";
+/// The user's turn, when no board is connected or the board has not matched the game yet.
+pub const YOUR_MOVE: &str = "Your move";
 /// A board is connected and in sync, and it is the user's turn.
-pub const YOUR_MOVE: &str = "Your move — on the board or on the screen.";
+pub const YOUR_MOVE_ON_BOARD: &str = "Your move — on the board or on the screen.";
 pub const MAKE_ENGINE_MOVE: &str = "Make Stockfish's move on the board";
 pub const PROMOTED_TO_QUEEN: &str = "Promoted to a queen — change it on the screen";
 const BOARD_DIFFERS_BEFORE: &str = "Board and game do not match: ";
 const BOARD_DIFFERS_AFTER: &str = ". Move the pieces to match, or play on the screen.";
+
+/// The first line of the header: `Stockfish · Strong · You play Black`. `level` is the strength's
+/// name (`Gentle`, `Easy`, `Normal`, `Strong`, `Max`).
+pub fn opponent(level: &str, user_is_white: bool) -> String {
+    let colour = if user_is_white { "White" } else { "Black" };
+    format!("Stockfish · {level} · You play {colour}")
+}
+
+/// Joins the two messages of the notice line.
+pub const NOTICE_SEPARATOR: &str = "  ·  ";
 
 /// `Board and game do not match: e4, d5. Move the pieces to match, or play on the screen.`
 pub fn board_differs(squares: &[String]) -> String {

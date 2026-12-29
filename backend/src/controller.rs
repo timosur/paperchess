@@ -156,6 +156,19 @@ pub struct Controller {
     events: Vec<Value>,
     /// `gameOver` went out for the game as it stands.
     game_over_sent: bool,
+    /// What the board's connection looked like at the last look (see `watch_board`).
+    seen_board: Seen,
+    /// The text of a connection the user did not end, until the user acts: a move on the screen,
+    /// a new game, connecting or disconnecting the board.
+    board_notice: Option<&'static str>,
+}
+
+/// The connection as `watch_board` last saw it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Seen {
+    Off,
+    Connecting,
+    Connected,
 }
 
 /// Why the board has to follow the game.
@@ -206,6 +219,8 @@ impl Controller {
             lights_on: false,
             events: Vec::new(),
             game_over_sent: false,
+            seen_board: Seen::Off,
+            board_notice: None,
         };
         // The crash-after-the-user's-move case: the engine's turn after a restore.
         c.settle();
@@ -347,10 +362,33 @@ impl Controller {
             }
             "flip" => self.game.flip(),
             "restartEngine" => self.restart_engine(),
-            "connectBoard" => self.board.connect(),
+            "connectBoard" => {
+                self.board_notice = None;
+                self.board.connect();
+            }
             "disconnectBoard" => self.disconnect_board(),
             other => eprintln!("paperchess: ignored the unknown command {:?}", short(other)),
         }
+        self.watch_board();
+    }
+
+    /// Note a connection that ended without the user asking (unplugged, device error, no answer
+    /// in time, a failing light write): its text stays in the notice line until the user acts.
+    /// Called wherever the connection can change.
+    fn watch_board(&mut self) {
+        let now = match self.board.phase() {
+            Phase::Disconnected => Seen::Off,
+            Phase::Connecting { .. } => Seen::Connecting,
+            Phase::Connected => Seen::Connected,
+        };
+        if now == Seen::Off {
+            match self.seen_board {
+                Seen::Connecting => self.board_notice = Some(texts::BOARD_NOT_FOUND),
+                Seen::Connected => self.board_notice = Some(texts::BOARD_DISCONNECTED),
+                Seen::Off => {}
+            }
+        }
+        self.seen_board = now;
     }
 
     fn user_move(&mut self, from: Option<&str>, to: Option<&str>, promotion: Option<&str>) {
@@ -365,6 +403,7 @@ impl Controller {
         let uci = format!("{from}{to}{}", promotion.unwrap_or(""));
         match self.game.user_move_uci(&uci) {
             Ok(()) => {
+                self.board_notice = None;
                 self.changed();
                 self.follow_with_board(Cause::Screen);
             }
@@ -410,6 +449,7 @@ impl Controller {
             eprintln!("paperchess: ignored `newGame` with a bad strength");
             return;
         };
+        self.board_notice = None;
         self.game = Game::new(colour, level.skill());
         // A running engine starts the game over; a stopped or ended one is started fresh.
         let reused = match self.engine.as_mut() {
@@ -473,6 +513,12 @@ impl Controller {
     /// Look at the board: its connection, and the positions it reported, which the recognizer
     /// reads. `true` when something changed that the screen shows.
     pub fn poll_board(&mut self) -> bool {
+        let changed = self.poll_board_inner();
+        self.watch_board();
+        changed
+    }
+
+    fn poll_board_inner(&mut self) -> bool {
         let mut changed = self.board.poll();
         if self.board.phase() == Phase::Disconnected {
             // Unplugged, timed out or failed: touch play goes on, nothing is lit any more.
@@ -571,6 +617,7 @@ impl Controller {
             .filter_map(|s| s.parse().ok())
             .collect();
         self.lights_on = self.board.write(&encode_leds(&squares));
+        self.watch_board();
     }
 
     /// Put the lights out, when they are on and a board is there.
@@ -578,6 +625,7 @@ impl Controller {
         if self.lights_on {
             self.lights_on = false;
             self.board.write(&encode_leds(&[]));
+            self.watch_board();
         }
     }
 
@@ -585,6 +633,8 @@ impl Controller {
         self.clear_lights();
         self.board.disconnect();
         self.recognizer = None;
+        self.seen_board = Seen::Off;
+        self.board_notice = None;
     }
 
     /// The events for the frontend since the last call (message type 3).
@@ -628,9 +678,6 @@ impl Controller {
         if self.game.engine() == EngineState::Stopped {
             return Borrowed(texts::ENGINE_STOPPED);
         }
-        if let Some(notice) = self.startup_notice {
-            return Borrowed(notice);
-        }
         if self.correction.is_some() {
             return Borrowed(texts::PROMOTED_TO_QUEEN);
         }
@@ -651,16 +698,32 @@ impl Controller {
         if self.game.engine() == EngineState::Thinking {
             return Borrowed(texts::THINKING);
         }
-        if self.board.host_failed() {
-            return Borrowed(texts::USB_NOT_SWITCHED);
+        if self.users_turn_on_the_board() {
+            return Borrowed(texts::YOUR_MOVE_ON_BOARD);
         }
-        Borrowed(match self.board.phase() {
-            Phase::Connecting { .. } => texts::BOARD_CONNECTING,
-            Phase::Connected if self.users_turn_on_the_board() => texts::YOUR_MOVE,
-            // Connected, nothing to say: the board follows the game.
-            Phase::Connected => "",
-            Phase::Disconnected => texts::BOARD_DISCONNECTED,
-        })
+        Borrowed(texts::YOUR_MOVE)
+    }
+
+    /// The notice line: at most two of a failed save, a damaged save, the USB port and the board's
+    /// connection, in this order.
+    fn notice_text(&self) -> String {
+        let connection = match self.board.phase() {
+            Phase::Connecting { .. } => Some(texts::BOARD_CONNECTING),
+            _ => self.board_notice,
+        };
+        let usb = (self.board.gadget_pending() || self.board.host_failed())
+            .then_some(texts::USB_NOT_SWITCHED);
+        let all = [
+            self.save_failed.then_some(texts::SAVE_FAILED),
+            self.startup_notice,
+            usb,
+            connection,
+        ];
+        all.into_iter()
+            .flatten()
+            .take(2)
+            .collect::<Vec<_>>()
+            .join(texts::NOTICE_SEPARATOR)
     }
 
     /// The user can move now, and the board has matched the game. Until it has (right after connect,
@@ -707,14 +770,10 @@ impl Controller {
             .uci_moves()
             .last()
             .map(|uci| json!({ "from": uci.get(0..2), "to": uci.get(2..4) }));
-        // Shown next to the status, so a failed save is visible with any status (game over,
-        // engine stopped...).
-        let notice = match (self.save_failed, self.board.gadget_pending()) {
-            (true, true) => format!("{}  ·  {}", texts::SAVE_FAILED, texts::USB_NOT_SWITCHED),
-            (true, false) => texts::SAVE_FAILED.to_string(),
-            (false, true) => texts::USB_NOT_SWITCHED.to_string(),
-            (false, false) => String::new(),
-        };
+        let opponent = texts::opponent(
+            Level::from_skill(g.strength()).map_or("Normal", Level::name),
+            g.user() == Color::White,
+        );
         json!({
             "fen": g.fen(),
             "orientation": side(g.orientation()),
@@ -724,7 +783,10 @@ impl Controller {
             "moves": g.moves(),
             "lastMove": last_move,
             "status": self.status_text(),
-            "notice": notice,
+            "notice": self.notice_text(),
+            "opponent": opponent,
+            "strength": g.strength(),
+            "gameOver": !playing,
             "engine": match g.engine() {
                 EngineState::Idle => "idle",
                 EngineState::Thinking => "thinking",

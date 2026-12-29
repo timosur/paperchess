@@ -92,7 +92,7 @@ fn a_new_game_as_white_waits_for_the_user_and_is_not_in_progress() {
     let s = c.state();
     assert_eq!(s["gameInProgress"], false);
     assert_eq!(s["engine"], "idle");
-    assert_eq!(s["status"], texts::BOARD_DISCONNECTED);
+    assert_eq!(s["status"], texts::YOUR_MOVE);
     assert_eq!(s["legalMoves"].as_array().unwrap().len(), 20);
     assert_eq!(s["orientation"], "white");
     assert_eq!(s["promotionCorrection"], Value::Null);
@@ -136,7 +136,7 @@ fn a_move_is_played_saved_and_answered_by_the_engine() {
     let s = c.state();
     assert_eq!(s["moves"], json!(["e4", "e5"]));
     assert_eq!(s["lastMove"], json!({"from": "e7", "to": "e5"}));
-    assert_eq!(s["status"], texts::BOARD_DISCONNECTED);
+    assert_eq!(s["status"], texts::YOUR_MOVE);
     assert!(matches!(
         save::load(&dir.0),
         Loaded::Restored { game, .. } if game.moves() == vec!["e4", "e5"]
@@ -272,7 +272,7 @@ fn a_restored_game_continues_with_position_turn_and_moves() {
     assert_eq!(s["moves"], json!(["e4", "e5"]));
     assert_eq!(s["turn"], "white");
     assert_eq!(c.game().strength(), 16);
-    assert_eq!(s["status"], texts::BOARD_DISCONNECTED);
+    assert_eq!(s["status"], texts::YOUR_MOVE);
 }
 
 #[test]
@@ -298,11 +298,10 @@ fn a_damaged_save_shows_its_text_until_the_game_changes() {
     fs::create_dir_all(&dir.0).unwrap();
     fs::write(dir.0.join("save"), b"garbage").unwrap();
     let mut c = start(&dir);
-    assert_eq!(c.state()["status"], texts::SAVE_DAMAGED_NEW);
-    assert_eq!(c.state()["notice"], "");
+    assert_eq!(c.state()["status"], texts::YOUR_MOVE);
+    assert_eq!(c.state()["notice"], texts::SAVE_DAMAGED_NEW);
     assert!(dir.0.join("save.damaged").exists());
     mv(&mut c, "e2", "e4");
-    assert_ne!(c.state()["status"], texts::SAVE_DAMAGED_NEW);
     assert_eq!(c.state()["notice"], "");
 }
 
@@ -321,7 +320,7 @@ fn a_failed_save_is_shown_and_play_continues() {
     assert_eq!(c.state()["moves"], json!(["e4"]));
     wait_until(&mut c, |c| c.game().moves().len() == 2);
     // The failure is a notice beside the status, not the status itself.
-    assert_eq!(c.state()["status"], texts::BOARD_DISCONNECTED);
+    assert_eq!(c.state()["status"], texts::YOUR_MOVE);
     assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
     // The game goes on.
     mv(&mut c, "g1", "f3");
@@ -464,10 +463,13 @@ fn the_state_has_every_field_of_the_schema() {
         "gameInProgress",
         "promotionCorrection",
         "battery",
+        "opponent",
+        "strength",
+        "gameOver",
     ] {
         assert!(keys.contains(&k), "missing {k}");
     }
-    assert_eq!(keys.len(), 17);
+    assert_eq!(keys.len(), 20);
     assert!(!keys.contains(&"dirty"));
 }
 
@@ -669,6 +671,87 @@ fn a_board_move_after_the_game_is_over_is_refused() {
 
 // ---- the board connection (tasks 8.1–8.3) ----
 
+// Spec scenario "Opponent line": five levels, both colours.
+#[test]
+fn the_opponent_line_names_the_strength_and_the_users_colour() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    for (skill, name) in [
+        (2, "Gentle"),
+        (6, "Easy"),
+        (11, "Normal"),
+        (16, "Strong"),
+        (20, "Max"),
+    ] {
+        for (colour, side) in [("white", "White"), ("black", "Black")] {
+            new_game(&mut c, colour, skill);
+            let s = c.state();
+            assert_eq!(
+                s["opponent"],
+                format!("Stockfish · {name} · You play {side}")
+            );
+            assert_eq!(s["strength"], skill);
+        }
+    }
+}
+
+#[test]
+fn the_opponent_line_stays_after_the_game_ended() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "black", 16);
+    assert_eq!(c.state()["gameOver"], false);
+    cmd(&mut c, json!({"cmd": "resign"}));
+    let s = c.state();
+    assert_eq!(s["gameOver"], true);
+    assert_eq!(s["opponent"], "Stockfish · Strong · You play Black");
+    assert_eq!(s["status"], texts::RESIGNED);
+}
+
+// Spec scenario "The user's turn by touch"
+#[test]
+fn the_status_names_the_users_turn_when_no_board_is_connected() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    assert_eq!(c.state()["status"], "Your move");
+    assert_eq!(c.state()["notice"], "");
+}
+
+// Spec scenario "Three messages at once"
+#[test]
+fn only_two_of_three_notices_are_shown() {
+    let dir = Dir::new();
+    fs::create_dir_all(&dir.0).unwrap();
+    let mut s = settings(&dir);
+    fs::remove_file(dir.0.join("role")).unwrap();
+    s.data_dir = dir.0.join("not-a-dir");
+    fs::write(&s.data_dir, "x").unwrap();
+    let mut c = Controller::with_opener(s, Box::new(crate::board::device::FakeOpener::new()));
+    c.board_notice = Some(texts::BOARD_DISCONNECTED);
+    mv(&mut c, "e2", "e4");
+    // The move on the screen clears the board's text; put it back as the unplugged board's.
+    c.board_notice = Some(texts::BOARD_DISCONNECTED);
+    assert_eq!(
+        c.state()["notice"],
+        "The game could not be saved. Play continues.  ·  The USB port could not be switched."
+    );
+}
+
+// Spec scenario "Damaged save texts": in the notice line, the status keeps the turn.
+#[test]
+fn a_damaged_save_goes_to_the_notice_line_with_either_text() {
+    let dir = Dir::new();
+    fs::create_dir_all(&dir.0).unwrap();
+    fs::write(dir.0.join("save"), b"garbage").unwrap();
+    let c = start(&dir);
+    assert_eq!(
+        c.state()["notice"],
+        "The saved game could not be read. Started a new game."
+    );
+    assert_eq!(c.state()["status"], "Your move");
+}
+
 mod board_link {
     use super::*;
     use crate::board::device::{FakeDevice, FakeOpener, FakeState, Step};
@@ -698,7 +781,12 @@ mod board_link {
         let c = started(&dir, FakeOpener::new());
         assert_eq!(role(&dir), "gadget");
         assert_eq!(c.state()["board"], "disconnected");
-        assert_eq!(c.status_text(), texts::BOARD_DISCONNECTED);
+        assert_eq!(c.status_text(), texts::YOUR_MOVE);
+        assert_eq!(
+            c.state()["notice"],
+            "",
+            "never asked for: no word about the board"
+        );
     }
 
     // Spec scenario "User connects the board" (the status text)
@@ -710,13 +798,14 @@ mod board_link {
         cmd(&mut c, json!({"cmd": "connectBoard"}));
         assert_eq!(role(&dir), "host");
         assert_eq!(c.state()["board"], "connecting");
-        assert_eq!(c.status_text(), "Connecting to the board…");
+        assert_eq!(c.state()["notice"], texts::BOARD_CONNECTING);
+        assert_eq!(c.status_text(), texts::YOUR_MOVE);
         assert!(!c.poll_board(), "opened, no position yet");
-        assert_eq!(c.status_text(), "Connecting to the board…");
+        assert_eq!(c.state()["notice"], texts::BOARD_CONNECTING);
         state.lock().unwrap().reports.push_back(a_report());
         assert!(c.poll_board());
         assert_eq!(c.state()["board"], "connected");
-        assert_ne!(c.status_text(), texts::BOARD_CONNECTING);
+        assert_eq!(c.state()["notice"], "");
     }
 
     #[test]
@@ -730,7 +819,7 @@ mod board_link {
         assert_eq!(role(&dir), "gadget");
         assert!(state.lock().unwrap().closed);
         assert_eq!(c.state()["board"], "disconnected");
-        assert_eq!(c.status_text(), texts::BOARD_DISCONNECTED);
+        assert_eq!(c.state()["notice"], "", "the user asked for it");
     }
 
     // Spec scenario "Board unplugged": the game goes on by touch.
@@ -749,7 +838,8 @@ mod board_link {
         state.lock().unwrap().fail_next_read = Some(Step::Reap);
         assert!(c.poll_board());
         assert_eq!(role(&dir), "gadget");
-        assert_eq!(c.status_text(), "Board is not connected. Touch play works.");
+        assert_eq!(c.status_text(), texts::YOUR_MOVE);
+        assert_eq!(c.state()["notice"], texts::BOARD_DISCONNECTED);
         assert_eq!(c.game().fen(), before, "the game is untouched");
         mv(&mut c, "g1", "f3");
         assert_eq!(c.game().moves().len(), 3, "still playable by touch");
@@ -768,7 +858,7 @@ mod board_link {
         std::thread::sleep(Duration::from_millis(80));
         assert!(c.poll_board());
         assert_eq!(role(&dir), "gadget");
-        assert_eq!(c.status_text(), texts::BOARD_DISCONNECTED);
+        assert_eq!(c.state()["notice"], texts::BOARD_NOT_FOUND);
     }
 
     #[test]
@@ -781,7 +871,7 @@ mod board_link {
         fs::create_dir(dir.0.join("role")).unwrap();
         let mut c = Controller::with_opener(s, Box::new(FakeOpener::new()));
         cmd(&mut c, json!({"cmd": "connectBoard"}));
-        assert_eq!(c.status_text(), texts::USB_NOT_SWITCHED);
+        assert_eq!(c.status_text(), texts::YOUR_MOVE);
         assert_eq!(
             c.state()["notice"],
             texts::USB_NOT_SWITCHED,
@@ -946,7 +1036,7 @@ mod board_play {
         p.show(AFTER_E5, 3);
         assert_eq!(p.last_written(), leds(&[]));
         assert_eq!(p.state()["boardWait"], "none");
-        assert_eq!(p.state()["status"], texts::YOUR_MOVE);
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE_ON_BOARD);
         // And the next move of the user is read from the new position.
         p.show("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R", 3);
         assert_eq!(p.c.game().moves(), ["e4", "e5", "Nf3"]);
@@ -1070,10 +1160,7 @@ mod board_play {
         assert!(p.device.lock().unwrap().closed);
         assert_eq!(fs::read_to_string(p.dir.0.join("role")).unwrap(), "gadget");
         assert_eq!(p.state()["board"], "disconnected");
-        assert_eq!(
-            p.state()["status"],
-            "Board is not connected. Touch play works."
-        );
+        assert_eq!(p.state()["notice"], "", "the user asked for it");
     }
 
     // Touch play at every moment
@@ -1104,7 +1191,7 @@ mod board_play {
         let s = p.state();
         assert_eq!(s["board"], "disconnected");
         assert_eq!(s["boardWait"], "none");
-        assert_eq!(s["status"], "Board is not connected. Touch play works.");
+        assert_eq!(s["notice"], texts::BOARD_DISCONNECTED);
         assert_eq!(fs::read_to_string(p.dir.0.join("role")).unwrap(), "gadget");
         mv(&mut p.c, "g1", "f3");
         assert_eq!(p.c.game().moves().len(), 3, "the touch move still works");
@@ -1177,7 +1264,7 @@ mod board_play {
     #[test]
     fn a_connected_board_in_sync_on_the_users_turn_says_so() {
         let mut p = Play::new();
-        assert_eq!(p.state()["status"], texts::YOUR_MOVE);
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE_ON_BOARD);
         // Not while the engine thinks, nor on a mismatch, nor when the game is over.
         p.show(AFTER_E4, 3);
         assert_eq!(p.state()["status"], texts::THINKING);
@@ -1227,7 +1314,7 @@ mod board_play {
     fn a_piece_in_the_air_changes_nothing_in_the_state() {
         let mut p = Play::new();
         let before = p.state();
-        assert_eq!(before["status"], texts::YOUR_MOVE);
+        assert_eq!(before["status"], texts::YOUR_MOVE_ON_BOARD);
         for n in 0..30 {
             p.show("rnbqkbnr/pppppppp/8/8/8/8/PPPP1PPP/RNBQKBNR", 1);
             assert_eq!(p.state(), before, "report {n} of the lifted piece");
@@ -1258,19 +1345,23 @@ mod board_play {
             dir,
         };
         // Connected, no position read yet.
-        assert_ne!(p.state()["status"], texts::YOUR_MOVE);
+        assert_ne!(p.state()["status"], texts::YOUR_MOVE_ON_BOARD);
         p.show(START, 1);
         assert_ne!(
             p.state()["status"],
-            texts::YOUR_MOVE,
+            texts::YOUR_MOVE_ON_BOARD,
             "one report is not a match"
         );
         p.show(START, 3);
         assert_eq!(p.state()["board"], "connected");
-        assert_eq!(p.state()["status"], texts::YOUR_MOVE);
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE_ON_BOARD);
         for _ in 0..30 {
             p.show("rnbqkbnr/pppppppp/8/8/8/8/PPPP1PPP/RNBQKBNR", 1);
-            assert_eq!(p.state()["status"], texts::YOUR_MOVE, "a piece in the air");
+            assert_eq!(
+                p.state()["status"],
+                texts::YOUR_MOVE_ON_BOARD,
+                "a piece in the air"
+            );
         }
     }
 
@@ -1280,15 +1371,91 @@ mod board_play {
         p.show(AFTER_E4, 3);
         p.engine_replied();
         p.show(AFTER_E5, 3);
-        assert_eq!(p.state()["status"], texts::YOUR_MOVE);
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE_ON_BOARD);
         cmd(&mut p.c, json!({"cmd": "takeBack"}));
         // The board still shows the old position: no your-move text, a few reports or many.
-        assert_ne!(p.state()["status"], texts::YOUR_MOVE);
+        assert_ne!(p.state()["status"], texts::YOUR_MOVE_ON_BOARD);
         p.show(AFTER_E5, 1);
-        assert_ne!(p.state()["status"], texts::YOUR_MOVE);
+        assert_ne!(p.state()["status"], texts::YOUR_MOVE_ON_BOARD);
         // The user puts the pieces back: the text returns.
         p.show(START, 3);
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE_ON_BOARD);
+    }
+
+    // Spec scenario "A board that has not matched the game yet"
+    #[test]
+    fn a_board_that_has_not_matched_yet_leaves_the_short_text() {
+        let dir = Dir::new();
+        let (device, state) = FakeDevice::new();
+        let mut opener = FakeOpener::new();
+        opener.devices.push_back(device);
+        let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
+        new_game(&mut c, "white", 11);
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        assert_eq!(c.state()["status"], texts::YOUR_MOVE);
+        let report = encode_report(&board_from_placement(START).unwrap()).to_vec();
+        state.lock().unwrap().reports.push_back(report);
+        c.poll_board();
+        assert_eq!(c.state()["board"], "connected");
+        assert_eq!(c.state()["status"], texts::YOUR_MOVE, "not matched yet");
+        assert_eq!(c.state()["notice"], "");
+    }
+
+    // Spec scenario "Board disconnected": gone after a touch move.
+    #[test]
+    fn the_unplugged_text_goes_with_the_next_touch_move() {
+        let mut p = Play::new();
+        p.device.lock().unwrap().fail_next_read = Some(Step::Reap);
+        p.c.poll_board();
+        assert_eq!(p.state()["notice"], texts::BOARD_DISCONNECTED);
         assert_eq!(p.state()["status"], texts::YOUR_MOVE);
+        mv(&mut p.c, "e2", "e4");
+        assert_eq!(p.state()["notice"], "");
+    }
+
+    // Spec scenario "Board disconnected": still there after an engine reply.
+    #[test]
+    fn the_unplugged_text_stays_after_the_engines_reply() {
+        let mut p = Play::new();
+        mv(&mut p.c, "e2", "e4");
+        p.device.lock().unwrap().fail_next_read = Some(Step::Reap);
+        p.c.poll_board();
+        assert_eq!(p.state()["notice"], texts::BOARD_DISCONNECTED);
+        p.engine_replied();
+        assert_eq!(p.state()["notice"], texts::BOARD_DISCONNECTED);
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE);
+    }
+
+    // Spec scenario "Board disconnected": also after a failing light write.
+    #[test]
+    fn a_failing_light_write_leaves_the_text_too() {
+        let mut p = Play::new();
+        mv(&mut p.c, "e2", "e4");
+        p.device.lock().unwrap().fail_next_write = Some(Step::Reap);
+        p.engine_replied();
+        assert_eq!(p.state()["board"], "disconnected");
+        assert_eq!(p.state()["notice"], texts::BOARD_DISCONNECTED);
+        assert_eq!(fs::read_to_string(p.dir.0.join("role")).unwrap(), "gadget");
+    }
+
+    // A new game, connecting and disconnecting clear the text too.
+    #[test]
+    fn the_unplugged_text_goes_with_a_new_game_and_with_connect_and_disconnect() {
+        for command in [
+            json!({"cmd": "newGame", "colour": "white", "strength": 11}),
+            json!({"cmd": "connectBoard"}),
+            json!({"cmd": "disconnectBoard"}),
+        ] {
+            let mut p = Play::new();
+            p.device.lock().unwrap().fail_next_read = Some(Step::Reap);
+            p.c.poll_board();
+            assert_eq!(p.state()["notice"], texts::BOARD_DISCONNECTED);
+            cmd(&mut p.c, command.clone());
+            assert!(
+                p.state()["notice"] != texts::BOARD_DISCONNECTED,
+                "{command} keeps the text"
+            );
+        }
     }
 }
 

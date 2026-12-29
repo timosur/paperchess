@@ -570,11 +570,14 @@ fn connecting_writes_host_shows_the_text_and_falls_back_to_gadget_when_no_board_
     let mut b = Backend::start(&dir, Kind::Fake, 100, None);
     let s = b.ask(json!({"cmd": "connectBoard"}));
     assert_eq!(s["board"], "connecting");
-    assert_eq!(s["status"], "Connecting to the board…");
+    assert_eq!(s["notice"], "Connecting to the board…");
     assert_eq!(role(&dir), "host");
     // The wait is 300 ms here (10 s on the tablet): then the port goes back and the text says so.
     let s = b.until(|s| s["board"] == "disconnected");
-    assert_eq!(s["status"], "Board is not connected. Touch play works.");
+    assert_eq!(
+        s["notice"],
+        "Board not found. Check the cable. Touch play works."
+    );
     assert_eq!(role(&dir), "gadget");
     // The game is still there by touch.
     new_game(&mut b, "white");
@@ -869,7 +872,7 @@ fn a_game_on_the_board_from_the_first_move_to_the_cable_pulled() {
     let mut b = Backend::start(&dir, Kind::Fake, 100, None);
     new_game(&mut b, "white");
     let s = b.ask(json!({"cmd": "connectBoard"}));
-    assert_eq!(s["status"], "Connecting to the board…");
+    assert_eq!(s["notice"], "Connecting to the board…");
     board_shows(&dir, START_POSITION, 3);
     let s = b.until(|s| s["board"] == "connected");
     assert_eq!(s["status"], "Your move — on the board or on the screen.");
@@ -901,7 +904,8 @@ fn a_game_on_the_board_from_the_first_move_to_the_cable_pulled() {
     // The cable is pulled: gadget, the text, and touch play still works.
     board_line(&dir, "ERR");
     let s = b.until(|s| s["board"] == "disconnected");
-    assert_eq!(s["status"], "Board is not connected. Touch play works.");
+    assert_eq!(s["notice"], "Board is not connected. Touch play works.");
+    assert_eq!(s["status"], "Your move");
     assert_eq!(role(&dir), "gadget");
     let s = play(&mut b, "g1", "f3");
     assert_eq!(moves(&s).len(), 3);
@@ -919,7 +923,8 @@ fn with_no_board_the_state_says_so_and_nothing_is_written() {
     let s = new_game(&mut b, "white");
     assert_eq!(s["board"], "disconnected");
     assert_eq!(s["boardWait"], "none");
-    assert_eq!(s["status"], "Board is not connected. Touch play works.");
+    assert_eq!(s["status"], "Your move");
+    assert_eq!(s["notice"], "");
     play(&mut b, "e2", "e4");
     let s = b.until(|s| s["moves"].as_array().unwrap().len() == 2);
     assert_eq!(s["notice"], "");
