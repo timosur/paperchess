@@ -18,7 +18,7 @@ out.
   computer; the browser is redirected to a short-lived HTTP listener on the tablet, which gets the
   code and exchanges it for a token (`client_id` `paperchess`). Sign-in needs a second device and
   has no fallback; puzzles need sign-in. Scopes: `board:play` and `puzzle:read` (the second
-  changes the puzzle response, so it stays; open question A in `design.md`). The token is kept in
+  changes the puzzle response, so it stays; decision A in `design.md`). The token is kept in
   a file only its owner can read, never logged, and revoked on sign-out.
 - **Network layer** (`lichess-network`): HTTPS client (`ureq` with `rustls`/`ring`, bundled CA
   roots), streaming NDJSON readers on their own threads with bounded hand-off to the existing

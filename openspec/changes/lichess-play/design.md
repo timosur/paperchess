@@ -275,7 +275,7 @@ user has never solved before", and `difficulty` is "relative to the authenticate
 rating, or 1500 if anonymous"), so a 2200-rated or 900-rated user gets fitting puzzles. Sign-in
 stays required either way (board member, decision 5). Without `puzzle:read` (M-3 asked for the
 minimum) the app would send puzzle requests without a token and get 1500-relative puzzles;
-this is open question A. Because results are not reported, Lichess does not learn what was solved
+this was open question A, decided: keep. Because results are not reported, Lichess does not learn what was solved
 here, so repeats are possible: the app keeps the last 50 puzzle ids in memory and asks once more
 (at most twice per tap) when it gets one of them. `puzzle:write` is not requested. `/api/account`, `/api/account/playing` and `DELETE /api/token` need
 only a valid token. Scope names and the absence of danger-list scopes are in
@@ -1040,16 +1040,16 @@ Recorded as decided; they are no longer open questions.
 8. `client_id` is `paperchess` (decision 6).
 9. The **lock-out escape** (decision 9): a `seeking` marker lives 25 minutes of observed time; a `game` marker locks until the server confirms the end, or until `lock_limit` of observed time has passed and the deadline check cannot confirm the game is running (round 3).
 
-## Open Questions
+## Decisions A–D (board member, round 4)
 
-A–D were put to the board member in round 3 and are **recorded as recommended for now** (the Reviewer agrees); a different answer changes only the named decision. None blocks the plan:
+The former open questions A–D are **decided**; no open question remains:
 
 A. **Keep the `puzzle:read` scope?** The endpoint works anonymously, but with a token the puzzles fit the
    user's rating and skip ones solved on Lichess (API spec); without the scope the app would call it
-   without a token (1500-relative puzzles). Recommended and kept for now: **keep the scope** (decision 4); the cost is one
+   without a token (1500-relative puzzles). **Decided: keep the scope** (decision 4); the cost is one
    more line on the Lichess authorize page.
 B. **The lock limit parameters:** 300 moves per side for the increments, a 10-minute grace, a 6-hour cap
-   and a 25-minute `seeking` life (decision 9). Recommended and kept for now: these, with the deadline check of decision 9 (a game that Lichess still lists never loses its lock); a longer game than the limit is
+   and a 25-minute `seeking` life (decision 9). **Decided: these**, with the deadline check of decision 9 (a game that Lichess still lists never loses its lock); a longer game than the limit is
    unlikely and the user can always continue it on lichess.org.
-C. **After the lock ends the result is not shown** in the app (the marker is deleted). Recommended and kept for now: **accept**; showing it later needs a token, a network and a kept marker for no real gain.
-D. **A rated game is never the default** and the choice is not remembered between seeks. Recommended and kept for now: **keep**: a rated game by accident costs rating points.
+C. **After the lock ends the result is not shown** in the app (the marker is deleted). **Decided: accept**; showing it later needs a token, a network and a kept marker for no real gain.
+D. **A rated game is never the default** and the choice is not remembered between seeks. **Decided: keep**: a rated game by accident costs rating points.
