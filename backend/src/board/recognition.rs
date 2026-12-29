@@ -71,6 +71,9 @@ pub struct Recognizer {
     last: Option<Board>,
     run: u32,
     status: BoardStatus,
+    /// Squares where this recognizer played a queen by default: a pawn left there still matches
+    /// the game's queen. Cleared by [`Recognizer::forget_default_queens`].
+    default_queens: Vec<Square>,
 }
 
 impl Recognizer {
@@ -83,6 +86,7 @@ impl Recognizer {
             last: None,
             run: 0,
             status: BoardStatus::Synced,
+            default_queens: Vec::new(),
         }
     }
 
@@ -110,6 +114,12 @@ impl Recognizer {
         self.status = BoardStatus::Synced;
     }
 
+    /// The game started over, a move was taken back or the promotion was corrected: a pawn on
+    /// the last rank is no longer taken for a queen played by default.
+    pub fn forget_default_queens(&mut self) {
+        self.default_queens.clear();
+    }
+
     /// One report. `position` is the game's position when a board move is wanted now (the
     /// user's turn, the game on, the engine not thinking), else `None`: then no move is read,
     /// and a changed board is judged like any other unexplained position.
@@ -117,18 +127,23 @@ impl Recognizer {
     /// Returns the user's move when this report completes one. The accepted position is then the
     /// board as it is.
     ///
-    /// A pawn on the first or last rank matches whatever piece of its colour the game has there
-    /// (a pawn left on the last rank, see [`BoardMove::queen_by_default`]): a pawn cannot stand
-    /// there legally, so this hides no real difference.
+    /// Where this recognizer played a queen by default (see [`BoardMove::queen_by_default`]), a
+    /// pawn of the right colour (white on the eighth rank, black on the first) that is left
+    /// there still matches the game's queen. Anywhere else a pawn is a pawn: a white pawn on c1
+    /// where the game has a bishop is a difference.
     ///
     /// When a position is given and the board is in sync, it is the position the recognizer has
     /// accepted (checked in debug builds): the caller re-anchors after every change of the game.
     pub fn feed(&mut self, report: Board, position: Option<&Chess>) -> Option<BoardMove> {
-        let report = with_game_pieces_on_the_last_ranks(report, &self.accepted);
+        let report = with_default_queens(report, &self.accepted, &self.default_queens);
         if !self.needs_sync {
             if let Some(position) = position {
                 debug_assert_eq!(
-                    &with_game_pieces_on_the_last_ranks(self.accepted.clone(), position.board()),
+                    &with_default_queens(
+                        self.accepted.clone(),
+                        position.board(),
+                        &self.default_queens
+                    ),
                     position.board(),
                     "the accepted position is not the game's"
                 );
@@ -163,16 +178,21 @@ impl Recognizer {
                         return None;
                     }
                     let found = found.mv;
+                    if found.queen_by_default {
+                        if let Some(square) = found.uci.get(2..4).and_then(|s| s.parse().ok()) {
+                            self.default_queens.push(square);
+                        }
+                    }
                     self.accepted = report;
                     self.status = BoardStatus::Synced;
                     return Some(found);
                 }
             }
         }
-        // No legal move explains it. A king on its castling square with the rook still in its
-        // corner is a castle half made: it gets the long hold before it is a mismatch.
+        // No legal move explains it. A castle half made (a king or a rook in the hand, the other
+        // piece set down) gets the long hold before it is a mismatch.
         let delay = match position {
-            Some(p) if !self.needs_sync && king_first_castle(p, &report) => CASTLE_HOLD_REPORTS,
+            Some(p) if !self.needs_sync && castle_in_progress(p, &report) => CASTLE_HOLD_REPORTS,
             _ => MISMATCH_REPORTS,
         };
         self.status = if self.run >= delay {
@@ -275,18 +295,20 @@ fn starts_a_castle(legal: &shakmaty::MoveList, m: &Move) -> bool {
     })
 }
 
-/// `board` with every pawn on the first or last rank replaced by the piece of its colour that
-/// `reference` has on that square, when that is not a pawn.
-fn with_game_pieces_on_the_last_ranks(mut board: Board, reference: &Board) -> Board {
-    for square in Square::ALL {
-        if !matches!(
-            square.rank(),
-            shakmaty::Rank::First | shakmaty::Rank::Eighth
-        ) {
-            continue;
-        }
+/// `board` with, on each of `squares`, a pawn replaced by the piece `reference` has there: the
+/// game's queen, when it is the pawn of its colour that stands on its last rank.
+fn with_default_queens(mut board: Board, reference: &Board, squares: &[Square]) -> Board {
+    for &square in squares {
         if let (Some(shown), Some(game)) = (board.piece_at(square), reference.piece_at(square)) {
-            if shown.role == Role::Pawn && game.role != Role::Pawn && shown.color == game.color {
+            let last_rank = match shown.color {
+                shakmaty::Color::White => shakmaty::Rank::Eighth,
+                shakmaty::Color::Black => shakmaty::Rank::First,
+            };
+            if shown.role == Role::Pawn
+                && game.role == Role::Queen
+                && shown.color == game.color
+                && square.rank() == last_rank
+            {
                 board.set_piece_at(square, game);
             }
         }
@@ -294,21 +316,37 @@ fn with_game_pieces_on_the_last_ranks(mut board: Board, reference: &Board) -> Bo
     board
 }
 
-/// The king stands on the square it would reach by castling, and its rook is still in its corner,
-/// and that castle is legal: the user is castling and has moved the king first.
-fn king_first_castle(position: &Chess, board: &Board) -> bool {
+/// A castle is half made: for some legal castle, each of the four squares (king from and to, rook
+/// from and to) is empty, holds the piece that stood there before, or holds the piece that
+/// stands there after the castle, and every other square is as in the game. A king or a rook
+/// may be in the hand, the other already set down.
+fn castle_in_progress(position: &Chess, board: &Board) -> bool {
+    let before = position.board();
     position.legal_moves().iter().any(|m| {
         let Move::Castle { king, rook } = m else {
             return false;
         };
-        let mut half = after(position, m).board().clone();
-        let rook_square = castle_rook_square(*king, *rook);
-        let Some(piece) = half.piece_at(rook_square) else {
-            return false;
+        let done = after(position, m);
+        let done = done.board();
+        let king_file = if rook.file() > king.file() {
+            shakmaty::File::G
+        } else {
+            shakmaty::File::C
         };
-        half.discard_piece_at(rook_square);
-        half.set_piece_at(*rook, piece);
-        &half == board
+        let four = [
+            *king,
+            *rook,
+            Square::from_coords(king_file, king.rank()),
+            castle_rook_square(*king, *rook),
+        ];
+        Square::ALL.into_iter().all(|s| {
+            let shown = board.piece_at(s);
+            if four.contains(&s) {
+                shown.is_none() || shown == before.piece_at(s) || shown == done.piece_at(s)
+            } else {
+                shown == before.piece_at(s)
+            }
+        })
     })
 }
 

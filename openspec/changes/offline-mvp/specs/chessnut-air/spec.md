@@ -93,6 +93,10 @@ is not played.
   corner
 - **THEN** no mismatch text is shown for about three seconds, so that the rook can follow; if it
   does, the castle is played, and if it does not, the mismatch text appears
+- **WHEN** the rook is set down on its castling square while the king is still in the hand, or
+  the king stands on its castling square while the rook is in the hand
+- **THEN** no mismatch text is shown for about three seconds either, and the castle is played
+  when it is whole
 
 #### Scenario: Piece placed on a wrong square and corrected
 
@@ -149,9 +153,10 @@ position.
 - **WHEN** the position is stable with a pawn still on the last rank
 - **THEN** the game plays a queen promotion and the status line reads
   `Promoted to a queen — change it on the screen`, where the promotion picker can correct it.
-  A pawn on the last rank of the board counts as matching whatever piece of its colour the game
-  has on that square, so the pawn left there is not a mismatch afterwards (after the engine's
-  reply, for example)
+  On that square a pawn of the same colour counts as matching the game's queen, so the pawn
+  left there is not a mismatch afterwards (after the engine's reply, for example); a pawn
+  anywhere else that is not the game's piece is a mismatch, and the square is forgotten when
+  the promotion is corrected, on a new game and on a take back
 
 #### Scenario: Correcting the promotion on screen
 

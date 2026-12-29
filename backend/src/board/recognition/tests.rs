@@ -619,3 +619,117 @@ fn a_pawn_left_on_the_last_rank_survives_the_engines_reply() {
     // A move by the user is read from there: the king steps.
     assert_eq!(uci(rig.show("Pn2k3/8/7p/8/8/8/8/3K4", 3)), "e1d1");
 }
+
+// ---- round 8: a king or a rook carried during a castle, and the narrower last-rank rule ----
+
+// Spec scenario "Castling with the rook moved first", the king still in the hand
+#[test]
+fn the_rook_on_f1_with_the_king_in_the_hand_is_held_and_then_the_castle_is_played() {
+    let mut rig = Rig::new(CASTLE);
+    rig.show(
+        "r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R4R2",
+        CASTLE_HOLD_REPORTS - 1,
+    );
+    assert!(rig.never_mismatch());
+    assert!(rig.moves.is_empty());
+    assert_eq!(
+        uci(rig.show("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R4RK1", 3)),
+        "e1g1"
+    );
+    assert!(rig.never_mismatch());
+}
+
+// Spec scenario "King set down on its castling square", the rook still in the hand
+#[test]
+fn the_king_on_g1_with_the_rook_in_the_hand_is_held_and_then_the_castle_is_played() {
+    let mut rig = Rig::new(CASTLE);
+    rig.show(
+        "r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R5K1",
+        CASTLE_HOLD_REPORTS - 1,
+    );
+    assert!(rig.never_mismatch());
+    assert_eq!(
+        uci(rig.show("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R4RK1", 3)),
+        "e1g1"
+    );
+    assert!(rig.never_mismatch());
+}
+
+#[test]
+fn queenside_and_black_castles_are_held_in_the_same_way() {
+    let mut rig = Rig::new(CASTLE);
+    rig.show(
+        "r3k2r/pppppppp/8/8/8/8/PPPPPPPP/2K4R",
+        CASTLE_HOLD_REPORTS - 1,
+    );
+    assert!(rig.never_mismatch());
+    assert_eq!(
+        uci(rig.show("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/2KR3R", 3)),
+        "e1c1"
+    );
+    let mut rig = Rig::new("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R b KQkq - 0 1");
+    rig.show(
+        "r4r2/pppppppp/8/8/8/8/PPPPPPPP/R3K2R",
+        CASTLE_HOLD_REPORTS - 1,
+    );
+    assert!(rig.never_mismatch());
+    assert_eq!(
+        uci(rig.show("r4rk1/pppppppp/8/8/8/8/PPPPPPPP/R3K2R", 3)),
+        "e8g8"
+    );
+}
+
+#[test]
+fn a_castle_left_half_made_with_a_piece_in_the_hand_is_a_mismatch_in_the_end() {
+    let mut rig = Rig::new(CASTLE);
+    let half = "r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R4R2";
+    rig.show(half, CASTLE_HOLD_REPORTS);
+    assert!(matches!(rig.r.status(), BoardStatus::Mismatch(_)));
+}
+
+#[test]
+fn something_else_changed_while_a_piece_is_carried_is_no_castle() {
+    let mut rig = Rig::new(CASTLE);
+    // The rook on f1 and, besides the king in the hand, a pawn moved: no castle explains it.
+    rig.show("r3k2r/pppppppp/8/8/8/7P/PPPPPPP1/R4R2", MISMATCH_REPORTS);
+    assert!(matches!(rig.r.status(), BoardStatus::Mismatch(_)));
+}
+
+#[test]
+fn a_white_pawn_on_c1_where_the_game_has_a_bishop_is_a_mismatch() {
+    let mut rig = Rig::new(START);
+    rig.show(
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNPQKBNR",
+        MISMATCH_REPORTS,
+    );
+    assert_eq!(
+        rig.r.status(),
+        &BoardStatus::Mismatch(vec!["c1".into()]),
+        "only a queen played by default is matched by a pawn"
+    );
+}
+
+#[test]
+fn the_pawn_on_the_last_rank_matches_only_after_a_default_queen_and_until_it_is_forgotten() {
+    let mut rig = Rig::new("1n2k3/P6p/8/8/8/8/8/4K3 w - - 0 1");
+    let m = rig.show("Pn2k3/7p/8/8/8/8/8/4K3", 3).expect("a move");
+    assert!(m.queen_by_default);
+    let mut game = position("1n2k3/P6p/8/8/8/8/8/4K3 w - - 0 1");
+    game.play_unchecked(
+        "a7a8q"
+            .parse::<shakmaty::uci::UciMove>()
+            .unwrap()
+            .to_move(&game)
+            .unwrap(),
+    );
+    rig.r.reanchor(game.board().clone());
+    rig.pos = game;
+    rig.show("Pn2k3/7p/8/8/8/8/8/4K3", 3);
+    assert!(rig.r.is_synced());
+    assert!(rig.never_mismatch(), "the pawn on a8 still is the queen");
+    // The promotion was corrected or the game restarted: a pawn there is a difference again.
+    rig.r.forget_default_queens();
+    rig.r.reanchor(rig.pos.board().clone());
+    rig.show("Pn2k3/7p/8/8/8/8/8/4K3", MISMATCH_REPORTS);
+    assert!(matches!(rig.r.status(), BoardStatus::Mismatch(_)));
+}

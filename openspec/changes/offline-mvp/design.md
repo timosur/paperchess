@@ -271,10 +271,13 @@ briefly missed a rook"), so:
     the engine's search from the corrected position. (Decision; reversible; kept as an open
     question for the board member.)
   - **A castle half made.** A rook set down on its castling square (f1 or d1, the king still home,
-    the castle legal) is also a legal rook move; a king on its castling square with the rook
-    still in its corner is no legal position at all. Both are held for 30 reports (about three
-    seconds): the other half has that long to follow, and then the castle is played. After that
-    the rook move is played, or the king-first position becomes a mismatch.
+    the castle legal) is also a legal rook move, so it is held for 30 reports (about three
+    seconds) and then played as a rook move. A castle in progress is also held for 30 reports
+    without a mismatch when, for some legal castle, each of its four squares (king from and to,
+    rook from and to) is empty, holds its original piece or holds its post-castle piece, and
+    everything else is as in the game: a king or a rook may be in the hand while the other is
+    set down. Then the castle is played when it is whole, or the position becomes a mismatch
+    after the hold.
   - **Wrong square first, then corrected**: only the cumulative diff is judged, so a piece set
     down illegally and then moved on produces one legal move from the accepted position.
   - **Illegal / unexplainable position** (several pieces moved, no legal move explains the
@@ -298,9 +301,11 @@ at the start (board just connected), the accepted position is the game's and the
 it once before any board move is read; until then a board that shows another position is a
 mismatch, even one a legal move would explain. This is what keeps the old position from being
 replayed after a take back. A pawn left on the last rank is accepted as it stands (the pawn), so
-it does not become a mismatch: for the comparison with the game, a pawn on the first or last
-rank of the board matches whatever piece of its colour the game has on that square (a pawn can
-never stand there legally, so this hides no real difference), also after `reanchor`.
+it does not become a mismatch: for the comparison with the game, a pawn on the last rank of
+its colour (white on the eighth, black on the first) matches the game's queen on the squares
+where the recognizer played a queen by default, also after `reanchor`. Nowhere else does a pawn
+match another piece: a white pawn on c1 where the game has a bishop is a difference. The squares
+are forgotten on a new game, a take back and a promotion correction.
 
 Connection handling from the doc: send `21 01 00` (start positions) and repeat it until
 positions arrive; parse battery `2a` when it arrives; on disconnect, close the device, write
