@@ -675,7 +675,7 @@ struct FileDevice {
 
 fn from_hex(line: &str) -> Option<Vec<u8>> {
     let line = line.trim();
-    if line.len() % 2 != 0 {
+    if !line.len().is_multiple_of(2) {
         return None;
     }
     (0..line.len())
