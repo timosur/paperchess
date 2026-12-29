@@ -1218,3 +1218,17 @@ mod board_play {
         assert_eq!(c.take_events().len(), 1, "a new game can end again");
     }
 }
+
+#[test]
+fn the_engine_of_the_package_is_found_next_to_the_backend_folder() {
+    let dir = Dir::new();
+    let backend = dir.0.join("backend");
+    fs::create_dir_all(&backend).unwrap();
+    assert_eq!(packaged_engine(&backend), None, "no engine in the package");
+    fs::create_dir_all(dir.0.join("stockfish")).unwrap();
+    fs::write(dir.0.join("stockfish/stockfish"), "x").unwrap();
+    assert_eq!(
+        packaged_engine(&backend),
+        Some(dir.0.join("stockfish/stockfish"))
+    );
+}

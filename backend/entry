@@ -1,0 +1,33 @@
+#!/bin/sh
+# The entry point AppLoad starts for Paperchess (`backend/entry` of the package). POSIX sh only:
+# the tablet has busybox. It puts the USB port in `gadget`, runs the real backend (next to it,
+# `paperchess`) with the socket path from argv[1], passes SIGTERM on to it, and puts the port in
+# `gadget` again when the backend is gone, however it ended. The backend also does this itself
+# (docs/chessnut-air.md); this covers a backend that panics or is killed.
+#
+# PAPERCHESS_USB_ROLE overrides the role file, as for the backend (tests).
+
+role=${PAPERCHESS_USB_ROLE:-/sys/devices/soc0/soc/30800000.aips-bus/30b20000.usb/ci_hdrc.0/role}
+here=$(cd "$(dirname "$0")" && pwd)
+
+gadget() {
+    printf 'gadget' > "$role" 2>/dev/null || echo "paperchess: could not write gadget to $role" >&2
+}
+
+gadget
+"$here/paperchess" "$@" &
+backend=$!
+
+# A signal for the wrapper goes to the backend, which runs its own exit path and ends.
+trap 'kill -TERM "$backend" 2>/dev/null' TERM HUP INT
+
+# `wait` returns early when a trapped signal arrives: wait again until the backend is gone.
+status=0
+while :; do
+    wait "$backend"
+    status=$?
+    kill -0 "$backend" 2>/dev/null || break
+done
+
+gadget
+exit "$status"

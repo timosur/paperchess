@@ -67,7 +67,8 @@ const MAX_COMMAND_BYTES: usize = 4096;
 ///
 /// - `PAPERCHESS_DATA_DIR`: the folder of the saved game (default
 ///   [`save::DEFAULT_DATA_DIR`]);
-/// - `PAPERCHESS_ENGINE`: the engine program (default [`DEFAULT_ENGINE_PATH`]);
+/// - `PAPERCHESS_ENGINE`: the engine program (default: `../stockfish/stockfish` from the backend's
+///   own folder when it exists, else [`DEFAULT_ENGINE_PATH`]);
 /// - `PAPERCHESS_ENGINE_ARG`: one argument for it, such as the script of a fake engine run by
 ///   `bash`;
 /// - `PAPERCHESS_MOVETIME_MS`: the engine's time per move, in milliseconds (default 3000), clamped
@@ -98,7 +99,7 @@ impl Settings {
                 .unwrap_or_else(|| PathBuf::from(save::DEFAULT_DATA_DIR)),
             engine_path: var("PAPERCHESS_ENGINE")
                 .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from(DEFAULT_ENGINE_PATH)),
+                .unwrap_or_else(default_engine),
             engine_args: var("PAPERCHESS_ENGINE_ARG").into_iter().collect(),
             movetime_ms: var("PAPERCHESS_MOVETIME_MS")
                 .and_then(|v| v.to_str().and_then(|s| s.parse::<u64>().ok()))
@@ -111,6 +112,22 @@ impl Settings {
                 .unwrap_or(DEFAULT_BOARD_WAIT),
         }
     }
+}
+
+/// The engine when `PAPERCHESS_ENGINE` is not set: the Stockfish of the package, which sits at
+/// `../stockfish/stockfish` from the folder of the backend binary (`backend/` of the AppLoad
+/// folder), else the system one.
+fn default_engine() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| packaged_engine(exe.parent()?))
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_ENGINE_PATH))
+}
+
+/// The package's Stockfish for a backend binary in `backend_dir`, when it is there.
+fn packaged_engine(backend_dir: &std::path::Path) -> Option<PathBuf> {
+    let engine = backend_dir.parent()?.join("stockfish").join("stockfish");
+    engine.is_file().then_some(engine)
 }
 
 pub struct Controller {
@@ -746,6 +763,11 @@ pub fn run(socket_path: Option<String>) -> ExitCode {
             "paperchess: could not write gadget to the USB role: {}",
             e.kind()
         );
+    }
+    // For the wrapper's test: a backend that panics at start. Set by hand it only makes the app
+    // stop at once, which the wrapper then covers.
+    if std::env::var_os("PAPERCHESS_TEST_PANIC").is_some() {
+        panic!("PAPERCHESS_TEST_PANIC is set");
     }
     if parent_gone {
         // The wrapper is gone: nobody is there to talk to, and no game is loaded yet.

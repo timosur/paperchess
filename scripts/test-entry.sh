@@ -1,0 +1,180 @@
+#!/bin/sh
+# Test of backend/entry (the wrapper) with the real backend built for this machine: a shell fake
+# cannot set PR_SET_PDEATHSIG, and the exit paths are the backend's. Every case ends with the
+# role file at `gadget` and no process left. Usage: scripts/test-entry.sh
+set -u
+cd "$(dirname "$0")/.." || exit 2
+root=$(pwd)
+
+(cd backend && cargo build -q) || { echo "FAIL: the backend does not build"; exit 1; }
+binary=$root/backend/target/debug/paperchess
+[ -x "$binary" ] || binary=$(cd backend && cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')/debug/paperchess
+[ -x "$binary" ] || { echo "FAIL: no backend binary"; exit 1; }
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/paperchess-entry.XXXXXX") || exit 2
+mkdir -p "$tmp/pkg/backend"
+cp backend/entry "$tmp/pkg/backend/entry"
+cp "$binary" "$tmp/pkg/backend/paperchess"
+chmod +x "$tmp/pkg/backend/entry"
+
+failures=0
+pids=""
+cleanup() {
+    for p in $pids; do kill -9 "$p" 2>/dev/null; done
+    rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
+pass() { echo "ok:   $*"; }
+
+# Gone: not there, or only a zombie nobody has collected.
+gone() {
+    [ -r "/proc/$1/stat" ] || return 0
+    state=$(sed 's/^.*) //' "/proc/$1/stat" | cut -c1)
+    [ "$state" = Z ]
+}
+
+wait_gone() { # pid
+    n=0
+    while ! gone "$1"; do
+        n=$((n + 1)); [ $n -gt 200 ] && return 1
+        sleep 0.05
+    done
+}
+
+wait_for_file() {
+    n=0
+    while [ ! -s "$1" ]; do
+        n=$((n + 1)); [ $n -gt 200 ] && return 1
+        sleep 0.05
+    done
+}
+
+wait_role() { # want
+    n=0
+    while [ "$(cat "$role" 2>/dev/null)" != "$1" ]; do
+        n=$((n + 1)); [ $n -gt 200 ] && return 1
+        sleep 0.05
+    done
+}
+
+# Start the wrapper with a listener that plays AppLoad. Sets: role, wrapper, backend, listener.
+start() { # case-name [VAR=value]
+    case=$tmp/$1
+    mkdir -p "$case"
+    role=$case/role
+    printf host > "$role"
+    perl "$root/scripts/seqpacket-listen.pl" "$case/sock" "$case/backend.pid" &
+    listener=$!
+    pids="$pids $listener"
+    n=0; while [ ! -S "$case/sock" ]; do n=$((n + 1)); [ $n -gt 100 ] && break; sleep 0.05; done
+    env PAPERCHESS_USB_ROLE="$role" PAPERCHESS_DATA_DIR="$case/data" \
+        PAPERCHESS_ENGINE=/nonexistent PAPERCHESS_USB_SYSFS="$case/sys" PAPERCHESS_USB_DEVFS="$case/dev" \
+        ${2:+"$2"} "$tmp/pkg/backend/entry" "$case/sock" > "$case/out" 2>&1 &
+    wrapper=$!
+    pids="$pids $wrapper"
+    if wait_for_file "$case/backend.pid"; then
+        backend=$(cat "$case/backend.pid")
+        pids="$pids $backend"
+    else
+        backend=""
+    fi
+}
+
+# 1. A backend that panics: the wrapper's exit path runs and the port is back in gadget.
+case_panic() {
+    case=$tmp/panic; mkdir -p "$case"; role=$case/role; printf host > "$role"
+    env PAPERCHESS_USB_ROLE="$role" PAPERCHESS_DATA_DIR="$case/data" PAPERCHESS_TEST_PANIC=1 \
+        "$tmp/pkg/backend/entry" "$case/no-socket" > "$case/out" 2>&1
+    status=$?
+    [ "$(cat "$role")" = gadget ] || { fail "panic: the role is $(cat "$role")"; return; }
+    [ "$status" -ne 0 ] || { fail "panic: the wrapper says success"; return; }
+    grep -q "PAPERCHESS_TEST_PANIC" "$case/out" || { fail "panic: the backend did not panic"; return; }
+    pass "a backend that panics ends with gadget (status $status)"
+}
+
+# 2. A backend killed with SIGKILL cannot write anything: the wrapper does.
+case_backend_killed() {
+    start killed
+    [ -n "$backend" ] || { fail "killed: the backend did not connect"; return; }
+    printf host > "$role"   # the user connected the board
+    kill -9 "$backend"
+    wait "$wrapper"; status=$?
+    wait_role gadget || { fail "killed: the role is $(cat "$role")"; return; }
+    wait_gone "$backend" || { fail "killed: the backend is still there"; return; }
+    [ "$status" -ne 0 ] || { fail "killed: the wrapper says success"; return; }
+    kill "$listener" 2>/dev/null
+    pass "a backend killed with SIGKILL ends with gadget, written by the wrapper (status $status)"
+}
+
+# 3. The wrapper killed with SIGKILL: the kernel sends SIGTERM to the backend (PDEATHSIG), whose
+#    exit path writes gadget and ends.
+case_wrapper_killed() {
+    start wrapperkilled
+    [ -n "$backend" ] || { fail "wrapper killed: the backend did not connect"; return; }
+    printf host > "$role"
+    kill -9 "$wrapper"
+    wait "$wrapper" 2>/dev/null
+    wait_role gadget || { fail "wrapper killed: the role is $(cat "$role")"; return; }
+    wait_gone "$backend" || { fail "wrapper killed: the backend is an orphan"; return; }
+    kill "$listener" 2>/dev/null
+    pass "a wrapper killed with SIGKILL: the backend got SIGTERM, wrote gadget and is gone"
+}
+
+# 4. SIGTERM to the wrapper is passed on: the backend leaves by its own exit path.
+case_wrapper_term() {
+    start term
+    [ -n "$backend" ] || { fail "term: the backend did not connect"; return; }
+    printf host > "$role"
+    kill -TERM "$wrapper"
+    wait "$wrapper"; status=$?
+    wait_role gadget || { fail "term: the role is $(cat "$role")"; return; }
+    wait_gone "$backend" || { fail "term: the backend is still there"; return; }
+    [ "$status" -eq 0 ] || { fail "term: the wrapper ended with $status"; return; }
+    kill "$listener" 2>/dev/null
+    pass "SIGTERM to the wrapper reaches the backend: gadget, no orphan, status 0"
+}
+
+# 5. The socket closes (AppLoad closed the app): the backend ends and so does the wrapper.
+case_socket_closed() {
+    start closed
+    [ -n "$backend" ] || { fail "closed: the backend did not connect"; return; }
+    printf host > "$role"
+    kill -9 "$listener"
+    wait "$wrapper"; status=$?
+    wait_role gadget || { fail "closed: the role is $(cat "$role")"; return; }
+    [ "$status" -eq 0 ] || { fail "closed: the wrapper ended with $status"; return; }
+    pass "a closed socket ends the backend and the wrapper with gadget"
+}
+
+# 6. The role file is written at start: whatever a crash left is undone.
+case_start() {
+    start start
+    [ -n "$backend" ] || { fail "start: the backend did not connect"; return; }
+    [ "$(cat "$role")" = gadget ] || fail "start: the role is $(cat "$role")"
+    kill -TERM "$wrapper"; wait "$wrapper"
+    kill "$listener" 2>/dev/null
+    pass "the port is gadget at start"
+}
+
+case_panic
+case_backend_killed
+case_wrapper_killed
+case_wrapper_term
+case_socket_closed
+case_start
+
+if command -v shellcheck >/dev/null 2>&1; then
+    shellcheck -s sh backend/entry && pass "shellcheck backend/entry" || fail "shellcheck backend/entry"
+else
+    echo "note: shellcheck is not installed; backend/entry was only checked with sh -n and dash -n"
+fi
+sh -n backend/entry || fail "sh -n"
+if command -v dash >/dev/null 2>&1; then dash -n backend/entry || fail "dash -n"; fi
+
+if [ "$failures" -ne 0 ]; then
+    echo "$failures failure(s)"
+    exit 1
+fi
+echo "all wrapper tests passed"
