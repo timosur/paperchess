@@ -99,7 +99,7 @@ and SHALL reset the board, the move list and the saved game.
 Take back SHALL undo the player's last move and Stockfish's reply to it, restoring the position
 to before the player's move. It SHALL also work after the game ended on the user's move, while
 the engine is thinking (the pending reply is then discarded), when only the engine's first move
-exists (the user plays Black), and after an engine crash.
+exists (the user plays Black), and after an engine crash. It SHALL be refused after a resignation.
 
 #### Scenario: Take back after the engine replied
 
@@ -137,6 +137,12 @@ exists (the user plays Black), and after an engine crash.
 - **WHEN** the engine crashed and the user taps `Take back` instead of restarting it
 - **THEN** the position is restored to before the user's last move and the engine stays stopped
   with the `Restart engine` button available
+
+#### Scenario: Take back after resigning is refused
+
+- **WHEN** the user resigned and taps `Take back`
+- **THEN** nothing changes: the resignation stands, the status line still reads
+  `You resigned — Stockfish wins.`, and no move is removed
 
 ### Requirement: Resign ends the game
 

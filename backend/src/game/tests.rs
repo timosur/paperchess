@@ -614,3 +614,96 @@ fn castling_and_check_show_in_the_move_list() {
     g.user_move_uci("e1g1").unwrap();
     assert_eq!(g.uci_moves(), ["e1g1"]);
 }
+
+// ---- review fixes ----
+
+#[test]
+fn a_reply_token_of_an_earlier_game_is_refused_by_a_later_one() {
+    let first = Game::new(Black, 10);
+    let mut second = Game::new(Black, 10);
+    let old = first.pending_reply().unwrap();
+    let new = second.pending_reply().unwrap();
+    assert_ne!(old, new);
+    assert_eq!(
+        second.engine_move_uci(old, "e2e4"),
+        Err(MoveError::NoPendingReply)
+    );
+    assert!(second.moves().is_empty());
+    second.engine_move_uci(new, "e2e4").unwrap();
+}
+
+#[test]
+fn take_back_after_resigning_is_refused() {
+    let mut g = Game::new(White, 10);
+    play(&mut g, "e2e4 e7e5");
+    g.resign().unwrap();
+    let (fen, list) = (g.fen(), g.move_list());
+    assert_eq!(g.take_back(), Err(TakeBackError::GameOver));
+    assert_eq!(g.status(), Status::Resigned);
+    assert_eq!(g.status_text(), Some("You resigned — Stockfish wins."));
+    assert_eq!((g.fen(), g.move_list()), (fen, list));
+    // Also with nothing played.
+    let mut g = Game::new(White, 10);
+    g.resign().unwrap();
+    assert_eq!(g.take_back(), Err(TakeBackError::GameOver));
+    assert_eq!(g.status(), Status::Resigned);
+}
+
+#[test]
+fn restoring_a_move_after_the_game_ended_is_refused() {
+    // Fool's mate, then one more move.
+    let moves: Vec<String> = "f2f3 e7e5 g2g4 d8h4 a2a3"
+        .split(' ')
+        .map(String::from)
+        .collect();
+    assert_eq!(
+        Game::from_uci_moves(White, 10, White, &moves).err(),
+        Some(MoveError::GameOver)
+    );
+    assert!(Game::from_uci_moves(White, 10, White, &moves[..4]).is_ok());
+    // After a draw by repetition.
+    let moves: Vec<String> = "g1f3 g8f6 f3g1 f6g8 g1f3 g8f6 f3g1 f6g8 e2e4"
+        .split(' ')
+        .map(String::from)
+        .collect();
+    assert_eq!(
+        Game::from_uci_moves(White, 10, White, &moves).err(),
+        Some(MoveError::GameOver)
+    );
+}
+
+#[test]
+fn restoring_too_many_moves_is_refused() {
+    let many = vec!["g1f3".to_string(); MAX_PLIES + 1];
+    assert_eq!(
+        Game::from_uci_moves(White, 10, White, &many).err(),
+        Some(MoveError::TooManyMoves)
+    );
+    // A live game stops at the cap too, so every game stays restorable.
+    let mut g = Game::new(White, 10);
+    g.max_plies = 2;
+    play(&mut g, "e2e4 e7e5");
+    assert_eq!(g.user_move_uci("g1f3"), Err(MoveError::TooManyMoves));
+    assert_eq!(g.moves().len(), 2);
+}
+
+#[test]
+fn repetition_counts_only_since_the_last_irreversible_move() {
+    // A pawn move and a capture reset the window; positions before them cannot repeat.
+    let mut g = Game::new(White, 10);
+    play(&mut g, "g1f3 g8f6 f3g1 f6g8 e2e4 e7e5 g1f3 g8f6 f3g1 f6g8");
+    assert_eq!(g.status(), Status::Playing);
+    play(&mut g, "g1f3 g8f6 f3g1 f6g8");
+    assert_eq!(g.status(), Status::ThreefoldRepetition);
+}
+
+#[test]
+fn repetition_ignores_an_en_passant_square_nobody_can_use() {
+    // After 1. e4 the FEN names e3, but no black pawn can capture there: the position after
+    // 1. e4 occurs at plies 1, 5 and 9, the first time with that unusable square.
+    let mut g = Game::new(White, 10);
+    play(&mut g, "e2e4 g8f6 b1c3 f6g8 c3b1");
+    assert_eq!(g.status(), Status::Playing);
+    play(&mut g, "g8f6 b1c3 f6g8 c3b1");
+    assert_eq!(g.status_text(), Some("Draw — threefold repetition."));
+}

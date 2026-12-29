@@ -65,12 +65,12 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   clears the end text; take back while the engine is thinking discards the pending reply (the
   state accepts the command and drops the in-flight move); take back as Black with only the
   engine's first move undoes it and lets the engine move again; take back after an engine
-  crash restores the position and leaves the engine stopped; resign sets the end state with
+  crash restores the position and leaves the engine stopped; take back after resigning is refused and changes nothing (the resignation stands); resign sets the end state with
   `You resigned — Stockfish wins.`; flip does not change the game (spec scenarios "New game as
   White", "New game as Black", "Take back after the engine replied", "Take back is refused
   when there is nothing to take back", "Take back after the game ended on the user's move",
   "Take back while the engine is thinking", "Take back as Black with only the engine's first
-  move", "Take back after an engine crash", "Resign during a game", "Flip during a game").
+  move", "Take back after an engine crash", "Take back after resigning is refused", "Resign during a game", "Flip during a game").
 - [x] 2.4 Implement SAN move-list generation; unit-test: `1. e4 e5` after two moves, and the
   list survives take back (spec scenarios "Moves accumulate", "Move list after restore").
   Verify `make check` passes.

@@ -6,6 +6,8 @@
 //! and checked against the rules, a bad one is refused and leaves the game unchanged. Nothing
 //! here panics on such input.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use shakmaty::fen::Fen;
 use shakmaty::uci::UciMove;
 use shakmaty::zobrist::Zobrist64;
@@ -54,17 +56,35 @@ pub enum MoveError {
     NeedsPromotion,
     /// There is no pending engine reply for this token (it was discarded or is stale).
     NoPendingReply,
+    /// The game already has the most moves it may have ([`MAX_PLIES`]).
+    TooManyMoves,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TakeBackError {
     /// No move has been played.
     NothingToTakeBack,
+    /// The user resigned: the resignation stands and nothing is taken back.
+    GameOver,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResignError {
     GameOver,
+}
+
+/// The most plies a game may have, live or restored from a save. Real games stay far below it
+/// (the longest recorded tournament game has about 540 plies); the cap bounds the memory and
+/// time a damaged or hostile save file can cost on restore, and keeps every live game
+/// restorable.
+pub const MAX_PLIES: usize = 1000;
+
+/// Tokens of engine replies come from one counter for the whole process, so a token is never
+/// reused: a late reply of an earlier game is refused by a later one.
+static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
+
+fn next_token() -> u64 {
+    NEXT_TOKEN.fetch_add(1, Ordering::Relaxed)
 }
 
 #[derive(Debug, Clone)]
@@ -88,6 +108,7 @@ pub struct Game {
     engine: EngineState,
     /// Identifies the pending reply; changes every time a reply becomes pending.
     pending: u64,
+    max_plies: usize,
 }
 
 fn hash_of(pos: &Chess) -> u64 {
@@ -112,10 +133,11 @@ impl Game {
             resigned: false,
             engine: EngineState::Idle,
             pending: 0,
+            max_plies: MAX_PLIES,
         };
         g.engine = g.engine_after_move();
         if g.engine == EngineState::Thinking {
-            g.pending += 1;
+            g.pending = next_token();
         }
         g
     }
@@ -140,8 +162,14 @@ impl Game {
         orientation: Color,
         moves: &[String],
     ) -> Result<Game, MoveError> {
+        if moves.len() > MAX_PLIES {
+            return Err(MoveError::TooManyMoves);
+        }
         let mut g = Game::new(user, strength);
         for m in moves {
+            if g.status() != Status::Playing {
+                return Err(MoveError::GameOver);
+            }
             let uci: UciMove = m.parse().map_err(|_| MoveError::BadFormat)?;
             let (from, to, promotion) = match uci {
                 UciMove::Normal {
@@ -240,8 +268,11 @@ impl Game {
         if pos.is_insufficient_material() {
             return Status::InsufficientMaterial;
         }
-        let last = self.hashes[self.hashes.len() - 1];
-        if self.hashes.iter().filter(|h| **h == last).count() >= 3 {
+        // Only positions since the last capture or pawn move can repeat: the half-move clock
+        // bounds the window, so this stays cheap however long the game is.
+        let last = self.hashes.len() - 1;
+        let window = &self.hashes[last.saturating_sub(pos.halfmoves() as usize)..];
+        if window.iter().filter(|h| **h == self.hashes[last]).count() >= 3 {
             return Status::ThreefoldRepetition;
         }
         if pos.halfmoves() >= 100 {
@@ -307,6 +338,9 @@ impl Game {
         promotion: Option<Role>,
         by_user: bool,
     ) -> Result<(), MoveError> {
+        if self.plies.len() >= self.max_plies {
+            return Err(MoveError::TooManyMoves);
+        }
         let pos = self.pos();
         let m = find_move(pos, from, to, promotion)?;
         let mut next = pos.clone();
@@ -321,7 +355,7 @@ impl Game {
         });
         self.engine = self.engine_after_move();
         if self.engine == EngineState::Thinking {
-            self.pending += 1;
+            self.pending = next_token();
         }
         Ok(())
     }
@@ -345,8 +379,11 @@ impl Game {
     /// has not replied (the game ended on the user's move, the reply is pending, or the
     /// engine crashed) only the user's move goes; when only the engine's first move exists
     /// (the user plays Black) that one goes and the engine moves again. A pending reply is
-    /// discarded. A resignation is withdrawn, the position being restored.
+    /// discarded. After a resignation nothing is taken back (`GameOver`): the resignation stands.
     pub fn take_back(&mut self) -> Result<(), TakeBackError> {
+        if self.resigned {
+            return Err(TakeBackError::GameOver);
+        }
         let Some(last) = self.plies.last() else {
             return Err(TakeBackError::NothingToTakeBack);
         };
@@ -359,14 +396,13 @@ impl Game {
             self.positions.pop();
             self.hashes.pop();
         }
-        self.resigned = false;
         // Any reply that was pending is dropped: it carries the old token.
         if self.engine == EngineState::Thinking {
             self.engine = EngineState::Idle;
         }
         self.engine = self.engine_after_move();
         // The engine moves again (as Black after taking back its first move) or stays idle.
-        self.pending += 1;
+        self.pending = next_token();
         Ok(())
     }
 
@@ -379,7 +415,7 @@ impl Game {
         if self.engine == EngineState::Thinking {
             self.engine = EngineState::Idle;
         }
-        self.pending += 1;
+        self.pending = next_token();
         Ok(())
     }
 
@@ -391,14 +427,14 @@ impl Game {
     /// The engine crashed or was stopped: no reply is pending until it is restarted.
     pub fn engine_stopped(&mut self) {
         self.engine = EngineState::Stopped;
-        self.pending += 1;
+        self.pending = next_token();
     }
 
     /// The engine was restarted: it replies when it is its turn.
     pub fn engine_restarted(&mut self) {
         self.engine = EngineState::Idle;
         self.engine = self.engine_after_move();
-        self.pending += 1;
+        self.pending = next_token();
     }
 }
 
