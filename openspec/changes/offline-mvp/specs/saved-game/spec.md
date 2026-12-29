@@ -46,6 +46,25 @@ unreadable (a permission or I/O error) is left where it is and is never rotated 
 - **THEN** the damaged `save` is set aside as `save.damaged` (not deleted), and `save.prev` still
   holds the good older game
 
+### Requirement: A failed save does not stop the game
+
+When writing the save fails (a full disk, a read-only folder), the game SHALL go on and the
+status line SHALL read `The game could not be saved. Play continues.` The text goes away with
+the next successful save. A damaged `save.prev` SHALL be set aside as `save.damaged` before the
+rotation instead of being overwritten.
+
+#### Scenario: The save fails
+
+- **WHEN** the user plays a move and the save file cannot be written
+- **THEN** the move is played, the engine answers, and the status line reads
+  `The game could not be saved. Play continues.` until a later save succeeds
+
+#### Scenario: The backup is damaged at the next save
+
+- **WHEN** `save.prev` exists and is damaged, and the game is saved
+- **THEN** the damaged backup is kept as `save.damaged` and the previous good `save` becomes the
+  backup
+
 ### Requirement: Missing save files start cleanly
 
 When the backup exists but the current save does not (a crash between the rotation and the

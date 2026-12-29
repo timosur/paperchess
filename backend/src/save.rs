@@ -25,9 +25,9 @@ pub const DEFAULT_DATA_DIR: &str = "/home/root/.local/share/paperchess/";
 /// 6 KB.
 pub const MAX_SAVE_BYTES: usize = 64 * 1024;
 /// The status line after a fallback to the previous save.
-pub const MSG_PREVIOUS: &str = "The saved game could not be read. Started the previous save.";
+pub const MSG_PREVIOUS: &str = crate::texts::SAVE_DAMAGED_PREVIOUS;
 /// The status line after a fallback to a new game.
-pub const MSG_NEW: &str = "The saved game could not be read. Started a new game.";
+pub const MSG_NEW: &str = crate::texts::SAVE_DAMAGED_NEW;
 
 const VERSION: u32 = 1;
 const SAVE: &str = "save";

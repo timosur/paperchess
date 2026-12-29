@@ -26,9 +26,9 @@ use std::os::unix::process::CommandExt;
 use crate::game::{EngineState, Game, MoveError, Status};
 
 /// The status line while the engine is stopped (crashed, hung or refused).
-pub const STOPPED_TEXT: &str = "Stockfish stopped.";
+pub const STOPPED_TEXT: &str = crate::texts::ENGINE_STOPPED;
 /// The label of the button that restarts it.
-pub const RESTART_LABEL: &str = "Restart engine";
+pub const RESTART_LABEL: &str = crate::texts::RESTART_ENGINE;
 
 /// Where the Debian package puts Stockfish (the sandbox and CI); the tablet uses the binary in
 /// the app folder instead (section 9).

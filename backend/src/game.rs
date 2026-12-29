@@ -8,6 +8,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::texts;
 use shakmaty::fen::Fen;
 use shakmaty::uci::UciMove;
 use shakmaty::zobrist::Zobrist64;
@@ -356,14 +357,14 @@ impl Game {
     pub fn status_text(&self) -> Option<&'static str> {
         match self.status() {
             Status::Playing => None,
-            Status::Checkmate { winner } if winner == self.user => Some("Checkmate — you win."),
-            Status::Checkmate { .. } => Some("Checkmate — Stockfish wins."),
-            Status::Stalemate => Some("Stalemate — draw."),
-            Status::ThreefoldRepetition => Some("Draw — threefold repetition."),
-            Status::FiftyMoveRule => Some("Draw — 50-move rule."),
-            Status::InsufficientMaterial => Some("Draw — insufficient material."),
-            Status::MoveLimit => Some("Draw — move limit."),
-            Status::Resigned => Some("You resigned — Stockfish wins."),
+            Status::Checkmate { winner } if winner == self.user => Some(texts::CHECKMATE_USER_WINS),
+            Status::Checkmate { .. } => Some(texts::CHECKMATE_ENGINE_WINS),
+            Status::Stalemate => Some(texts::STALEMATE),
+            Status::ThreefoldRepetition => Some(texts::THREEFOLD_REPETITION),
+            Status::FiftyMoveRule => Some(texts::FIFTY_MOVE_RULE),
+            Status::InsufficientMaterial => Some(texts::INSUFFICIENT_MATERIAL),
+            Status::MoveLimit => Some(texts::MOVE_LIMIT),
+            Status::Resigned => Some(texts::RESIGNED),
         }
     }
 
