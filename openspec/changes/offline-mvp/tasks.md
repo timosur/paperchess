@@ -141,11 +141,11 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
 
 ## 5. Touch screen: layout and input
 
-- [ ] 5.1 Implement the QML layout at 1404×1872: status line, 1404×1404 board (8×8 of
+- [x] 5.1 Implement the QML layout at 1404×1872: status line, 1404×1404 board (8×8 of
   175.5 px), button row (≥120×100 px targets), scrollable move list; qmltestrunner test
   asserts the geometry and that all areas are visible without page scrolling (spec scenarios
   "The layout fits 1404×1872 portrait", "Buttons are large enough").
-- [ ] 5.2 Implement tap-to-move (select piece, tap destination, promotion picker with four
+- [x] 5.2 Implement tap-to-move (select piece, tap destination, promotion picker with four
   ≥120 px targets, cancel by tapping outside), the promotion-correction path (changing a
   queen-default promotion sends a `promote` command that replaces the last move and restarts
   the engine's search), and the confirmation dialogs (`Resign this game?` with `Resign` /
@@ -154,7 +154,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   cancelled leaves the pawn home; the corrections and confirmations behave as specified
   (spec scenarios "A move by touch", "Promoting by touch", "Cancelling promotion",
   "Correcting the promotion on screen", "Resign confirmation", "New game confirmation").
-- [ ] 5.3 Implement the status-line states and exact texts from the specs (thinking, engine
+- [x] 5.3 Implement the status-line states and exact texts from the specs (thinking, engine
   stopped + `Restart engine` button, board disconnected, connecting, make-your-move, board
   differs, game over, damaged save) and the new-game choices (`Play as White`, `Play as
   Black`, `Gentle`, `Easy`, `Normal`, `Strong`, `Max`); qmltestrunner tests assert each text
@@ -336,7 +336,9 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   (the probe ran as root over ssh); if not, escalate (design decision 4).
 - [ ] 10.12 `Manual:` Verify touch targets feel right at arm's length on the real screen and
   that the app's partial-refresh dirty set (task 6.2) produces no unacceptable ghosting or
-  full-screen flashes (design decision 6).
+  full-screen flashes (design decision 6). Also verify that the
+  tablet's font draws the chess glyphs of `Piece.qml` legibly at 135 px; if not, artwork with
+  a GPL-3.0-compatible licence becomes an open question.
 - [ ] 10.13 `Manual:` On the tablet with the board connected: claim the interface, read a
   position stream, release, re-attach and read again — verifying the usbfs sequence of
   design decision 8 end to end.

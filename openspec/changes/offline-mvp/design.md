@@ -403,18 +403,7 @@ Three edge cases of the rotation are specified and tested (task 4.2):
 - **Neither file exists** (first start) — the app starts a new game **silently**, with no
   message.
 
-**Message payloads** (types from decision 3, contents JSON):
-
-- `1` command: `{"cmd": "new", "colour": "white", "strength": 11}` ·
-  `{"cmd": "move", "from": "e2", "to": "e4", "promotion": "q"}` ·
-  `{"cmd": "takeback"}` · `{"cmd": "resign"}` · `{"cmd": "flip"}` ·
-  `{"cmd": "connectBoard"}` · `{"cmd": "disconnectBoard"}` ·
-  `{"cmd": "state"}` · `{"cmd": "restartEngine"}` · `{"cmd": "promote", "piece": "q"}`
-- `2` state: `{"state": {"fen": "…", "moves": ["e4","e5"], "turn": "white", "orientation": "white",
-  "status": "…", "engine": "thinking"|"stopped"|"idle", "board": "connected"|"disconnected"|"connecting",
-  "mismatchSquares": ["e4","d5"], "dirty": ["e2","e4","status","moves"]}}`
-- `3` event: `{"event": "engineMoved", "move": "e5"}` · `{"event": "boardMoved", "move": "e4"}` ·
-  `{"event": "gameOver", "text": "Checkmate — you win."}`
+**Message payloads**: the schema is in decision 9. Contents are JSON.
 
 Inbound frames over 10 MiB, malformed JSON or unknown commands are logged and ignored — the
 endpoint never panics on untrusted input (AGENTS.md).
@@ -450,6 +439,34 @@ integration test drives the whole backend through the endpoint with the real
 `/usr/games/stockfish` (skip-with-message when missing): new game, move, engine reply, take
 back, resign, restore (task 6.1); the board is wired and tested with a fake device in task
 8.6.
+
+**Message schema** (frontend ↔ backend; contents JSON, types from decision 3). The frontend
+holds no chess rules and no status texts: it draws what the state message says.
+
+- Type `1`, command (frontend → backend), one object with a `cmd` field:
+  `{"cmd":"state"}` (send the state now; sent once at start) ·
+  `{"cmd":"move","from":"e2","to":"e4","promotion":"q"}` (`promotion` only for a promotion) ·
+  `{"cmd":"promote","piece":"n"}` (replace the promotion of the last move; `q r b n`) ·
+  `{"cmd":"newGame","colour":"white"|"black","strength":2|6|11|16|20}` ·
+  `{"cmd":"takeBack"}` · `{"cmd":"resign"}` · `{"cmd":"flip"}` · `{"cmd":"restartEngine"}` ·
+  `{"cmd":"connectBoard"}` · `{"cmd":"disconnectBoard"}`.
+- Type `2`, state (backend → frontend), one flat object, always complete:
+  `fen` (string) · `orientation` (`"white"|"black"`, the side at the bottom) · `turn` ·
+  `userColour` · `legalMoves` (UCI strings; only the user's moves, only on the user's turn
+  while the game is playing, otherwise `[]`) · `moves` (SAN list) ·
+  `lastMove` (`{"from","to"}` or `null`) · `status` (the whole status-line text, shown as is) ·
+  `engine` (`"idle"|"thinking"|"stopped"`) · `board` (`"disconnected"|"connecting"|"connected"`) ·
+  `boardWait` (`"none"|"makeMove"|"mismatch"`) · `mismatchSquares` (square names) ·
+  `gameInProgress` (bool) · `promotionCorrection` (`{"square","piece"}` or `null`; set while the
+  board's promotion to a queen can still be changed on the screen). Task 6.2 adds `dirty`.
+- Status priority, chosen by the backend (task 6.1): game-over text, engine stopped, damaged-save
+  notice, promotion default text, board mismatch, "Make Stockfish's move on the board",
+  thinking, connecting, not connected.
+- Type `3`, event: `{"event":"engineMoved","move":"e5"}` · `{"event":"boardMoved","move":"e4"}` ·
+  `{"event":"gameOver","text":"Checkmate — you win."}`.
+
+The frontend ignores messages of other types and bodies that are not a JSON object. The
+backend logs and ignores malformed or unknown commands (decision 3).
 
 ## Risks / Trade-offs
 

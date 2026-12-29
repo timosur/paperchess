@@ -1,0 +1,39 @@
+.pragma library
+
+var START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+// A state message with every field, for the tests to change what they need.
+function state(overrides) {
+    var s = {
+        "fen": START_FEN,
+        "orientation": "white",
+        "turn": "white",
+        "userColour": "white",
+        "legalMoves": ["e2e4", "e2e3", "d2d4", "g1f3", "g1h3"],
+        "moves": [],
+        "lastMove": null,
+        "status": "",
+        "engine": "idle",
+        "board": "disconnected",
+        "boardWait": "none",
+        "mismatchSquares": [],
+        "gameInProgress": false,
+        "promotionCorrection": null
+    };
+    for (var k in overrides)
+        s[k] = overrides[k];
+    return s;
+}
+
+// The first item below `item` with this objectName (searching the visual children), or null.
+function find(item, name) {
+    if (item.objectName === name)
+        return item;
+    var kids = item.children;
+    for (var i = 0; i < kids.length; i++) {
+        var found = find(kids[i], name);
+        if (found)
+            return found;
+    }
+    return null;
+}
