@@ -86,11 +86,6 @@ fn a_report_that_is_not_one_is_an_error_not_a_panic() {
         decode_report(&wrong_length),
         Err(DecodeError::WrongLength(31))
     );
-    wrong_length[1] = 33;
-    assert_eq!(
-        decode_report(&wrong_length),
-        Err(DecodeError::WrongLength(33))
-    );
     // Values 13, 14 and 15, in either nibble.
     for bad in [13u8, 14, 15] {
         let mut low = START_REPORT;
@@ -100,6 +95,17 @@ fn a_report_that_is_not_one_is_an_error_not_a_panic() {
         high[20] = bad << 4;
         assert_eq!(decode_report(&high), Err(DecodeError::BadValue(bad)));
     }
+}
+
+/// Captured over USB from a Chessnut Air on 2026-12-29: the length byte is 61, not 32, because
+/// it also counts the bytes after the squares.
+#[test]
+fn a_report_captured_over_usb_decodes() {
+    let mut captured = [0u8; 63];
+    captured[..34].copy_from_slice(&START_REPORT);
+    captured[1] = 0x3d;
+    captured[34..38].copy_from_slice(&[0x5a, 0x1f, 0x11, 0x07]);
+    assert_eq!(decode_report(&captured).unwrap(), board(START));
 }
 
 #[test]

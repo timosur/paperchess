@@ -1,6 +1,7 @@
 //! Position reports and LED messages of the Chessnut Air (`docs/chessnut-air.md`).
 //!
-//! A position report is `01`, the length `20` (32), then 32 bytes: two squares per byte, the
+//! A position report is `01`, a length of at least 32 (61 over USB: it also counts bytes after the
+//! squares, which are ignored), then 32 bytes: two squares per byte, the
 //! **low nibble first**, the squares in the order h8, g8 … a8, h7 … a1. A square holds 0
 //! (empty), 1 q, 2 k, 3 b, 4 p, 5 n, 6 R, 7 P, 8 r, 9 B, 10 N, 11 Q, 12 K (capital letters are
 //! White, as in FEN; the table is the one of the document, in its order). The bytes come from the
@@ -15,7 +16,7 @@ mod tests;
 pub const REPORT_POSITION: u8 = 0x01;
 /// The bytes of a position after the two header bytes.
 pub const POSITION_BYTES: usize = 32;
-/// The whole report: ID, length, 32 bytes.
+/// The part of a report that is read: ID, length, 32 bytes.
 pub const REPORT_LENGTH: usize = 2 + POSITION_BYTES;
 /// The message that asks the board to send positions.
 pub const START_SENDING: [u8; 3] = [0x21, 0x01, 0x00];
@@ -31,7 +32,7 @@ pub enum DecodeError {
     Short,
     /// The first byte is not [`REPORT_POSITION`].
     WrongId(u8),
-    /// The length byte is not 32.
+    /// The length byte is below 32.
     WrongLength(u8),
     /// A square holds a value above 12.
     BadValue(u8),
@@ -93,7 +94,7 @@ pub fn decode_report(bytes: &[u8]) -> Result<Board, DecodeError> {
     if bytes[0] != REPORT_POSITION {
         return Err(DecodeError::WrongId(bytes[0]));
     }
-    if usize::from(bytes[1]) != POSITION_BYTES {
+    if usize::from(bytes[1]) < POSITION_BYTES {
         return Err(DecodeError::WrongLength(bytes[1]));
     }
     let mut board = Board::empty();

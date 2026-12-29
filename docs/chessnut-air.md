@@ -16,7 +16,7 @@ The first byte is the report ID, the second the length of what follows. Source: 
 | Message | Bytes |
 |---|---|
 | Start sending positions | `21 01 00` |
-| Position, about 10 per second | `01`, length, then 32 bytes with two squares each |
+| Position, about 10 per second | `01`, length (`3d` over USB), 32 bytes with two squares each, then 29 more bytes (meaning unknown) |
 | Ask for the battery | `29 01 00` |
 | Battery | `2a 02`, percent (bit 7: charging), reserved |
 | LEDs | `0a 08`, then 8 bytes, one per rank from 8 to 1, bits from h to a |
