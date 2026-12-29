@@ -36,5 +36,6 @@ Names in backticks after a capability are spec scenarios. Every section leaves `
 ## 6. Manual checks
 
 - [ ] 6.1 Manual: on the tablet, the menu and the game screen are readable at arm's length, no text is cut off with the tablet's font, and every button can be hit.
-- [ ] 6.2 Manual: after twenty moves the last-move frames and the check ring leave no disturbing ghosts, and changing between menu and game refreshes cleanly.
+- [ ] 6.2 Manual: after twenty moves the last-move frames and the check ring leave no disturbing ghosts, changing between menu and game refreshes cleanly, and a tap on a menu option refreshes only the buttons that change.
 - [ ] 6.3 Manual: with a Chessnut Air, choose it in the menu with and without the cable plugged in; continue a game and start a new one; set up the pieces while the menu is open and check that the saved game did not change.
+- [ ] 6.4 Manual: let the tablet sleep mid-game and again with the menu open; after waking, the game is unchanged and playable, and the USB port is in `gadget` unless the board was connected.
