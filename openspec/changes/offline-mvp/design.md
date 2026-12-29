@@ -165,6 +165,31 @@ MIT/Apache-2.0) for `socket`/`connect`/`send`/`recv`, about 80 lines. A crates.i
 `tokio-seqpacket`) exist but the framing here is AppLoad's own and small — the project rule
 "no new dependency for a few lines of code" wins.
 
+**Dependency version:** `libc = "0.2"`. crates.io has only `1.0.0-alpha.*` releases of libc, so
+`"1"` does not resolve; 0.2 is the stable line.
+
+**Empty and large messages** (rm-appload master, read 2026-12-29 as a reference only; no code
+copied):
+
+- AppLoad always sends the contents packet, also when it is empty: `sendMessageTo` sends the
+  header, then `send(sock, bytes.constData(), bytes.length(), 0)` with length 0, an empty
+  datagram (`src/management.cpp` lines 41–53).
+- AppLoad does **not** expect a second packet for a length-0 message from the backend: its
+  reader reads the header (`management.cpp` 184–187; a read of 0 ends the connection), and only
+  reads contents `if(header.messageLength > 0)` (192–197). So our `send` sends no empty second
+  packet, as the rust example client does (`backends/appload-clients/rust-backend/src/lib.rs`
+  193–203); an empty packet from us would be read as a header and drop the connection.
+- On `SOCK_SEQPACKET` `recv` returns 0 both for an empty packet and for end of stream. Our
+  `recv` skips empty packets where a header is expected and tells a close apart with `poll`
+  (`POLLHUP`).
+- Large messages: AppLoad reads with one `read` into a 10 MiB buffer (`management.cpp` 169,
+  193) and sends with one `send` per packet, ignoring a short or failed contents `send` after
+  the header went out (50–53). A seqpacket packet cannot exceed the socket send buffer (about
+  200 KiB by default), so a larger message fails with `EMSGSIZE` and leaves the peer out of
+  sync. Our `send` therefore refuses a message over the limit or over the send buffer up front
+  (`Error::TooLong`, nothing sent), and the 10 MiB limit applies to sending as well. App
+  messages are a few KiB (state JSON), far below this.
+
 The endpoint owns the connection: it enforces the 10 MiB limit on inbound frames, drops
 malformed ones (bad header, wrong packet count, non-UTF-8 contents) without panicking,
 handles the system types (`-1` → save and exit; `-2`/`-3` → log and continue), and reports

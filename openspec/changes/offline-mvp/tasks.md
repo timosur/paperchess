@@ -8,7 +8,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
 ## 1. Setup
 
 - [x] 1.1 Create the Rust backend crate (`backend/Cargo.toml`, `src/main.rs`, `src/lib.rs`
-  with a trivial passing unit test) with `shakmaty = "0.31"`, `libc = "1"`,
+  with a trivial passing unit test) with `shakmaty = "0.31"`, `libc = "0.2"` (crates.io has only `1.0.0-alpha.*` releases of libc),
   `serde = { version = "1", features = ["derive"] }` and `serde_json = "1"`, and verify
   `cargo test` passes in the crate directory.
 - [x] 1.2 Add a minimal QML frontend (`frontend/Main.qml`) and verify `qmllint` passes on it.

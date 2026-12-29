@@ -29,7 +29,6 @@ The Chessnut Air has been [tried on the tablet](docs/chessnut-air.md): it reads 
 
 ## How it will work
 
-
 An [AppLoad](https://github.com/asivery/rm-appload) app: a QML board, a Rust backend that knows the rules and saves the game, and Stockfish as a separate process. It will be packaged for [Vellum](https://github.com/vellum-dev/vellum), and can be copied onto a tablet without it.
 
 Not planned: other tablets, accounts of its own, bullet games.

@@ -31,7 +31,7 @@ expect_fail() {
 
 # Baseline: every gate used below passes on the clean copy.
 fresh_copy
-for g in clippy qmllint armv7 native test; do
+for g in fmt clippy qmllint qmltest armv7 native test; do
   if ! out=$("$work/tree/scripts/gates.sh" "$g" 2>&1); then
     echo "FAIL  clean tree: gate '$g' fails"; echo "$out" | tail -20; exit 1
   fi
@@ -51,6 +51,16 @@ expect_fail "(b) qmllint error" qmllint "Broken.qml"
 # (b2) a qmllint warning also fails ("any warning fails")
 printf 'import QtQuick\nItem { property int n: undefinedName }\n' > "$work/tree/frontend/Broken.qml"
 expect_fail "(b2) qmllint warning" qmllint "Broken.qml"
+
+# (e) badly formatted Rust
+fresh_copy
+printf '\npub fn   ugly( ){ }\n' >> "$work/tree/backend/src/lib.rs"
+expect_fail "(e) rustfmt difference" fmt "Diff in"
+
+# (f) a failing QML test
+fresh_copy
+printf 'import QtQuick\nimport QtTest\nTestCase { name: "Injected"; function test_fails() { compare(1, 2) } }\n' > "$work/tree/frontend/tests/tst_injected.qml"
+expect_fail "(f) failing QML test" qmltest "FAIL!"
 
 # (c) compiles for the host, not for the tablet
 fresh_copy

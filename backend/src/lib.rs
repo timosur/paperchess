@@ -23,7 +23,7 @@ pub fn run(socket_path: Option<String>) -> ExitCode {
             Ok(appload::Event::Terminate) | Ok(appload::Event::Closed) => return ExitCode::SUCCESS,
             Ok(appload::Event::Log { kind, .. }) => eprintln!("appload: system message {kind}"),
             Err(appload::Error::Malformed(why)) => eprintln!("appload: ignored frame: {why}"),
-            Err(appload::Error::Io(e)) => {
+            Err(e) => {
                 eprintln!("appload: {e}");
                 return ExitCode::FAILURE;
             }

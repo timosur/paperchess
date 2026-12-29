@@ -2,7 +2,8 @@
 //!
 //! AppLoad listens on an `AF_UNIX`/`SOCK_SEQPACKET` socket. Each message is two packets: an
 //! 8-byte header `{ int type; int messageLength; }` (native byte order, as in C), then the
-//! contents (UTF-8) as one packet. A message of length 0 has no second packet.
+//! contents (UTF-8) as one packet. We send no second packet for a message of length 0;
+//! AppLoad sends an empty one, which `recv` skips.
 //! Everything received is untrusted: a bad frame yields [`Error::Malformed`] and the endpoint
 //! stays usable; it never panics.
 
@@ -34,6 +35,8 @@ pub enum Event {
 pub enum Error {
     /// The frame was rejected; the endpoint is still usable.
     Malformed(String),
+    /// An outgoing message is longer than the limit (10 MiB, or the socket buffer); nothing was sent.
+    TooLong { length: usize, limit: usize },
     /// The socket failed; the endpoint is no longer usable.
     Io(io::Error),
 }
@@ -42,6 +45,9 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Malformed(why) => write!(f, "malformed frame: {why}"),
+            Error::TooLong { length, limit } => {
+                write!(f, "message of {length} bytes over the limit of {limit}")
+            }
             Error::Io(e) => write!(f, "socket error: {e}"),
         }
     }
@@ -97,15 +103,22 @@ impl Endpoint {
     pub fn from_fd(fd: OwnedFd) -> Self {
         Endpoint { fd }
     }
-
-    /// Send one message: header packet, then contents packet (omitted when empty).
+    /// Send one message: header packet, then contents packet. A message with empty contents
+    /// has **no** second packet: AppLoad reads contents only when the length is above 0 and
+    /// would take an empty packet for the next header (and then drop the connection).
+    ///
+    /// The 10 MiB limit applies to sending too. A seqpacket packet must also fit the socket's
+    /// send buffer (about 200 KiB by default), or the kernel refuses it with `EMSGSIZE` after
+    /// the header went out and the peer would lose sync; such a message is refused up front
+    /// with [`Error::TooLong`] and nothing is sent.
     pub fn send(&mut self, kind: i32, contents: &str) -> Result<(), Error> {
         let bytes = contents.as_bytes();
-        if bytes.len() > MAX_MESSAGE_LENGTH {
-            return Err(Error::Malformed(format!(
-                "message too long: {}",
-                bytes.len()
-            )));
+        let limit = self.max_send_length();
+        if bytes.len() > limit {
+            return Err(Error::TooLong {
+                length: bytes.len(),
+                limit,
+            });
         }
         let mut header = [0u8; HEADER_LENGTH];
         header[..4].copy_from_slice(&kind.to_ne_bytes());
@@ -117,13 +130,43 @@ impl Endpoint {
         Ok(())
     }
 
+    /// The longest contents `send` accepts: the protocol limit, or less when the socket's
+    /// send buffer is smaller.
+    fn max_send_length(&self) -> usize {
+        let mut size: libc::c_int = 0;
+        let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
+        // SAFETY: `size` and `len` are valid for the call.
+        let r = unsafe {
+            libc::getsockopt(
+                self.fd.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_SNDBUF,
+                &mut size as *mut libc::c_int as *mut libc::c_void,
+                &mut len,
+            )
+        };
+        if r != 0 || size <= 0 {
+            return MAX_MESSAGE_LENGTH;
+        }
+        // Room for the kernel's per-packet overhead.
+        MAX_MESSAGE_LENGTH.min((size as usize).saturating_sub(1024))
+    }
+
     /// Receive the next message or system event.
+    ///
+    /// A frame is a header packet followed by one contents packet (AppLoad sends the contents
+    /// packet even when it is empty, so a length-0 header is followed by an empty packet). An
+    /// empty packet where a header is expected is such an empty contents packet: it is skipped,
+    /// and is never taken for a close (on `SOCK_SEQPACKET` `recv` returns 0 for both).
     pub fn recv(&mut self) -> Result<Event, Error> {
         let mut header = [0u8; HEADER_LENGTH];
-        let n = self.recv_packet(&mut header)?;
-        if n == 0 {
-            return Ok(Event::Closed);
-        }
+        let n = loop {
+            match self.recv_packet(&mut header)? {
+                Packet::Eof => return Ok(Event::Closed),
+                Packet::Empty => continue,
+                Packet::Data(n) => break n,
+            }
+        };
         if n != HEADER_LENGTH {
             return Err(Error::Malformed(format!("header of {n} bytes")));
         }
@@ -134,20 +177,25 @@ impl Endpoint {
         }
         let length = length as usize;
         if length > MAX_MESSAGE_LENGTH {
-            // Drop the contents packet that follows, so the next read starts at a header.
+            // A frame is assumed to be header + contents: drop the contents packet that
+            // follows, so the next read starts at a header. Without one, the peer closed.
             let mut scratch = [0u8; 1];
-            self.recv_packet(&mut scratch)?;
+            if let Packet::Eof = self.recv_packet(&mut scratch)? {
+                return Ok(Event::Closed);
+            }
             return Err(Error::Malformed(format!("length {length} over the limit")));
         }
         let contents = if length == 0 {
+            // The empty contents packet, if it has not arrived yet, is skipped above.
             Vec::new()
         } else {
             // One byte more than announced shows a packet that is too long.
             let mut buf = vec![0u8; length + 1];
-            let n = self.recv_packet(&mut buf)?;
-            if n == 0 {
-                return Ok(Event::Closed);
-            }
+            let n = match self.recv_packet(&mut buf)? {
+                Packet::Eof => return Ok(Event::Closed),
+                Packet::Empty => 0,
+                Packet::Data(n) => n,
+            };
             if n != length {
                 return Err(Error::Malformed(format!(
                     "contents of {n} bytes, header says {length}"
@@ -190,30 +238,74 @@ impl Endpoint {
         }
     }
 
-    /// Receive one packet; returns its real size (even when larger than `buf`), 0 on close.
-    fn recv_packet(&self, buf: &mut [u8]) -> io::Result<usize> {
+    /// Receive one packet; `Data` carries its real size (even when larger than `buf`).
+    fn recv_packet(&self, buf: &mut [u8]) -> io::Result<Packet> {
         loop {
-            // SAFETY: `buf` is a valid buffer for its length.
-            let r = unsafe {
-                libc::recv(
-                    self.fd.as_raw_fd(),
-                    buf.as_mut_ptr() as *mut libc::c_void,
-                    buf.len(),
-                    libc::MSG_TRUNC,
-                )
-            };
-            if r >= 0 {
-                return Ok(r as usize);
-            }
-            let e = io::Error::last_os_error();
-            match e.raw_os_error() {
-                Some(libc::EINTR) => continue,
+            let r = self.recv_flags(buf, libc::MSG_TRUNC);
+            match r {
+                Ok(0) => {
+                    // 0 is an empty packet or the end of the stream. While the peer is open it can
+                    // only be an empty packet; once it hung up (`POLLHUP`) it is the end. (Empty packets
+                    // queued right before a hang-up count as the end: the peer is gone anyway.)
+                    return Ok(if self.peer_hung_up()? {
+                        Packet::Eof
+                    } else {
+                        Packet::Empty
+                    });
+                }
+                Ok(n) => return Ok(Packet::Data(n)),
                 // The peer vanished: the same as a close.
-                Some(libc::ECONNRESET) => return Ok(0),
-                _ => return Err(e),
+                Err(e) if e.raw_os_error() == Some(libc::ECONNRESET) => return Ok(Packet::Eof),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
             }
         }
     }
+
+    fn peer_hung_up(&self) -> io::Result<bool> {
+        let mut p = libc::pollfd {
+            fd: self.fd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        loop {
+            // SAFETY: one valid pollfd.
+            let r = unsafe { libc::poll(&mut p, 1, 0) };
+            if r >= 0 {
+                return Ok(p.revents & (libc::POLLHUP | libc::POLLERR) != 0);
+            }
+            let e = io::Error::last_os_error();
+            if e.kind() != io::ErrorKind::Interrupted {
+                return Err(e);
+            }
+        }
+    }
+
+    fn recv_flags(&self, buf: &mut [u8], flags: libc::c_int) -> io::Result<usize> {
+        // SAFETY: `buf` is a valid buffer for its length.
+        let r = unsafe {
+            libc::recv(
+                self.fd.as_raw_fd(),
+                buf.as_mut_ptr() as *mut libc::c_void,
+                buf.len(),
+                flags,
+            )
+        };
+        if r >= 0 {
+            Ok(r as usize)
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+}
+
+/// One received packet.
+enum Packet {
+    Data(usize),
+    /// A packet of 0 bytes (the peer is still there).
+    Empty,
+    /// The peer closed the socket.
+    Eof,
 }
 
 #[cfg(test)]
@@ -398,6 +490,124 @@ mod tests {
         a.send_packet(&header(1, 4)).unwrap();
         drop(a);
         assert_eq!(b.recv().unwrap(), Event::Closed);
+    }
+
+    fn raw_empty_packet(e: &Endpoint) {
+        // SAFETY: a zero-length send needs no buffer.
+        let r = unsafe { libc::send(e.fd.as_raw_fd(), std::ptr::null(), 0, libc::MSG_NOSIGNAL) };
+        assert_eq!(r, 0);
+    }
+
+    #[test]
+    fn empty_packet_is_not_a_close() {
+        let (a, mut b) = pair();
+        // Alone, then between messages, then as AppLoad sends a length-0 message: header + empty.
+        raw_empty_packet(&a);
+        a.send_packet(&header(1, 1)).unwrap();
+        a.send_packet(b"x").unwrap();
+        raw_empty_packet(&a);
+        raw_empty_packet(&a);
+        a.send_packet(&header(7, 0)).unwrap();
+        raw_empty_packet(&a);
+        a.send_packet(&header(8, 1)).unwrap();
+        a.send_packet(b"y").unwrap();
+        assert_eq!(
+            b.recv().unwrap(),
+            Event::Message {
+                kind: 1,
+                contents: "x".into()
+            }
+        );
+        assert_eq!(
+            b.recv().unwrap(),
+            Event::Message {
+                kind: 7,
+                contents: String::new()
+            }
+        );
+        assert_eq!(
+            b.recv().unwrap(),
+            Event::Message {
+                kind: 8,
+                contents: "y".into()
+            }
+        );
+        // A real close after empty packets is still a close.
+        raw_empty_packet(&a);
+        drop(a);
+        assert_eq!(b.recv().unwrap(), Event::Closed);
+        assert_eq!(b.recv().unwrap(), Event::Closed);
+    }
+
+    #[test]
+    fn empty_packet_where_contents_are_expected_is_malformed() {
+        let (a, mut b) = pair();
+        a.send_packet(&header(1, 3)).unwrap();
+        raw_empty_packet(&a);
+        assert!(malformed(b.recv()));
+        let mut a = a;
+        a.send(1, "ok").unwrap();
+        assert_eq!(
+            b.recv().unwrap(),
+            Event::Message {
+                kind: 1,
+                contents: "ok".into()
+            }
+        );
+    }
+
+    #[test]
+    fn oversized_header_without_contents_then_close() {
+        let (a, mut b) = pair();
+        a.send_packet(&header(1, (MAX_MESSAGE_LENGTH + 1) as i32))
+            .unwrap();
+        drop(a);
+        assert_eq!(b.recv().unwrap(), Event::Closed);
+    }
+
+    #[test]
+    fn length_at_the_limit_with_short_contents_is_rejected() {
+        let (a, mut b) = pair();
+        a.send_packet(&header(1, MAX_MESSAGE_LENGTH as i32))
+            .unwrap();
+        a.send_packet(b"short").unwrap();
+        match b.recv() {
+            Err(Error::Malformed(why)) => assert!(why.contains("contents of 5 bytes"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn sending_over_the_limit_is_too_long_and_sends_nothing() {
+        let (mut a, mut b) = pair();
+        let big = "a".repeat(MAX_MESSAGE_LENGTH + 1);
+        assert!(matches!(a.send(1, &big), Err(Error::TooLong { .. })));
+        // A message over what the socket buffer takes is refused the same way.
+        let small: libc::c_int = 4096;
+        // SAFETY: setting an int option on our socket.
+        let r = unsafe {
+            libc::setsockopt(
+                a.fd.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_SNDBUF,
+                &small as *const libc::c_int as *const libc::c_void,
+                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+            )
+        };
+        assert_eq!(r, 0);
+        assert!(matches!(
+            a.send(1, &"b".repeat(100_000)),
+            Err(Error::TooLong { .. })
+        ));
+        // Nothing went out: the next message arrives first and in sync.
+        a.send(2, "fine").unwrap();
+        assert_eq!(
+            b.recv().unwrap(),
+            Event::Message {
+                kind: 2,
+                contents: "fine".into()
+            }
+        );
     }
 
     #[test]
