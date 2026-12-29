@@ -1,10 +1,10 @@
 //! Position reports and LED messages of the Chessnut Air (`docs/chessnut-air.md`).
 //!
 //! A position report is `01`, the length `20` (32), then 32 bytes: two squares per byte, the
-//! **low nibble first**, the squares in the order h8, g8 … a8, h7 … a1. A square holds 0 (empty),
-//! 1 q, 2 k, 3 b, 4 p, 5 n, 6 R, 7 P, 8 r, 9 B, 10 N, 11 Q, 12 K (capital letters are White, as
-//! in FEN; the table is the one of the document, in its order). The bytes come from the board:
-//! everything here treats them as untrusted and returns an error, never panics.
+//! **low nibble first**, the squares in the order h8, g8 … a8, h7 … a1. A square holds 0
+//! (empty), 1 q, 2 k, 3 b, 4 p, 5 n, 6 R, 7 P, 8 r, 9 B, 10 N, 11 Q, 12 K (capital letters are
+//! White, as in FEN; the table is the one of the document, in its order). The bytes come from the
+//! board: everything here treats them as untrusted and returns an error, never panics.
 
 use shakmaty::{Board, Color, File, Piece, Rank, Role, Square};
 

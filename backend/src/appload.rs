@@ -35,7 +35,8 @@ pub enum Event {
 pub enum Error {
     /// The frame was rejected; the endpoint is still usable.
     Malformed(String),
-    /// An outgoing message is longer than the limit (10 MiB, or the socket buffer); nothing was sent.
+    /// An outgoing message is longer than the limit (10 MiB, or the socket buffer); nothing was
+    /// sent.
     TooLong { length: usize, limit: usize },
     /// The socket failed; the endpoint is no longer usable.
     Io(io::Error),
@@ -434,7 +435,8 @@ mod tests {
     #[test]
     fn large_message_passes() {
         let (mut a, mut b) = pair();
-        // A seqpacket packet is capped by the socket buffer (about 200 KiB), far below the 10 MiB limit.
+        // A seqpacket packet is capped by the socket buffer (about 200 KiB), far below the 10 MiB
+        // limit.
         let big = "a".repeat(100_000);
         let t = std::thread::spawn(move || a.send(1, &big).unwrap());
         match b.recv().unwrap() {

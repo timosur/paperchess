@@ -183,7 +183,8 @@ fn castling_is_illegal_when_a_precondition_fails() {
         assert_eq!(g.fen(), before, "{why}");
         assert!(g.moves().is_empty());
     }
-    // Castling through an attacked rook square on the queenside is fine (only the king's path counts).
+    // Castling through an attacked rook square on the queenside is fine (only the king's path
+    // counts).
     let mut g = fen_game(White, "1r2k3/8/8/8/8/8/8/R3K3 w Q - 0 1");
     assert_eq!(g.user_move_uci("e1c1"), Ok(()));
     // The king taking its own rook is not a castling move.
