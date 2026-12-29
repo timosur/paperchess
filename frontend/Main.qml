@@ -7,9 +7,10 @@ Rectangle {
     // AppLoad connects to this to close the app.
     signal close
 
-    // Called by AppLoad before the frontend goes away. Nothing to clean up: the backend saves
-    // after every move and notices the closed socket itself.
+    // Called by AppLoad before the frontend goes away. AppLoad's close button leaves the backend
+    // running, so stop it here: it puts the USB port in `gadget`, saves and exits.
     function unloading(): void {
+        backend.terminate();
     }
 
     width: 1404

@@ -22,6 +22,10 @@ Item {
         loader.sendMessage(typeCommand, JSON.stringify(command));
     }
 
+    function terminate(): void {
+        loader.terminate();
+    }
+
     // The contents are untrusted: anything that is not a JSON object is ignored, and
     // an object is cleaned up first (State.js): every field present, of the right type, in range.
     function handleMessage(type: int, contents: string): void {
