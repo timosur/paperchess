@@ -11,7 +11,7 @@ section 10).
 ```text
 manifest.json            id "paperchess", name "Paperchess", loadsBackend true, entry "/Main.qml"
 icon.png                 our own drawing (see below)
-resources.rcc            the compiled QML and JS of frontend/, nothing from frontend/tests/
+resources.rcc            the compiled QML, JS and piece pictures of frontend/, nothing from frontend/tests/
 backend/entry            POSIX sh wrapper (backend/entry in the repository)
 backend/paperchess       the backend, built for armv7-unknown-linux-gnueabihf
 stockfish/stockfish      Stockfish sf_19 for 32-bit ARM, the network embedded
@@ -21,8 +21,8 @@ stockfish/SOURCE         tag, commit, network, build command, where the source i
 
 `scripts/package-test.sh <folder>` asserts exactly this file list, that the manifest `id` equals
 `applicationID` in `frontend/Backend.qml`, that both binaries are 32-bit ARM ELF files, that
-`resources.rcc` holds `Main.qml` and no name with `tests`, `stubs`, `tst_` or `AppLoad`, and the
-licence and source-offer files. `scripts/package-test.sh --sources` does the part that needs no build
+`resources.rcc` holds `Main.qml`, the twelve piece pictures and no name with `tests`, `stubs`, `tst_`
+or `AppLoad`, and the licence, source-offer and credit files. `scripts/package-test.sh --sources` does the part that needs no build
 and is part of `make check`.
 
 The backend finds the engine by itself: with `PAPERCHESS_ENGINE` unset it uses
@@ -94,6 +94,25 @@ the tablet **(unverified)**: Manual check 10.2.
 greyscale chessboard with a black frame. It is our own work, no third-party art; run
 `perl scripts/make-icon.pl package/icon.png` to make it again.
 
+## The pieces
+
+The pieces are the `cburnett` set by Colin M.L. Burnett, licensed GPL-2.0-or-later (stated in
+`COPYING.md` of lila) and used here under GPL-3.0. The sources are the SVG files of
+`public/piece/cburnett/` of <https://github.com/lichess-org/lila> at commit
+`63d3e5025b18497003f2590959d7f00e48ebbd89`, unchanged, in `assets/pieces/`.
+
+The app ships PNG files (`frontend/piece-<colour><piece>.png`, 170×170 px, transparent background,
+never scaled), because the sandbox's Qt has no SVG plugin and the tablet's may not either. They are
+rendered by hand and committed; `make check` and `make package` render nothing. To make them again,
+on a Mac with `uv` and Homebrew's `cairo`, from the repository root:
+
+```sh
+for n in wK wQ wR wB wN wP bK bQ bR bB bN bP; do
+    DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib uv run --no-project --with cairosvg==2.8.2 \
+        cairosvg "assets/pieces/$n.svg" -o "frontend/piece-$n.png" --output-width 170 --output-height 170
+done
+```
+
 ## The wrapper
 
 `backend/entry` writes `gadget` to the role file, runs `backend/paperchess "$1"`, passes
@@ -116,7 +135,7 @@ checks.
 `make package` leaves exactly these files in `dist/paperchess/`: `LICENSE` (the repo's GPL-3.0),
 `SOURCE` (repository, commit with `-dirty` if the tree had changes, the backend build command and `rustc -V`; the repository comes from `PAPERCHESS_REPO_URL` in the `Makefile`), `licenses/LGPL-2.1.txt` and `licenses/glibc-copyright.txt` (the full licence text and glibc's notice), `THIRD_PARTY.md` (notices and
 versions for glibc, libstdc++ and libgcc, which are linked into both binaries, and where their
-source is), `manifest.json`, `icon.png`, `resources.rcc`, `backend/entry`, `backend/paperchess`,
+source is, and the credit for the piece pictures), `manifest.json`, `icon.png`, `resources.rcc`, `backend/entry`, `backend/paperchess`,
 `stockfish/stockfish`, `stockfish/Copying.txt` and `stockfish/SOURCE`.
 
 - **Both binaries are static.** The backend is built by `package.sh` with
