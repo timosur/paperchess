@@ -76,18 +76,6 @@ Rectangle {
             backend.sendCommand(command);
     }
 
-    function askNewGame(): void {
-        if (inProgress)
-            confirmNewGame.visible = true;
-        else
-            openNewGameChoices();
-    }
-
-    function openNewGameChoices(): void {
-        newGameDialog.reset();
-        newGameDialog.visible = true;
-    }
-
     // What the game is: `Stockfish · Strong · You play Black`, for the whole game.
     Text {
         id: opponentLine
@@ -187,11 +175,13 @@ Rectangle {
         readonly property real buttonWidth: width / (4 + (screen.boardAvailable ? 1 : 0) + (screen.engineStopped ? 1 : 0))
 
         ScreenButton {
-            objectName: "button-newGame"
+            objectName: "button-menu"
             width: buttons.buttonWidth
             height: buttons.height
-            label: Texts.buttonNewGame
-            onClicked: screen.askNewGame()
+            label: Texts.buttonMenu
+            onClicked: screen.send({
+                    "cmd": "menu"
+                })
         }
 
         ScreenButton {
@@ -310,36 +300,6 @@ Rectangle {
             visible = false;
             screen.send({
                 "cmd": "resign"
-            });
-        }
-        onCancelled: visible = false
-    }
-
-    ConfirmDialog {
-        id: confirmNewGame
-
-        objectName: "confirmNewGame"
-        anchors.fill: parent
-        question: Texts.confirmNewGame
-        yesLabel: Texts.confirmNewGameYes
-        onAccepted: {
-            visible = false;
-            screen.openNewGameChoices();
-        }
-        onCancelled: visible = false
-    }
-
-    NewGameDialog {
-        id: newGameDialog
-
-        objectName: "newGameDialog"
-        anchors.fill: parent
-        onAccepted: (colour, strength) => {
-            visible = false;
-            screen.send({
-                "cmd": "newGame",
-                "colour": colour,
-                "strength": strength
             });
         }
         onCancelled: visible = false

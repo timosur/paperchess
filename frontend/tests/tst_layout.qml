@@ -128,7 +128,7 @@ TestCase {
                 }));
             compare(H.find(screen, "button-board").visible, available);
             let shown = 0;
-            for (const name of ["newGame", "takeBack", "resign", "flip", "board", "restartEngine"]) {
+            for (const name of ["menu", "takeBack", "resign", "flip", "board", "restartEngine"]) {
                 const b = H.find(screen, "button-" + name);
                 if (!b.visible)
                     continue;
@@ -146,7 +146,7 @@ TestCase {
                 "engine": "stopped",
                 "gameInProgress": true
             }));
-        for (const name of ["button-newGame", "button-takeBack", "button-resign", "button-flip", "button-board", "button-restartEngine"]) {
+        for (const name of ["button-menu", "button-takeBack", "button-resign", "button-flip", "button-board", "button-restartEngine"]) {
             const b = H.find(screen, name);
             verify(b !== null, name);
             verify(b.visible, name);
@@ -171,7 +171,7 @@ TestCase {
                     "piece": "q"
                 }
             }));
-        const names = ["confirmYes", "confirmCancel", "choice-white", "choice-black", "level-Gentle", "level-Easy", "level-Normal", "level-Strong", "level-Max", "newGameStart", "newGameCancel"];
+        const names = ["confirmYes", "confirmCancel"];
         for (const name of names) {
             const b = H.find(screen, name);
             verify(b !== null, name);

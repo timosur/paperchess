@@ -263,40 +263,6 @@ TestCase {
         compare(screen.backend.commands.length, 0);
     }
 
-    // Spec scenario "New game confirmation"
-    function test_new_game_in_progress_asks_first() {
-        const screen = makeScreen(H.state({
-                "gameInProgress": true,
-                "moves": ["e4"]
-            }));
-        const confirm = H.find(screen, "confirmNewGame");
-        const choices = H.find(screen, "newGameDialog");
-        tap(screen, "button-newGame");
-        verify(confirm.visible);
-        verify(!choices.visible);
-        compare(H.find(confirm, "confirmQuestion").text, "Start a new game? The current game will be lost.");
-        compare(H.find(confirm, "confirmYes").label, "New game");
-        compare(H.find(confirm, "confirmCancel").label, "Cancel");
-        // Cancel: nothing changes.
-        mouseClick(H.find(confirm, "confirmCancel"));
-        verify(!confirm.visible);
-        verify(!choices.visible);
-        compare(screen.backend.commands.length, 0);
-        // Confirm: the choices open; still nothing is sent.
-        tap(screen, "button-newGame");
-        mouseClick(H.find(confirm, "confirmYes"));
-        verify(!confirm.visible);
-        verify(choices.visible);
-        compare(screen.backend.commands.length, 0);
-    }
-
-    function test_new_game_without_a_game_goes_straight_to_the_choices() {
-        const screen = makeScreen(H.state({}));
-        tap(screen, "button-newGame");
-        verify(!H.find(screen, "confirmNewGame").visible);
-        verify(H.find(screen, "newGameDialog").visible);
-    }
-
     function test_take_back_and_flip_send_their_commands() {
         const screen = makeScreen(H.state({}));
         tap(screen, "button-takeBack");
