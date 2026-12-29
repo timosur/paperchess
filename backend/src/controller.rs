@@ -135,9 +135,19 @@ fn packaged_engine(backend_dir: &std::path::Path) -> Option<PathBuf> {
     engine.is_file().then_some(engine)
 }
 
+/// Which screen the frontend shows (start-menu design decision 1). The game, the engine and the
+/// save work the same in both.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Screen {
+    Menu,
+    Offline,
+}
+
 pub struct Controller {
     settings: Settings,
     game: Game,
+    /// The screen shown; every start is on the menu.
+    screen: Screen,
     engine: Option<Engine>,
     /// The text of the damaged-save fallback, until the game changes.
     startup_notice: Option<&'static str>,
@@ -210,6 +220,7 @@ impl Controller {
         let mut c = Controller {
             settings,
             game,
+            screen: Screen::Menu,
             engine: None,
             startup_notice: notice,
             save_failed: false,
@@ -352,6 +363,8 @@ impl Controller {
             "state" => {}
             "move" => self.user_move(text("from"), text("to"), text("promotion")),
             "promote" => self.promote(text("piece")),
+            "menu" => self.screen = Screen::Menu,
+            "continueGame" => self.continue_game(),
             "newGame" => self.new_game(text("colour"), command.get("strength")),
             "takeBack" => self.take_back(),
             "resign" => {
@@ -450,6 +463,7 @@ impl Controller {
             return;
         };
         self.board_notice = None;
+        self.screen = Screen::Offline;
         self.game = Game::new(colour, level.skill());
         // A running engine starts the game over; a stopped or ended one is started fresh.
         let reused = match self.engine.as_mut() {
@@ -461,6 +475,17 @@ impl Controller {
         }
         self.changed();
         self.follow_with_board(Cause::Reset);
+    }
+
+    /// Show the game screen. A board that was left alone in the menu must match the game once
+    /// before a move is read from it, unless the engine's move still waits to be made on it.
+    fn continue_game(&mut self) {
+        self.screen = Screen::Offline;
+        if let Some(r) = self.recognizer.as_mut() {
+            if !r.awaiting_engine_move() {
+                r.reanchor(self.game.position().board().clone());
+            }
+        }
     }
 
     fn take_back(&mut self) {
@@ -529,6 +554,10 @@ impl Controller {
         let positions = self.board.take_positions();
         if self.board.phase() == Phase::Connected && self.recognizer.is_none() {
             self.recognizer = Some(Recognizer::new(self.game.position().board().clone()));
+        }
+        // In the menu the pieces may be set up for another game: no position is a move.
+        if self.screen == Screen::Menu {
+            return changed;
         }
         for position in positions {
             changed |= self.read_position(position);
@@ -780,6 +809,10 @@ impl Controller {
             .then(|| pos.board().king_of(pos.turn()))
             .flatten();
         json!({
+            "screen": match self.screen {
+                Screen::Menu => "menu",
+                Screen::Offline => "offline",
+            },
             "fen": g.fen(),
             "orientation": side(g.orientation()),
             "turn": side(g.turn()),

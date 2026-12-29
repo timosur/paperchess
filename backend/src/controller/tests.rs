@@ -484,10 +484,11 @@ fn the_state_has_every_field_of_the_schema() {
         "strength",
         "gameOver",
         "check",
+        "screen",
     ] {
         assert!(keys.contains(&k), "missing {k}");
     }
-    assert_eq!(keys.len(), 21);
+    assert_eq!(keys.len(), 22);
     assert!(!keys.contains(&"dirty"));
 }
 
@@ -1256,6 +1257,7 @@ mod board_play {
         let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
         c.game = Game::from_fen(Color::White, 11, "1n2k3/P6p/8/8/8/8/8/4K3 w - - 0 1").unwrap();
         cmd(&mut c, json!({"cmd": "connectBoard"}));
+        cmd(&mut c, json!({"cmd": "continueGame"}));
         let report = |p: &str| encode_report(&board_from_placement(p).unwrap()).to_vec();
         for _ in 0..3 {
             state
@@ -1308,6 +1310,7 @@ mod board_play {
         let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
         c.game = Game::from_fen(Color::White, 11, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
         cmd(&mut c, json!({"cmd": "connectBoard"}));
+        cmd(&mut c, json!({"cmd": "continueGame"}));
         let report = |p: &str| encode_report(&board_from_placement(p).unwrap()).to_vec();
         for p in ["7k/8/6K1/8/8/8/8/R7", "R6k/8/6K1/8/8/8/8/8"] {
             for _ in 0..3 {
@@ -1489,4 +1492,193 @@ fn the_engine_of_the_package_is_found_next_to_the_backend_folder() {
         packaged_engine(&backend),
         Some(dir.0.join("stockfish/stockfish"))
     );
+}
+
+// ---- the menu: start-menu section 3 ----
+
+fn screen(c: &Controller) -> Value {
+    c.state()["screen"].clone()
+}
+
+fn saved_moves(dir: &Dir) -> Vec<String> {
+    match save::load(&dir.0) {
+        Loaded::Restored { game, .. } => game.moves().iter().map(|m| m.to_string()).collect(),
+        Loaded::NewGame { .. } => panic!("no saved game"),
+    }
+}
+
+// Spec scenarios "Start with a game in progress" and "First start"
+#[test]
+fn every_start_is_on_the_menu_with_the_saved_game_unchanged() {
+    let dir = Dir::new();
+    let c = start(&dir);
+    assert_eq!(screen(&c), "menu", "first start");
+    assert_eq!(c.state()["gameInProgress"], false);
+    assert_eq!(c.state()["notice"], "");
+    drop(c);
+    {
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 11);
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+        assert_eq!(screen(&c), "offline");
+    }
+    let c = start(&dir);
+    assert_eq!(screen(&c), "menu");
+    assert_eq!(c.state()["gameInProgress"], true);
+    assert_eq!(moves(&c), ["e4", "e5"]);
+    assert_eq!(saved_moves(&dir), ["e4", "e5"]);
+}
+
+// Spec scenario "Start a game"
+#[test]
+fn a_new_game_from_the_menu_opens_the_game_screen() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "black", 16);
+    let s = c.state();
+    assert_eq!(s["screen"], "offline");
+    assert_eq!(s["userColour"], "black");
+    assert_eq!(s["strength"], 16);
+}
+
+#[test]
+fn an_invalid_new_game_changes_nothing_and_stays_on_the_menu() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    let before = c.state();
+    new_game(&mut c, "green", 11);
+    cmd(
+        &mut c,
+        json!({"cmd": "newGame", "colour": "white", "strength": 12}),
+    );
+    cmd(&mut c, json!({"cmd": "newGame", "colour": "white"}));
+    assert_eq!(c.state(), before);
+    assert_eq!(screen(&c), "menu");
+}
+
+// Spec scenario "To the menu and back"
+#[test]
+fn the_menu_and_back_keep_position_moves_turn_and_orientation() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    cmd(&mut c, json!({"cmd": "flip"}));
+    let mut before = c.state();
+    cmd(&mut c, json!({"cmd": "menu"}));
+    assert_eq!(screen(&c), "menu");
+    cmd(&mut c, json!({"cmd": "continueGame"}));
+    let after = c.state();
+    assert_eq!(after["screen"], "offline");
+    assert_eq!(after["orientation"], "black");
+    before["screen"] = json!("offline");
+    assert_eq!(after, before);
+}
+
+// Spec scenario "Stockfish replies while the menu is open"
+#[test]
+fn stockfish_replies_while_the_menu_is_open_and_the_reply_is_saved() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    assert_eq!(c.state()["engine"], "thinking");
+    cmd(&mut c, json!({"cmd": "menu"}));
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    assert_eq!(screen(&c), "menu");
+    assert_eq!(saved_moves(&dir), ["e4", "e5"]);
+    cmd(&mut c, json!({"cmd": "continueGame"}));
+    assert_eq!(c.state()["moves"], json!(["e4", "e5"]));
+}
+
+// Spec scenario "The app is closed in the menu"
+#[test]
+fn closing_the_app_in_the_menu_leaves_the_save_and_puts_the_port_in_gadget() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    cmd(&mut c, json!({"cmd": "menu"}));
+    c.shutdown();
+    assert_eq!(saved_moves(&dir), ["e4", "e5"]);
+    assert_eq!(fs::read_to_string(dir.0.join("role")).unwrap(), "gadget");
+}
+
+// Spec scenario "The engine stops while the menu is open"
+#[test]
+fn the_engine_stopping_in_the_menu_shows_on_the_game_screen() {
+    let dir = Dir::new();
+    let mut s = settings(&dir);
+    // bash cannot run the script: the engine dies at once.
+    s.engine_args = vec![OsString::from("/nonexistent/engine.sh")];
+    let mut c = Controller::new(s);
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    cmd(&mut c, json!({"cmd": "menu"}));
+    wait_until(&mut c, |c| c.state()["engine"] == "stopped");
+    assert_eq!(screen(&c), "menu");
+    cmd(&mut c, json!({"cmd": "continueGame"}));
+    let s = c.state();
+    assert_eq!(s["status"], texts::ENGINE_STOPPED);
+    assert_eq!(s["engine"], "stopped");
+}
+
+// Spec scenarios "App closed mid-game" and "Tablet slept mid-game": the save holds the state
+// after every change, whatever the screen did.
+#[test]
+fn a_game_restored_from_the_save_continues_exactly_where_it_stopped() {
+    let dir = Dir::new();
+    {
+        let mut c = start(&dir);
+        new_game(&mut c, "black", 6);
+        wait_until(&mut c, |c| c.game().moves().len() == 1);
+        mv(&mut c, "e7", "e5");
+        cmd(&mut c, json!({"cmd": "menu"}));
+        cmd(&mut c, json!({"cmd": "continueGame"}));
+        assert_eq!(saved_moves(&dir), moves(&c));
+    }
+    let mut c = start(&dir);
+    cmd(&mut c, json!({"cmd": "continueGame"}));
+    let s = c.state();
+    assert_eq!(s["userColour"], "black");
+    assert_eq!(s["moves"], json!(["e4", "e5"]));
+}
+
+// Spec scenario "App crashed mid-game": the user's move was saved, the reply was in flight.
+#[test]
+fn after_a_crash_the_game_behind_the_menu_still_asks_the_engine() {
+    let dir = Dir::new();
+    {
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 11);
+        mv(&mut c, "e2", "e4");
+    }
+    let mut c = start(&dir);
+    assert_eq!(screen(&c), "menu");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    assert_eq!(saved_moves(&dir), ["e4", "e5"]);
+}
+
+// Spec scenario "Resigned game stays over after restart"
+#[test]
+fn a_resigned_game_stays_over_after_a_restart_and_takes_no_move() {
+    let dir = Dir::new();
+    {
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 11);
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+        cmd(&mut c, json!({"cmd": "resign"}));
+    }
+    let mut c = start(&dir);
+    assert_eq!(screen(&c), "menu");
+    assert_eq!(c.state()["gameOver"], true);
+    assert_eq!(c.state()["gameInProgress"], false);
+    cmd(&mut c, json!({"cmd": "continueGame"}));
+    assert_eq!(c.state()["status"], texts::RESIGNED);
+    mv(&mut c, "g1", "f3");
+    assert_eq!(moves(&c), ["e4", "e5"]);
 }
