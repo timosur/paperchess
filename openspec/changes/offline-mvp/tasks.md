@@ -338,6 +338,9 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   stops the process (which signal, wrapper or child) — the design covers SIGTERM and SIGKILL
   alike via PDEATHSIG + the signal handler (design decision 4); this settles the one
   remaining unverified part.
+  Also check that the backend, started by AppLoad's wrapper, **stays up**: if `PDEATHSIG` or
+  the `getppid` check misjudge the parent, the symptom is that the app opens and closes at
+  once, with `gadget` written and no window.
 - [ ] 10.11 `Manual:` Check that the AppLoad-started backend can write the sysfs role file
   (the probe ran as root over ssh); if not, escalate (design decision 4).
 - [ ] 10.12 `Manual:` Verify touch targets feel right at arm's length on the real screen and
