@@ -628,6 +628,29 @@ fn the_terminate_message_takes_the_same_path() {
     after_the_exit(&dir, engine, &moves_before);
 }
 
+/// Whatever way a test ends, the shell, the backend and the engine of the wrapper test are
+/// killed (the pids come from the files they wrote; a missing file is nothing to kill).
+struct Wrapper {
+    sh: Child,
+    pidfiles: Vec<PathBuf>,
+}
+
+impl Drop for Wrapper {
+    fn drop(&mut self) {
+        let _ = self.sh.kill();
+        let _ = self.sh.wait();
+        for file in &self.pidfiles {
+            if let Some(pid) = std::fs::read_to_string(file)
+                .ok()
+                .and_then(|t| t.trim().parse::<i32>().ok())
+            {
+                // SAFETY: a signal to a pid this test started.
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
+        }
+    }
+}
+
 // Spec scenario "Wrapper is killed" (and "Backend killed": the parent's death): the real
 // `PR_SET_PDEATHSIG`. The backend runs under a shell, as it does under the wrapper; the test
 // plays AppLoad on the socket, then kills the shell.
@@ -651,7 +674,10 @@ fn when_the_wrapper_is_killed_the_backend_gets_sigterm_and_leaves_gadget() {
             None => sh.env_remove(key),
         };
     }
-    let mut sh = sh.spawn().expect("start the shell");
+    let mut wrapper = Wrapper {
+        sh: sh.spawn().expect("start the shell"),
+        pidfiles: vec![pidfile.clone(), dir.0.join("engine.pid")],
+    };
     let fd = accept(&listener, Duration::from_secs(10)).expect("the backend connects");
     let mut ep = Endpoint::from_fd(fd);
     let backend_pid = pid_in(&pidfile);
@@ -669,8 +695,8 @@ fn when_the_wrapper_is_killed_the_backend_gets_sigterm_and_leaves_gadget() {
         .unwrap();
     wait_role(&dir, "host");
     let engine = pid_in(&dir.0.join("engine.pid"));
-    sh.kill().unwrap();
-    let _ = sh.wait();
+    wrapper.sh.kill().unwrap();
+    let _ = wrapper.sh.wait();
     // Nobody closes the socket: the kernel's SIGTERM is the only way the backend learns.
     wait_role(&dir, "gadget");
     wait_gone(backend_pid, "the backend");
