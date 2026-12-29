@@ -110,6 +110,28 @@ TestCase {
         compare(H.find(screen, "move-1").text, "1. Nf3 Nf6");
     }
 
+    // Spec scenarios "A tablet without the role file" and "A reMarkable 2"
+    function test_button_row_shares_its_width_by_the_visible_buttons() {
+        const cases = [[true, "idle", 5, 280.8], [false, "idle", 4, 351], [false, "stopped", 5, 280.8], [true, "stopped", 6, 234]];
+        for (const [available, engine, count, width] of cases) {
+            const screen = makeScreen(H.state({
+                    "boardAvailable": available,
+                    "engine": engine
+                }));
+            compare(H.find(screen, "button-board").visible, available);
+            let shown = 0;
+            for (const name of ["newGame", "takeBack", "resign", "flip", "board", "restartEngine"]) {
+                const b = H.find(screen, "button-" + name);
+                if (!b.visible)
+                    continue;
+                shown++;
+                verify(Math.abs(b.width - width) < 0.01, name + " " + b.width);
+                verify(b.height >= 100 && b.width >= 120, name);
+            }
+            compare(shown, count);
+        }
+    }
+
     // Spec scenario "Buttons are large enough"
     function test_buttons_are_large_enough() {
         const screen = makeScreen(H.state({

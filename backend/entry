@@ -18,7 +18,9 @@ terminated=
 # started (or is stopped at once), and the wrapper still ends at `gadget`.
 trap 'terminated=1; [ -n "$backend" ] && kill -TERM "$backend" 2>/dev/null' TERM HUP INT
 
+# No role file: not a reMarkable 2, nothing to switch and nothing to say.
 gadget() {
+    [ -e "$role" ] || return 0
     printf 'gadget' > "$role" 2>/dev/null || echo "paperchess: could not write gadget to $role" >&2
 }
 

@@ -12,7 +12,8 @@ workflow that runs `make check` on every push, so no change lands unverified.
 
 `make check` SHALL run, in order: `cargo fmt --check`, `cargo clippy` with warnings denied
 (`-D warnings`), the Rust test suite, `qmllint` over the QML sources, the QML test suite via
-`qmltestrunner`, and a release compile of the backend for `armv7-unknown-linux-gnueabihf`.
+`qmltestrunner`, and a release compile of the backend for `armv7-unknown-linux-gnueabihf` and
+for `aarch64-unknown-linux-gnu`.
 Any warning or failure SHALL fail `make check` with a non-zero exit status.
 
 #### Scenario: Everything passes
@@ -32,7 +33,8 @@ Any warning or failure SHALL fail `make check` with a non-zero exit status.
 
 #### Scenario: The tablet compile is part of the check
 
-- **WHEN** the backend does not compile for `armv7-unknown-linux-gnueabihf`
+- **WHEN** the backend does not compile for `armv7-unknown-linux-gnueabihf` or for
+  `aarch64-unknown-linux-gnu`
 - **THEN** `make check` exits non-zero, even if the native build and tests pass
 
 ### Requirement: Engine tests state when the engine is missing
@@ -57,7 +59,8 @@ silently.
 The repository SHALL contain one CI workflow that checks out the code and runs `make check`
 and `make test-gates` on pushes and pull requests to the default branch, in an image that
 provides the same tools `make check` needs (the Dark Factory sandbox image, or an equivalent
-with Rust 1.100, `arm-linux-gnueabihf-gcc`, the Qt 6 tools, Stockfish and `openspec`).
+with Rust 1.100 and its `armv7-unknown-linux-gnueabihf` and `aarch64-unknown-linux-gnu`
+targets, `arm-linux-gnueabihf-gcc`, `aarch64-linux-gnu-gcc`, the Qt 6 tools, Stockfish and `openspec`).
 
 #### Scenario: Workflow exists and runs the gate
 

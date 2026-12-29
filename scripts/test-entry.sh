@@ -64,7 +64,7 @@ start() { # case-name [VAR=value]
     case=$tmp/$1
     mkdir -p "$case"
     role=$case/role
-    printf host > "$role"
+    [ -n "${norole:-}" ] || printf host > "$role"
     perl "$root/scripts/seqpacket-listen.pl" "$case/sock" "$case/backend.pid" &
     listener=$!
     pids="$pids $listener"
@@ -193,7 +193,38 @@ case_early_term() {
     pass "SIGTERM right after the start (25 runs) always ends at gadget with no process left"
 }
 
+# 8. No role file (a tablet that is not a reMarkable 2): a panic, SIGKILL of the backend and SIGTERM
+#    end without a file created and without a word about the USB port.
+no_role_left() { # case-name
+    [ ! -e "$role" ] || { fail "$1: the role file was created"; return 1; }
+    ! grep -q "gadget\|USB" "$tmp/$1/out" || { fail "$1: the output mentions the USB port"; return 1; }
+}
+
+case_no_role_file() {
+    case=$tmp/norole-panic; mkdir -p "$case"; role=$case/role
+    env PAPERCHESS_USB_ROLE="$role" PAPERCHESS_DATA_DIR="$case/data" PAPERCHESS_TEST_PANIC=1 \
+        "$tmp/pkg/backend/entry" "$case/no-socket" > "$case/out" 2>&1
+    no_role_left norole-panic || return
+
+    norole=1
+    start norole-killed
+    [ -n "$backend" ] || { fail "no role, killed: the backend did not connect"; norole=; return; }
+    kill -9 "$backend"; wait "$wrapper"
+    kill "$listener" 2>/dev/null
+    no_role_left norole-killed || { norole=; return; }
+
+    start norole-term
+    [ -n "$backend" ] || { fail "no role, term: the backend did not connect"; norole=; return; }
+    kill -TERM "$wrapper"; wait "$wrapper"
+    wait_gone "$backend" || fail "no role, term: the backend is still there"
+    kill "$listener" 2>/dev/null
+    norole=
+    no_role_left norole-term || return
+    pass "without the role file a panic, a kill and SIGTERM create no file and say nothing about the USB port"
+}
+
 case_panic
+case_no_role_file
 case_backend_killed
 case_early_term
 case_wrapper_killed

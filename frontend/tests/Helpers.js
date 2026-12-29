@@ -15,6 +15,7 @@ function state(overrides) {
         "status": "",
         "engine": "idle",
         "board": "disconnected",
+        "boardAvailable": true,
         "boardWait": "none",
         "mismatchSquares": [],
         "gameInProgress": false,

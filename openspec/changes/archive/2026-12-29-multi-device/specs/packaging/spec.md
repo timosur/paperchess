@@ -5,12 +5,10 @@
 ### Requirement: `make package` builds the AppLoad folder
 
 `make package` SHALL produce one AppLoad folder per CPU, `dist/armv7/paperchess/` and
-`dist/aarch64/paperchess/`, each containing exactly the files AppLoad needs:
-`manifest.json` (with `id`, `name`, `loadsBackend: true`, `entry` and the display fields),
-`icon.png`, `resources.rcc` (compiled from the QML sources with `rcc`), `backend/entry`, and
-the Stockfish binary with its licence files. The backend and Stockfish SHALL be built for
-`armv7-unknown-linux-gnueabihf` in the first folder and for `aarch64-unknown-linux-gnu` in the
-second. Everything but the two binaries and the build lines in the `SOURCE` files SHALL be the same in both.
+`dist/aarch64/paperchess/`, each with exactly the files AppLoad needs: `manifest.json`,
+`icon.png`, `resources.rcc`, `backend/entry`, and Stockfish with its licence files. Both
+binaries SHALL be built for the folder's CPU (`armv7-unknown-linux-gnueabihf` or
+`aarch64-unknown-linux-gnu`).
 
 #### Scenario: Package is complete
 
@@ -19,6 +17,12 @@ second. Everything but the two binaries and the build lines in the `SOURCE` file
   `backend/entry`, the real backend binary, the Stockfish binary, `LICENSE`, `SOURCE`,
   `THIRD_PARTY.md`, `licenses/LGPL-2.1.txt`, `licenses/glibc-copyright.txt`, the Stockfish GPL-3.0 text and a `stockfish/SOURCE` file; both binaries are
   statically linked, 32-bit ARM hard-float ELF files in `armv7` and 64-bit ARM (AArch64) ELF files in `aarch64`
+
+#### Scenario: The two folders differ only in their binaries
+
+- **WHEN** the two folders are compared
+- **THEN** every file is identical except the two binaries and the build lines of `SOURCE`
+  and `stockfish/SOURCE`
 
 #### Scenario: A binary for the wrong CPU
 

@@ -46,7 +46,7 @@ impl DeviceOpener for Shared {
 fn link(role: &Role, wait: Duration) -> (BoardLink, Shared) {
     let opener = Shared(Rc::new(RefCell::new(FakeOpener::new())));
     (
-        BoardLink::new(role.usb(), Box::new(opener.clone()), wait),
+        BoardLink::new(role.usb(), Box::new(opener.clone()), wait, true),
         opener,
     )
 }
@@ -70,8 +70,9 @@ fn the_port_is_gadget_at_start_whatever_was_left() {
 
 #[test]
 fn a_role_file_that_cannot_be_written_is_not_fatal() {
-    let missing = UsbRole::new("/nonexistent-dir/role");
-    let mut link = BoardLink::new(missing, Box::new(FakeOpener::new()), LONG);
+    // Exists but cannot be written: a folder.
+    let missing = UsbRole::new(std::env::temp_dir());
+    let mut link = BoardLink::new(missing, Box::new(FakeOpener::new()), LONG, true);
     link.connect();
     assert_eq!(
         link.phase(),
@@ -210,18 +211,20 @@ fn shutdown_and_drop_leave_gadget() {
     assert_eq!(role.get(), "gadget");
 }
 
-// Spec scenario "The USB port cannot be switched": the file is missing (writing it fails the
-// same way a read-only file does, and it also fails for a user who is root), then appears.
+// Spec scenario "The USB port cannot be switched": the role "file" is a folder (writing it fails
+// the same way a read-only file does, and it also fails for a user who is root), then a file.
 #[test]
 fn a_failed_host_write_is_reported_and_a_failed_gadget_write_is_retried_until_it_works() {
     let path = std::env::temp_dir().join(format!("pc-role-retry-{}", std::process::id()));
-    let _ = fs::remove_file(&path);
-    let mut link = BoardLink::new(UsbRole::new(&path), Box::new(FakeOpener::new()), LONG);
+    let _ = fs::remove_dir_all(&path);
+    fs::create_dir(&path).unwrap();
+    let mut link = BoardLink::new(UsbRole::new(&path), Box::new(FakeOpener::new()), LONG, true);
     assert!(link.gadget_pending(), "the start write failed");
     link.connect();
     assert!(link.host_failed());
     assert_eq!(link.phase(), Phase::Disconnected);
-    // Within the second nothing is tried; the file may appear meanwhile.
+    // Within the second nothing is tried; the folder may become a file meanwhile.
+    fs::remove_dir(&path).unwrap();
     fs::write(&path, "host").unwrap();
     assert!(!link.poll());
     assert_eq!(fs::read_to_string(&path).unwrap(), "host");
@@ -233,6 +236,34 @@ fn a_failed_host_write_is_reported_and_a_failed_gadget_write_is_retried_until_it
     // The host failure goes with the next try or a disconnect.
     link.connect();
     assert!(!link.host_failed());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "host");
+    let _ = fs::remove_file(&path);
+}
+
+// Spec scenario "A tablet without the role file": nothing is written, nothing is pending, and a
+// file that appears later is left alone (the check is made once, at start).
+#[test]
+fn without_the_role_file_at_start_nothing_is_written_or_retried_or_connected() {
+    let path = std::env::temp_dir().join(format!("pc-role-absent-{}", std::process::id()));
+    let _ = fs::remove_file(&path);
+    let mut link = BoardLink::new(
+        UsbRole::new(&path),
+        Box::new(FakeOpener::new()),
+        LONG,
+        path.exists(),
+    );
+    assert!(!link.available());
+    assert!(!link.gadget_pending());
+    link.connect();
+    assert_eq!(link.phase(), Phase::Disconnected);
+    assert!(!link.host_failed());
+    link.shutdown();
+    assert!(!path.exists());
+    fs::write(&path, "host").unwrap();
+    std::thread::sleep(RETRY_GADGET + Duration::from_millis(50));
+    assert!(!link.poll());
+    link.connect();
+    link.shutdown();
     assert_eq!(fs::read_to_string(&path).unwrap(), "host");
     let _ = fs::remove_file(&path);
 }
@@ -382,9 +413,11 @@ fn a_failing_start_message_or_light_write_is_a_disconnect() {
 #[test]
 fn a_pending_gadget_does_not_switch_the_port_back_during_a_connect_the_user_asked_for() {
     let path = std::env::temp_dir().join(format!("pc-role-pending-{}", std::process::id()));
-    let _ = fs::remove_file(&path);
-    let mut link = BoardLink::new(UsbRole::new(&path), Box::new(FakeOpener::new()), LONG);
+    let _ = fs::remove_dir_all(&path);
+    fs::create_dir(&path).unwrap();
+    let mut link = BoardLink::new(UsbRole::new(&path), Box::new(FakeOpener::new()), LONG, true);
     assert!(link.gadget_pending());
+    fs::remove_dir(&path).unwrap();
     fs::write(&path, "x").unwrap();
     link.connect();
     assert_eq!(fs::read_to_string(&path).unwrap(), "host");

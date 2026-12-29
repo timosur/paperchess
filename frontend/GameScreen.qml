@@ -17,6 +17,7 @@ Rectangle {
     readonly property bool inProgress: gameState !== null && gameState.gameInProgress === true
     readonly property bool engineStopped: gameState !== null && gameState.engine === "stopped"
     readonly property string boardState: gameState !== null && gameState.board ? gameState.board : "disconnected"
+    readonly property bool boardAvailable: gameState !== null && gameState.boardAvailable === true
     readonly property var correction: gameState !== null && gameState.promotionCorrection ? gameState.promotionCorrection : null
     // The correction the user dismissed (so that it does not come back with the next state
     // message). It is forgotten when the correction goes away or is another one, so the same
@@ -155,8 +156,9 @@ Rectangle {
         y: screen.statusHeight + screen.boardSize
         width: screen.width
         height: screen.buttonRowHeight
-        // The five buttons share the row; the sixth (Restart engine) joins them while it shows.
-        readonly property real buttonWidth: width / (screen.engineStopped ? 6 : 5)
+        // The visible buttons share the row: four always, Connect board where the tablet can
+        // switch the USB port, and Restart engine while the engine is stopped.
+        readonly property real buttonWidth: width / (4 + (screen.boardAvailable ? 1 : 0) + (screen.engineStopped ? 1 : 0))
 
         ScreenButton {
             objectName: "button-newGame"
@@ -197,7 +199,8 @@ Rectangle {
 
         ScreenButton {
             objectName: "button-board"
-            width: buttons.buttonWidth
+            visible: screen.boardAvailable
+            width: visible ? buttons.buttonWidth : 0
             height: buttons.height
             label: screen.boardState === "disconnected" ? Texts.buttonConnectBoard : Texts.buttonDisconnectBoard
             onClicked: screen.send({
