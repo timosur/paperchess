@@ -461,10 +461,11 @@ fn the_state_has_every_field_of_the_schema() {
         "mismatchSquares",
         "gameInProgress",
         "promotionCorrection",
+        "battery",
     ] {
         assert!(keys.contains(&k), "missing {k}");
     }
-    assert_eq!(keys.len(), 15);
+    assert_eq!(keys.len(), 16);
     assert!(!keys.contains(&"dirty"));
 }
 
@@ -839,4 +840,332 @@ mod board_link {
 fn a_report() -> Vec<u8> {
     use crate::board::position::{board_from_placement, encode_report};
     encode_report(&board_from_placement("8/8/8/8/8/8/8/K6k").unwrap()).to_vec()
+}
+
+// ---- the board plays: tasks 8.4 and 8.6 (a fake device, recorded positions) ----
+
+mod board_play {
+    use super::*;
+    use crate::board::device::{FakeDevice, FakeOpener, FakeState, Step};
+    use crate::board::position::{board_from_placement, encode_leds, encode_report, START_SENDING};
+    use std::sync::{Arc, Mutex};
+
+    const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+    const AFTER_E4: &str = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR";
+    const AFTER_E5: &str = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR";
+
+    struct Play {
+        c: Controller,
+        device: Arc<Mutex<FakeState>>,
+        dir: Dir,
+    }
+
+    impl Play {
+        /// A new game as white, the board connected and showing the start position.
+        fn new() -> Play {
+            let dir = Dir::new();
+            let (device, state) = FakeDevice::new();
+            let mut opener = FakeOpener::new();
+            opener.devices.push_back(device);
+            fs::create_dir_all(&dir.0).unwrap();
+            let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
+            new_game(&mut c, "white", 11);
+            cmd(&mut c, json!({"cmd": "connectBoard"}));
+            let mut p = Play {
+                c,
+                device: state,
+                dir,
+            };
+            p.show(START, 3);
+            assert_eq!(p.c.state()["board"], "connected");
+            p
+        }
+
+        /// The board reports `placement` `n` times.
+        fn show(&mut self, placement: &str, n: usize) {
+            let report = encode_report(&board_from_placement(placement).unwrap()).to_vec();
+            for _ in 0..n {
+                self.device
+                    .lock()
+                    .unwrap()
+                    .reports
+                    .push_back(report.clone());
+                self.c.poll_board();
+            }
+        }
+
+        fn written(&self) -> Vec<Vec<u8>> {
+            self.device.lock().unwrap().written.clone()
+        }
+
+        fn last_written(&self) -> Vec<u8> {
+            self.written().last().cloned().unwrap()
+        }
+
+        fn state(&self) -> Value {
+            self.c.state()
+        }
+
+        fn engine_replied(&mut self) {
+            wait_until(&mut self.c, |c| c.game().moves().len() >= 2);
+        }
+    }
+
+    fn leds(squares: &[&str]) -> Vec<u8> {
+        let squares: Vec<shakmaty::Square> = squares.iter().map(|s| s.parse().unwrap()).collect();
+        encode_leds(&squares).to_vec()
+    }
+
+    // Spec scenario "Simple move on the board", end to end, and the lights
+    #[test]
+    fn a_board_move_is_played_the_engine_replies_and_the_lights_follow_it() {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        assert_eq!(p.c.game().moves(), ["e4"]);
+        assert_eq!(p.state()["engine"], "thinking");
+        // The save has the move: the game is never lost.
+        assert!(matches!(
+            crate::save::load(&p.dir.0),
+            Loaded::Restored { .. }
+        ));
+        p.engine_replied();
+        // Spec scenario "Lights stay until the reply is played"
+        assert_eq!(p.last_written(), leds(&["e7", "e5"]));
+        assert_eq!(p.state()["boardWait"], "makeMove");
+        // Spec scenario "Old position with lights is not a mismatch"
+        p.show(AFTER_E4, 40);
+        assert_eq!(p.state()["status"], "Make Stockfish's move on the board");
+        assert_eq!(p.state()["boardWait"], "makeMove");
+        assert_eq!(p.state()["mismatchSquares"], json!([]));
+        assert_eq!(p.last_written(), leds(&["e7", "e5"]), "still lit");
+        // Spec scenario "Lights cleared on board change"
+        p.show(AFTER_E5, 3);
+        assert_eq!(p.last_written(), leds(&[]));
+        assert_eq!(p.state()["boardWait"], "none");
+        assert_eq!(p.state()["status"], "");
+        // And the next move of the user is read from the new position.
+        p.show("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R", 3);
+        assert_eq!(p.c.game().moves(), ["e4", "e5", "Nf3"]);
+    }
+
+    #[test]
+    fn the_events_go_to_the_frontend() {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        p.engine_replied();
+        let events = p.c.take_events();
+        assert_eq!(events[0], json!({"event": "boardMoved", "move": "e4"}));
+        assert_eq!(events[1], json!({"event": "engineMoved", "move": "e5"}));
+        assert!(p.c.take_events().is_empty(), "taken once");
+        cmd(&mut p.c, json!({"cmd": "resign"}));
+        assert_eq!(
+            p.c.take_events(),
+            [json!({"event": "gameOver", "text": "You resigned — Stockfish wins."})]
+        );
+    }
+
+    // Spec scenario "Board move while the engine thinks"
+    #[test]
+    fn a_board_move_while_the_engine_thinks_is_not_played() {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        assert_eq!(
+            p.state()["engine"],
+            "thinking",
+            "the reply is not collected yet"
+        );
+        // The user moves again on the board before the reply.
+        p.show("rnbqkbnr/pppppppp/8/8/4P3/5N2/PPPP1PPP/RNBQKB1R", 12);
+        assert_eq!(p.c.game().moves(), ["e4"], "not played from the board");
+        p.engine_replied();
+        assert_eq!(p.c.game().moves().len(), 2);
+    }
+
+    // Spec scenario "Illegal position on the board" and "User fixes the board by hand"
+    #[test]
+    fn a_position_no_move_explains_is_a_mismatch_and_fixing_it_clears_the_text() {
+        let mut p = Play::new();
+        p.show("rnbqkbnr/pppppppp/8/8/8/4P3/PPPP1P1P/RNBQKBNR", 10); // e2 and g2 pawns moved
+        let s = p.state();
+        assert_eq!(s["boardWait"], "mismatch");
+        assert_eq!(s["mismatchSquares"], json!(["e2", "g2", "e3"]));
+        assert_eq!(
+            s["status"],
+            "Board and game do not match: e2, g2, e3. Move the pieces to match, or play on the screen."
+        );
+        assert!(p.c.game().moves().is_empty(), "the game is unchanged");
+        p.show(START, 3);
+        assert_eq!(p.state()["boardWait"], "none");
+    }
+
+    // Spec scenario "Connect mid-game with a different position"
+    #[test]
+    fn a_board_connected_mid_game_with_another_position_shows_the_mismatch_only() {
+        let dir = Dir::new();
+        let (device, state) = FakeDevice::new();
+        let mut opener = FakeOpener::new();
+        opener.devices.push_back(device);
+        fs::create_dir_all(&dir.0).unwrap();
+        let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
+        new_game(&mut c, "white", 11);
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() >= 2);
+        let fen = c.game().fen();
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        // The board shows the start position, which a legal move of the game does not explain
+        // from here... and which would explain "e4" if it were read: it must not be.
+        let report = encode_report(&board_from_placement(START).unwrap()).to_vec();
+        for _ in 0..12 {
+            state.lock().unwrap().reports.push_back(report.clone());
+            c.poll_board();
+        }
+        assert_eq!(c.state()["boardWait"], "mismatch");
+        assert_eq!(c.game().fen(), fen, "the game is unchanged");
+        assert_eq!(c.game().moves().len(), 2);
+    }
+
+    // Spec scenario "Take back with the board connected" (the lights half, and no replay)
+    #[test]
+    fn a_take_back_clears_the_lights_and_the_old_board_is_a_mismatch_never_replayed() {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        p.engine_replied();
+        assert_eq!(p.last_written(), leds(&["e7", "e5"]));
+        cmd(&mut p.c, json!({"cmd": "takeBack"}));
+        assert_eq!(p.last_written(), leds(&[]), "the lights are out");
+        assert!(p.c.game().moves().is_empty());
+        // The board still shows the position after e4.
+        p.show(AFTER_E4, 12);
+        assert_eq!(p.state()["boardWait"], "mismatch");
+        assert!(p.c.game().moves().is_empty(), "never replayed");
+        p.show(START, 3);
+        assert_eq!(p.state()["boardWait"], "none");
+    }
+
+    #[test]
+    fn a_new_game_a_resignation_and_a_disconnect_put_the_lights_out() {
+        for how in ["newGame", "resign", "disconnectBoard"] {
+            let mut p = Play::new();
+            p.show(AFTER_E4, 3);
+            p.engine_replied();
+            assert_eq!(p.last_written(), leds(&["e7", "e5"]), "{how}");
+            let command = match how {
+                "newGame" => json!({"cmd": "newGame", "colour": "white", "strength": 11}),
+                other => json!({ "cmd": other }),
+            };
+            cmd(&mut p.c, command);
+            assert_eq!(p.last_written(), leds(&[]), "{how}");
+            assert_eq!(p.state()["boardWait"], "none", "{how}");
+        }
+    }
+
+    #[test]
+    fn a_disconnect_closes_the_device_and_writes_gadget() {
+        let mut p = Play::new();
+        cmd(&mut p.c, json!({"cmd": "disconnectBoard"}));
+        assert!(p.device.lock().unwrap().closed);
+        assert_eq!(fs::read_to_string(p.dir.0.join("role")).unwrap(), "gadget");
+        assert_eq!(p.state()["board"], "disconnected");
+        assert_eq!(
+            p.state()["status"],
+            "Board is not connected. Touch play works."
+        );
+    }
+
+    // Touch play at every moment
+    #[test]
+    fn a_touch_move_with_the_board_connected_works_and_the_board_then_differs() {
+        let mut p = Play::new();
+        mv(&mut p.c, "e2", "e4");
+        assert_eq!(p.c.game().moves(), ["e4"]);
+        wait_until(&mut p.c, |c| c.game().moves().len() >= 2);
+        // The board still shows the start position.
+        p.show(START, 12);
+        assert_eq!(p.state()["boardWait"], "mismatch");
+        // Moving the pieces to the game's position clears it.
+        p.show(AFTER_E5, 3);
+        assert_eq!(p.state()["boardWait"], "none");
+        assert_eq!(p.c.game().moves().len(), 2);
+    }
+
+    // Spec scenario "Board unplugged", mid-game: the device fails, touch play goes on
+    #[test]
+    fn the_cable_pulled_mid_game_leaves_gadget_the_text_and_touch_play() {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        p.engine_replied();
+        assert_eq!(p.state()["boardWait"], "makeMove");
+        p.device.lock().unwrap().fail_next_read = Some(Step::Reap);
+        assert!(p.c.poll_board());
+        let s = p.state();
+        assert_eq!(s["board"], "disconnected");
+        assert_eq!(s["boardWait"], "none");
+        assert_eq!(s["status"], "Board is not connected. Touch play works.");
+        assert_eq!(fs::read_to_string(p.dir.0.join("role")).unwrap(), "gadget");
+        mv(&mut p.c, "g1", "f3");
+        assert_eq!(p.c.game().moves().len(), 3, "the touch move still works");
+    }
+
+    #[test]
+    fn a_failing_light_write_is_a_disconnect_and_the_game_goes_on() {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        p.device.lock().unwrap().fail_next_write = Some(Step::Write);
+        p.engine_replied();
+        assert_eq!(p.state()["board"], "disconnected");
+        assert_eq!(fs::read_to_string(p.dir.0.join("role")).unwrap(), "gadget");
+        assert_eq!(p.c.game().moves().len(), 2);
+        mv(&mut p.c, "g1", "f3");
+        assert_eq!(p.c.game().moves().len(), 3);
+    }
+
+    #[test]
+    fn the_start_message_was_sent_and_the_battery_is_in_the_state() {
+        let mut p = Play::new();
+        assert_eq!(p.written()[0], START_SENDING.to_vec());
+        assert_eq!(p.state()["battery"], Value::Null);
+        p.device
+            .lock()
+            .unwrap()
+            .reports
+            .push_back(vec![0x2a, 0x02, 0x80 | 90, 0]);
+        p.c.poll_board();
+        assert_eq!(
+            p.state()["battery"],
+            json!({"percent": 90, "charging": true})
+        );
+    }
+
+    // Spec scenario "Pawn left on the last rank" through the controller
+    #[test]
+    fn a_pawn_left_on_the_last_rank_is_a_queen_and_the_status_says_so() {
+        let dir = Dir::new();
+        let (device, state) = FakeDevice::new();
+        let mut opener = FakeOpener::new();
+        opener.devices.push_back(device);
+        fs::create_dir_all(&dir.0).unwrap();
+        let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
+        c.game = Game::from_fen(Color::White, 11, "1n2k3/P6p/8/8/8/8/8/4K3 w - - 0 1").unwrap();
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        let report = |p: &str| encode_report(&board_from_placement(p).unwrap()).to_vec();
+        for _ in 0..3 {
+            state
+                .lock()
+                .unwrap()
+                .reports
+                .push_back(report("1n2k3/P6p/8/8/8/8/8/4K3"));
+            c.poll_board();
+        }
+        for _ in 0..3 {
+            state
+                .lock()
+                .unwrap()
+                .reports
+                .push_back(report("Pn2k3/7p/8/8/8/8/8/4K3"));
+            c.poll_board();
+        }
+        assert_eq!(c.game().moves(), ["a8=Q"]);
+        assert_eq!(c.state()["status"], texts::PROMOTED_TO_QUEEN);
+        assert_eq!(c.state()["promotionCorrection"]["piece"], "q");
+    }
 }

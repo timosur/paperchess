@@ -11,6 +11,7 @@
 //! current state is sent anyway. After **every** command, refused ones too, a full state goes
 //! out (design decision 9).
 
+use std::borrow::Cow::{self, Borrowed, Owned};
 use std::ffi::OsString;
 use std::io;
 use std::os::fd::{AsRawFd, RawFd};
@@ -19,11 +20,13 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use shakmaty::Color;
+use shakmaty::{Chess, Color, Position, Square};
 
 use crate::appload::{Endpoint, Error as AppError, Event};
 use crate::board::device::{DeviceOpener, UsbPaths, UsbfsOpener};
 use crate::board::link::{BoardLink, Phase, DEFAULT_BOARD_WAIT};
+use crate::board::position::encode_leds;
+use crate::board::recognition::{self, BoardStatus, Recognizer};
 use crate::engine::{
     apply_event, available_engine, cleanup_if_over, request_pending, Applied, Engine, EngineConfig,
     Level, DEFAULT_ENGINE_PATH,
@@ -41,6 +44,8 @@ mod tests;
 pub const TYPE_COMMAND: i32 = 1;
 /// Message type of a state (backend → frontend).
 pub const TYPE_STATE: i32 = 2;
+/// Message type of an event (backend → frontend): `boardMoved`, `engineMoved`, `gameOver`.
+pub const TYPE_EVENT: i32 = 3;
 
 /// The longest the loop waits for the socket before it looks at the engine.
 const MAX_WAIT: Duration = Duration::from_millis(100);
@@ -119,6 +124,22 @@ pub struct Controller {
     correction: Option<(String, char)>,
     /// The USB role, the board device and where the connection stands.
     board: BoardLink,
+    /// Reads the board's positions; there while a board is connected.
+    recognizer: Option<Recognizer>,
+    /// The engine's move is lit on the board, waiting to be made.
+    lights_on: bool,
+    /// Events for the frontend (type 3), sent after the next state.
+    events: Vec<Value>,
+}
+
+/// Why the board has to follow the game.
+enum Cause {
+    /// A new game, a take back, a corrected promotion, a resignation.
+    Reset,
+    /// A move played on the screen.
+    Screen,
+    /// The engine played its move; this is the game before it.
+    Engine(Chess),
 }
 
 impl Controller {
@@ -151,6 +172,9 @@ impl Controller {
             save_failed: false,
             correction: None,
             board,
+            recognizer: None,
+            lights_on: false,
+            events: Vec::new(),
         };
         // The crash-after-the-user's-move case: the engine's turn after a restore.
         c.settle();
@@ -214,6 +238,10 @@ impl Controller {
     fn changed(&mut self) {
         self.correction = None;
         self.startup_notice = None;
+        if let Some(text) = self.game.status_text() {
+            self.events
+                .push(json!({ "event": "gameOver", "text": text }));
+        }
         match save::save(&self.settings.data_dir, &self.game) {
             Ok(()) => self.save_failed = false,
             Err(e) => {
@@ -241,6 +269,10 @@ impl Controller {
             return false;
         }
         self.changed();
+        if let Some(san) = self.game.moves().last() {
+            self.events
+                .push(json!({ "event": "boardMoved", "move": san }));
+        }
         if found.queen_by_default {
             if let Some(square) = found.uci.get(2..4) {
                 self.correction = Some((square.to_string(), 'q'));
@@ -273,12 +305,13 @@ impl Controller {
             "resign" => {
                 if self.game.resign().is_ok() {
                     self.changed();
+                    self.follow_with_board(Cause::Reset);
                 }
             }
             "flip" => self.game.flip(),
             "restartEngine" => self.restart_engine(),
             "connectBoard" => self.board.connect(),
-            "disconnectBoard" => self.board.disconnect(),
+            "disconnectBoard" => self.disconnect_board(),
             other => eprintln!("paperchess: ignored the unknown command {:?}", short(other)),
         }
     }
@@ -294,7 +327,10 @@ impl Controller {
         }
         let uci = format!("{from}{to}{}", promotion.unwrap_or(""));
         match self.game.user_move_uci(&uci) {
-            Ok(()) => self.changed(),
+            Ok(()) => {
+                self.changed();
+                self.follow_with_board(Cause::Screen);
+            }
             Err(e) => eprintln!("paperchess: refused the move: {e:?}"),
         }
     }
@@ -314,6 +350,7 @@ impl Controller {
                     }
                 }
                 self.changed();
+                self.follow_with_board(Cause::Reset);
             }
             Err(e) => eprintln!("paperchess: refused the promotion: {e:?}"),
         }
@@ -346,6 +383,7 @@ impl Controller {
             self.engine = None;
         }
         self.changed();
+        self.follow_with_board(Cause::Reset);
     }
 
     fn take_back(&mut self) {
@@ -354,6 +392,7 @@ impl Controller {
                 let _ = engine.abort_search();
             }
             self.changed();
+            self.follow_with_board(Cause::Reset);
         }
     }
 
@@ -379,16 +418,141 @@ impl Controller {
                 return changed;
             };
             changed = true;
+            let before = self.game.position().clone();
             match apply_event(&mut self.game, engine, event) {
-                Applied::Played => self.changed(),
+                Applied::Played => {
+                    self.changed();
+                    if let Some(san) = self.game.moves().last() {
+                        self.events
+                            .push(json!({ "event": "engineMoved", "move": san }));
+                    }
+                    self.follow_with_board(Cause::Engine(before));
+                }
                 Applied::Stopped(_) | Applied::Dropped => {}
             }
         }
     }
 
-    /// Look at the board; `true` when the connection changed.
+    /// Look at the board: its connection, and the positions it reported, which the recognizer
+    /// reads. `true` when something changed that the screen shows.
     pub fn poll_board(&mut self) -> bool {
-        self.board.poll()
+        let mut changed = self.board.poll();
+        if self.board.phase() == Phase::Disconnected {
+            // Unplugged, timed out or failed: touch play goes on, nothing is lit any more.
+            changed |= self.recognizer.take().is_some();
+            self.lights_on = false;
+            return changed;
+        }
+        let positions = self.board.take_positions();
+        if self.board.phase() == Phase::Connected && self.recognizer.is_none() {
+            self.recognizer = Some(Recognizer::new(self.game.position().board().clone()));
+        }
+        for position in positions {
+            changed |= self.read_position(position);
+        }
+        changed
+    }
+
+    /// One position from the board: a move of the user, the engine's move made, or a change of
+    /// what the board shows compared with the game.
+    fn read_position(&mut self, report: shakmaty::Board) -> bool {
+        let Some(mut recognizer) = self.recognizer.take() else {
+            return false;
+        };
+        let before = (
+            recognizer.status().clone(),
+            recognizer.awaiting_engine_move(),
+        );
+        let wanted = self.game.status() == Status::Playing
+            && self.game.turn() == self.game.user()
+            && self.game.engine() == EngineState::Idle;
+        let game = self.game.position().clone();
+        let found = recognizer.feed(report, wanted.then_some(&game));
+        let mut changed = false;
+        if let Some(found) = found {
+            if self.board_move(&found) {
+                changed = true;
+            } else {
+                // The game refused it (it cannot happen for a move found in its position).
+                recognizer.reanchor(self.game.position().board().clone());
+            }
+        }
+        if recognizer.take_engine_move_made() {
+            self.clear_lights();
+            changed = true;
+        }
+        changed |= before
+            != (
+                recognizer.status().clone(),
+                recognizer.awaiting_engine_move(),
+            );
+        self.recognizer = Some(recognizer);
+        changed
+    }
+
+    /// The game changed by something other than a board move: the board follows it. A board that
+    /// shows another position is a mismatch until the pieces are moved (a move made by touch
+    /// never changes the board). The engine's move is lit and waits to be made.
+    fn follow_with_board(&mut self, cause: Cause) {
+        let over = self.game.status() != Status::Playing;
+        let Some(mut recognizer) = self.recognizer.take() else {
+            return;
+        };
+        match cause {
+            Cause::Engine(before) => {
+                if over {
+                    self.clear_lights();
+                    recognizer.reanchor(self.game.position().board().clone());
+                } else {
+                    recognizer.expect_engine_move(before, self.game.position().board().clone());
+                    self.light_last_move();
+                }
+            }
+            Cause::Screen => {
+                self.clear_lights();
+                recognizer.reanchor(self.game.position().board().clone());
+            }
+            Cause::Reset => {
+                self.clear_lights();
+                recognizer.forget_default_queens();
+                recognizer.reanchor(self.game.position().board().clone());
+            }
+        }
+        self.recognizer = Some(recognizer);
+    }
+
+    /// Light the from and to squares of the game's last move.
+    fn light_last_move(&mut self) {
+        let squares: Vec<Square> = self
+            .game
+            .uci_moves()
+            .last()
+            .map(|uci| [uci.get(0..2), uci.get(2..4)])
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|s| s.parse().ok())
+            .collect();
+        self.lights_on = self.board.write(&encode_leds(&squares));
+    }
+
+    /// Put the lights out, when they are on and a board is there.
+    fn clear_lights(&mut self) {
+        if self.lights_on {
+            self.lights_on = false;
+            self.board.write(&encode_leds(&[]));
+        }
+    }
+
+    fn disconnect_board(&mut self) {
+        self.clear_lights();
+        self.board.disconnect();
+        self.recognizer = None;
+    }
+
+    /// The events for the frontend since the last call (message type 3).
+    pub fn take_events(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.events)
     }
 
     /// The board device's descriptor for the loop's `poll`, when one is open.
@@ -416,31 +580,65 @@ impl Controller {
     }
 
     /// The status line: what the screen shows (design decision 9, "Status priority").
-    pub fn status_text(&self) -> &'static str {
+    pub fn status_text(&self) -> String {
+        self.status_str().to_string()
+    }
+
+    fn status_str(&self) -> Cow<'static, str> {
         if let Some(over) = self.game.status_text() {
-            return over;
+            return Borrowed(over);
         }
-        match self.game.engine() {
-            EngineState::Stopped => return texts::ENGINE_STOPPED,
-            EngineState::Idle | EngineState::Thinking => {}
+        if self.game.engine() == EngineState::Stopped {
+            return Borrowed(texts::ENGINE_STOPPED);
         }
         if let Some(notice) = self.startup_notice {
-            return notice;
+            return Borrowed(notice);
         }
         if self.correction.is_some() {
-            return texts::PROMOTED_TO_QUEEN;
+            return Borrowed(texts::PROMOTED_TO_QUEEN);
+        }
+        if let Some(text) = self
+            .recognizer
+            .as_ref()
+            .and_then(|r| recognition::status_text(r.status()))
+        {
+            return Owned(text);
+        }
+        if self
+            .recognizer
+            .as_ref()
+            .is_some_and(Recognizer::awaiting_engine_move)
+        {
+            return Borrowed(texts::MAKE_ENGINE_MOVE);
         }
         if self.game.engine() == EngineState::Thinking {
-            return texts::THINKING;
+            return Borrowed(texts::THINKING);
         }
         if self.board.host_failed() {
-            return texts::USB_NOT_SWITCHED;
+            return Borrowed(texts::USB_NOT_SWITCHED);
         }
-        match self.board.phase() {
+        Borrowed(match self.board.phase() {
             Phase::Connecting { .. } => texts::BOARD_CONNECTING,
-            // 8.6 adds the board texts of a connected board; until then there is none.
+            // Connected, nothing to say: the board follows the game.
             Phase::Connected => "",
             Phase::Disconnected => texts::BOARD_DISCONNECTED,
+        })
+    }
+
+    /// `"mismatch"` when the board shows what the game does not, `"makeMove"` while the engine's
+    /// move waits to be made on it, else `"none"`.
+    fn board_wait(&self) -> &'static str {
+        match &self.recognizer {
+            Some(r) if matches!(r.status(), BoardStatus::Mismatch(_)) => "mismatch",
+            Some(r) if r.awaiting_engine_move() => "makeMove",
+            _ => "none",
+        }
+    }
+
+    fn mismatch_squares(&self) -> Vec<String> {
+        match self.recognizer.as_ref().map(Recognizer::status) {
+            Some(BoardStatus::Mismatch(squares)) => squares.clone(),
+            _ => Vec::new(),
         }
     }
 
@@ -483,8 +681,9 @@ impl Controller {
                 Phase::Connecting { .. } => "connecting",
                 Phase::Connected => "connected",
             },
-            "boardWait": "none",
-            "mismatchSquares": [],
+            "boardWait": self.board_wait(),
+            "mismatchSquares": self.mismatch_squares(),
+            "battery": self.board.battery().map(|b| json!({ "percent": b.percent, "charging": b.charging })),
             "gameInProgress": in_progress,
             "promotionCorrection": self
                 .correction
@@ -648,6 +847,12 @@ pub fn serve(
         send |= controller.poll_board();
         if send && send_state(endpoint, controller).is_err() {
             return ExitCode::SUCCESS;
+        }
+        // The events come after the state they belong to.
+        for event in controller.take_events() {
+            if endpoint.send(TYPE_EVENT, &event.to_string()).is_err() {
+                return ExitCode::SUCCESS;
+            }
         }
     }
 }

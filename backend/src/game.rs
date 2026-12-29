@@ -249,6 +249,11 @@ impl Game {
         Ok(g)
     }
 
+    /// The position of the game now.
+    pub fn position(&self) -> &Chess {
+        self.pos()
+    }
+
     fn pos(&self) -> &Chess {
         // `positions` always holds the start position.
         &self.positions[self.positions.len() - 1]
