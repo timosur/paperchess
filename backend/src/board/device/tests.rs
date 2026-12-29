@@ -105,14 +105,14 @@ fn damaged_sysfs_entries_are_skipped_not_fatal() {
 
 #[test]
 fn the_ioctl_numbers_are_the_probes_on_32_bit() {
-    // The same numbers the probe script (docs/chessnut-air-probe.sh) uses on the tablet.
+    // The numbers of `linux/usbdevice_fs.h` on 32-bit ARM (and i386: strace shows 0x802c550a).
     assert_eq!(CLAIMINTERFACE, 0x8004550F);
     assert_eq!(RELEASEINTERFACE, 0x80045510);
     assert_eq!(DISCONNECT_CODE, 0x5516);
     assert_eq!(CONNECT_CODE, 0x5517);
     if std::mem::size_of::<usize>() == 4 {
         assert_eq!(IOCTL, 0xC00C5512);
-        assert_eq!(SUBMITURB, 0x8030550A);
+        assert_eq!(SUBMITURB, 0x802C550A);
         assert_eq!(REAPURBNDELAY, 0x4004550D);
     } else {
         // The 64-bit layout, for a development machine: pointers are twice as big.

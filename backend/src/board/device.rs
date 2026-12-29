@@ -226,13 +226,13 @@ const CONNECT_CODE: c_int = ioc(NONE, 23, 0) as c_int;
 
 // The structures have the sizes the kernel's have, on the 32-bit tablet and on a 64-bit
 // development machine (the armv7 build of `make check` proves the first at compile time). The
-// request numbers are the ones of the probe (`docs/chessnut-air-probe.sh`) on 32-bit ARM.
+// request numbers are those of `linux/usbdevice_fs.h` for 32-bit ARM (`struct usbdevfs_urb` is 44 bytes there: 56 with 64-bit pointers).
 const _: () = {
     let word = std::mem::size_of::<usize>();
-    assert!(std::mem::size_of::<Urb>() == if word == 4 { 48 } else { 56 });
+    assert!(std::mem::size_of::<Urb>() == if word == 4 { 44 } else { 56 });
     assert!(std::mem::size_of::<IoctlRequest>() == if word == 4 { 12 } else { 16 });
     assert!(IOCTL == if word == 4 { 0xC00C_5512 } else { 0xC010_5512 });
-    assert!(SUBMITURB == if word == 4 { 0x8030_550A } else { 0x8038_550A });
+    assert!(SUBMITURB == if word == 4 { 0x802C_550A } else { 0x8038_550A });
     assert!(REAPURBNDELAY == if word == 4 { 0x4004_550D } else { 0x4008_550D });
     assert!(CLAIMINTERFACE == 0x8004_550F);
     assert!(RELEASEINTERFACE == 0x8004_5510);
