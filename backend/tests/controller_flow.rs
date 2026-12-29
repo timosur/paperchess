@@ -99,13 +99,24 @@ struct Backend {
 }
 
 impl Backend {
-    fn start(dir: &Dir, kind: Kind, movetime_ms: u64, delay: Option<&str>) -> Backend {
-        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let sock = dir.0.join(format!("s{n}.sock"));
-        let listener = listen(&sock);
+    /// The backend's command, with the environment of a test: its own data folder, a role file
+    /// that holds `host` (what a crash leaves behind), and no board.
+    fn command(
+        dir: &Dir,
+        kind: Kind,
+        movetime_ms: u64,
+        delay: Option<&str>,
+        sock: &Path,
+    ) -> Command {
+        std::fs::write(dir.0.join("role"), "host").unwrap();
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_paperchess"));
-        cmd.arg(&sock)
+        cmd.arg(sock)
+            .env("PAPERCHESS_USB_ROLE", dir.0.join("role"))
+            .env("PAPERCHESS_USB_SYSFS", dir.0.join("sys"))
+            .env("PAPERCHESS_USB_DEVFS", dir.0.join("dev"))
+            .env("PAPERCHESS_BOARD_WAIT_MS", "300")
+            .env("FAKE_ENGINE_PIDFILE", dir.0.join("engine.pid"))
+            .env_remove("PAPERCHESS_PARENT")
             .env("PAPERCHESS_DATA_DIR", dir.0.join("data"))
             .env("PAPERCHESS_MOVETIME_MS", movetime_ms.to_string())
             .stdin(Stdio::null());
@@ -124,6 +135,15 @@ impl Backend {
         if let Some(d) = delay {
             cmd.env("FAKE_ENGINE_DELAY", d);
         }
+        cmd
+    }
+
+    fn start(dir: &Dir, kind: Kind, movetime_ms: u64, delay: Option<&str>) -> Backend {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let sock = dir.0.join(format!("s{n}.sock"));
+        let listener = listen(&sock);
+        let mut cmd = Backend::command(dir, kind, movetime_ms, delay, &sock);
         let child = cmd.spawn().expect("start the backend");
         let fd = accept(&listener, Duration::from_secs(10)).expect("the backend connects");
         let raw = std::os::fd::AsRawFd::as_raw_fd(&fd);
@@ -462,4 +482,222 @@ fn a_stray_empty_packet_does_not_stall_the_loop() {
         "took {:?}",
         started.elapsed()
     );
+}
+
+// ---- the USB port and the exit path (tasks 8.2 and 8.3) ----
+//
+// Every test starts the backend with a role file that holds `host`, as a crash would leave it.
+
+fn role(dir: &Dir) -> String {
+    std::fs::read_to_string(dir.0.join("role")).unwrap()
+}
+
+/// The pid in a file, once the file is there.
+fn pid_in(path: &Path) -> i32 {
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(pid) = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|t| t.trim().parse().ok())
+        {
+            return pid;
+        }
+        assert!(Instant::now() < end, "no pid in {}", path.display());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Gone: not there, or only a zombie that nobody has collected yet.
+fn gone(pid: i32) -> bool {
+    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Err(_) => true,
+        Ok(stat) => stat
+            .rsplit(") ")
+            .next()
+            .is_some_and(|rest| rest.starts_with('Z')),
+    }
+}
+
+fn wait_gone(pid: i32, what: &str) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while !gone(pid) {
+        assert!(Instant::now() < end, "{what} (pid {pid}) is still running");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn wait_role(dir: &Dir, want: &str) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while role(dir) != want {
+        assert!(
+            Instant::now() < end,
+            "the role is {}, not {want}",
+            role(dir)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+// Spec scenario "Start after a crash"
+#[test]
+fn the_port_is_gadget_at_start_even_when_the_last_run_left_host() {
+    let dir = Dir::new("role-start");
+    let mut b = Backend::start(&dir, Kind::Fake, 100, None);
+    let s = b.state();
+    assert_eq!(s["board"], "disconnected");
+    assert_eq!(role(&dir), "gadget");
+}
+
+// Spec scenario "User connects the board", then the board never comes
+#[test]
+fn connecting_writes_host_shows_the_text_and_falls_back_to_gadget_when_no_board_comes() {
+    let dir = Dir::new("role-connect");
+    let mut b = Backend::start(&dir, Kind::Fake, 100, None);
+    let s = b.ask(json!({"cmd": "connectBoard"}));
+    assert_eq!(s["board"], "connecting");
+    assert_eq!(s["status"], "Connecting to the board…");
+    assert_eq!(role(&dir), "host");
+    // The wait is 300 ms here (10 s on the tablet): then the port goes back and the text says so.
+    let s = b.until(|s| s["board"] == "disconnected");
+    assert_eq!(s["status"], "Board is not connected. Touch play works.");
+    assert_eq!(role(&dir), "gadget");
+    // The game is still there by touch.
+    new_game(&mut b, "white");
+    assert_eq!(moves(&play(&mut b, "e2", "e4")), ["e4"]);
+    b.ask(json!({"cmd": "disconnectBoard"}));
+    assert_eq!(role(&dir), "gadget");
+}
+
+/// Start a game with the engine running and the port in `host`, so that an exit has something
+/// to undo; the engine's pid, and the moves.
+fn busy_backend(dir: &Dir) -> (Backend, i32, Vec<String>) {
+    let mut b = Backend::start(dir, Kind::Fake, 100, Some("5"));
+    new_game(&mut b, "white");
+    let s = play(&mut b, "e2", "e4");
+    b.ask(json!({"cmd": "connectBoard"}));
+    assert_eq!(role(dir), "host");
+    let engine = pid_in(&dir.0.join("engine.pid"));
+    assert!(!gone(engine));
+    (b, engine, moves(&s))
+}
+
+fn after_the_exit(dir: &Dir, engine: i32, moves_before: &[String]) {
+    assert_eq!(role(dir), "gadget");
+    wait_gone(engine, "the engine");
+    // The game was saved: it is back at the next start.
+    let mut b = Backend::start(dir, Kind::Fake, 100, None);
+    assert_eq!(moves(&b.state()), moves_before);
+}
+
+// Spec scenarios "Backend killed" and "App closed from the AppLoad UI": the signal path.
+#[test]
+fn sigterm_writes_gadget_kills_the_engine_saves_and_exits() {
+    let dir = Dir::new("sigterm");
+    let (mut b, engine, moves_before) = busy_backend(&dir);
+    // SAFETY: a signal to the child this test started.
+    assert_eq!(unsafe { libc::kill(b.child.id() as i32, libc::SIGTERM) }, 0);
+    assert_eq!(b.wait_exit(), 0);
+    after_the_exit(&dir, engine, &moves_before);
+}
+
+#[test]
+fn sighup_takes_the_same_path() {
+    let dir = Dir::new("sighup");
+    let (mut b, engine, moves_before) = busy_backend(&dir);
+    // SAFETY: a signal to the child this test started.
+    assert_eq!(unsafe { libc::kill(b.child.id() as i32, libc::SIGHUP) }, 0);
+    assert_eq!(b.wait_exit(), 0);
+    after_the_exit(&dir, engine, &moves_before);
+}
+
+// Spec scenario "App closed from the AppLoad UI": the socket closes, and the terminate message.
+#[test]
+fn a_closed_socket_takes_the_same_path() {
+    let dir = Dir::new("sock-close");
+    let (b, engine, moves_before) = busy_backend(&dir);
+    assert_eq!(b.close(), 0);
+    after_the_exit(&dir, engine, &moves_before);
+}
+
+#[test]
+fn the_terminate_message_takes_the_same_path() {
+    let dir = Dir::new("terminate-path");
+    let (mut b, engine, moves_before) = busy_backend(&dir);
+    b.appload_message(-1, "");
+    assert_eq!(b.wait_exit(), 0);
+    after_the_exit(&dir, engine, &moves_before);
+}
+
+// Spec scenario "Wrapper is killed" (and "Backend killed": the parent's death): the real
+// `PR_SET_PDEATHSIG`. The backend runs under a shell, as it does under the wrapper; the test
+// plays AppLoad on the socket, then kills the shell.
+#[test]
+fn when_the_wrapper_is_killed_the_backend_gets_sigterm_and_leaves_gadget() {
+    let dir = Dir::new("wrapper-killed");
+    let sock = dir.0.join("w.sock");
+    let listener = listen(&sock);
+    let pidfile = dir.0.join("backend.pid");
+    let backend = Backend::command(&dir, Kind::Fake, 100, Some("5"), &sock);
+    let mut sh = Command::new("/bin/sh");
+    sh.arg("-c")
+        .arg("\"$0\" \"$1\" & echo $! > \"$2\"; wait")
+        .arg(backend.get_program())
+        .arg(&sock)
+        .arg(&pidfile)
+        .stdin(Stdio::null());
+    for (key, value) in backend.get_envs() {
+        match value {
+            Some(v) => sh.env(key, v),
+            None => sh.env_remove(key),
+        };
+    }
+    let mut sh = sh.spawn().expect("start the shell");
+    let fd = accept(&listener, Duration::from_secs(10)).expect("the backend connects");
+    let mut ep = Endpoint::from_fd(fd);
+    let backend_pid = pid_in(&pidfile);
+    ep.send(
+        1,
+        &json!({"cmd": "newGame", "colour": "white", "strength": 11}).to_string(),
+    )
+    .unwrap();
+    ep.send(
+        1,
+        &json!({"cmd": "move", "from": "e2", "to": "e4"}).to_string(),
+    )
+    .unwrap();
+    ep.send(1, &json!({"cmd": "connectBoard"}).to_string())
+        .unwrap();
+    wait_role(&dir, "host");
+    let engine = pid_in(&dir.0.join("engine.pid"));
+    sh.kill().unwrap();
+    let _ = sh.wait();
+    // Nobody closes the socket: the kernel's SIGTERM is the only way the backend learns.
+    wait_role(&dir, "gadget");
+    wait_gone(backend_pid, "the backend");
+    wait_gone(engine, "the engine");
+    drop(ep);
+}
+
+// Spec scenario "Wrapper is killed": the parent is gone before the backend can ask for the
+// signal. `PAPERCHESS_PARENT` says which parent the backend should have; a pid that is not it
+// plays the part of a parent that died early (a test cannot make the real one die on cue).
+#[test]
+fn a_parent_that_is_gone_at_start_runs_the_exit_path_at_once() {
+    let dir = Dir::new("parent-gone");
+    let sock = dir.0.join("g.sock"); // nobody listens: the backend must not even try
+    let mut cmd = Backend::command(&dir, Kind::Fake, 100, None, &sock);
+    let mut child = cmd
+        .env("PAPERCHESS_PARENT", "999999")
+        .spawn()
+        .expect("start the backend");
+    let end = Instant::now() + Duration::from_secs(10);
+    let code = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status.code();
+        }
+        assert!(Instant::now() < end, "the backend did not exit");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(code, Some(0));
+    assert_eq!(role(&dir), "gadget");
 }

@@ -216,21 +216,21 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
 
 ## 8. Chessnut Air: device and lifecycle
 
-- [ ] 8.1 Implement the usbfs device layer behind a `BoardDevice` trait (design decision 8):
+- [x] 8.1 Implement the usbfs device layer behind a `BoardDevice` trait (design decision 8):
   find `2d80:8002` under `/dev/bus/usb` (sysfs scan or `USBDEVFS_CONNECTINFO`), detach
   `usbhid` (`USBDEVFS_DISCONNECT` or `USBDEVFS_IOCTL`), claim interface 0, interrupt
   transfers on endpoints `0x81`/`0x01` via `USBDEVFS_SUBMITURB`/`REAPURB`, release and
   reattach on close; unit-test device lookup over a fake devfs/sysfs tree and the error →
   "board disconnected" mapping for each failing step; real claim/read/release/reattach is
   `Manual:` 10.13 (spec scenario "Device errors map to disconnect" — mapping half).
-- [ ] 8.2 Implement the USB role handling: write `gadget` to the role file on start and on
+- [x] 8.2 Implement the USB role handling: write `gadget` to the role file on start and on
   disconnect; `host` only on "Connect board" (status `Connecting to the board…` until the
   board answers); the role path and the save directory are config values defaulting to the
   documented paths; unit-test with a temporary role file: start writes `gadget`, disconnect
   writes `gadget` (spec scenarios "Start after a crash", "Board unplugged", "User connects
   the board" — status text; the exit paths are 8.3, the wrapper 9.3 and the real AppLoad
   close `Manual:` 10.10).
-- [ ] 8.3 Implement the backend exit path and its signals: early in `main`, **on the main
+- [x] 8.3 Implement the backend exit path and its signals: early in `main`, **on the main
   thread before any other thread starts**, set `prctl(PR_SET_PDEATHSIG, SIGTERM)` (the
   wrapper is a single-threaded shell, so the spawning-thread rule of 3.1 does not apply here)
   and immediately check `getppid()` — if the original parent is already gone, run the exit

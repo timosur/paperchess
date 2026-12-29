@@ -445,6 +445,11 @@ reconnect (spec `chessnut-air`). Unit tests cover what works without hardware: d
 over a fake devfs/sysfs tree, and the error→disconnect mapping for each failing step
 (task 8.1). Claim, read, release and reattach on real hardware are Manual check 10.13.
 
+As built: the trait is `poll_fd`, `write`, `read_report`, `close` (the controller owns the game
+logic, the device only moves bytes). Reads and writes are both URBs, reaped with
+`REAPURBNDELAY`, so the loop never blocks; `POLLOUT` on the usbfs descriptor means a transfer
+completed. `USBDEVFS_BULK` is not used because it blocks.
+
 ### 9. Controller: one loop wiring game, engine, save and UI
 
 The backend runs a single controller loop: it owns the game state, asks the engine (whose
