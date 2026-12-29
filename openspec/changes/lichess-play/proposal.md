@@ -78,10 +78,9 @@ Stockfish never needs the network and is never changed by this change.
 
 ### Modified Capabilities
 
-`openspec/specs/` is still empty (`offline-mvp` and `start-menu` are not archived), so the five
+`offline-mvp` is archived in `openspec/specs/`; `start-menu` is not yet. The five
 extensions below are written as **added requirements** (and one modified requirement of `start-menu`) in the capability names `offline-mvp`
-and `start-menu` use; they merge into those capabilities when the changes are archived, in the order `offline-mvp`, `start-menu`,
-`lichess-play`.
+and `start-menu` use; they merge into those capabilities when this change is archived, which must happen after `start-menu`.
 
 - `engine`: no engine while a Lichess game, seek or puzzle is open, or while its lock lasts.
 - `start-menu` (from the change `start-menu`): the `Play on Lichess` button, and a running Lichess

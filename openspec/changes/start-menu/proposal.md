@@ -33,7 +33,7 @@ Out of scope, deliberately:
 
 ### Modified Capabilities
 
-`openspec/specs/` is still empty: these capabilities come from `offline-mvp`, which must be archived before this change.
+These capabilities come from `offline-mvp`, which is archived in `openspec/specs/`.
 
 - `game-screen`: the header, the texts of the status and the notice line, the marks on the board, the game-over panel, the button row, and where a new game is chosen.
 - `chessnut-air`: where the connection texts appear, a text for a board that is not found, and no board moves while the menu is open.

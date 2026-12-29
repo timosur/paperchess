@@ -134,5 +134,5 @@ Updated in the same planning step:
 - [One more tap to continue a game] → chosen by the user; `Continue` is the largest button at the top.
 - [Two outlined squares per move may ghost on e-ink] → manual check; the frame's width is one constant.
 - [`Text.Fit` with wrapping may pick an unexpected size with the tablet's font] → tests measure the longest texts in the sandbox; the tablet is a manual check.
-- [`offline-mvp` is not archived, and this change modifies its requirements] → archive `offline-mvp` first, then this, then `lichess-play`. `openspec validate` reports it until then.
+- [`lichess-play` modifies a requirement that this change adds] → archive this change before `lichess-play`. `openspec validate lichess-play` reports it until then.
 - [`better-chess-pieces` may also touch the board's drawing] → this change does not touch `Piece.qml`.
