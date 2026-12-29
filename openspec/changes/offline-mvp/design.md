@@ -460,11 +460,15 @@ holds no chess rules and no status texts: it draws what the state message says.
   lower-case letter, one entry per promotion piece** such as `e7e8q`, `e7e8r`, `e7e8b`, `e7e8n`;
   only the user's moves, only on the user's turn while the game is playing, otherwise `[]`) ·
   `moves` (SAN list) ·
-  `lastMove` (`{"from","to"}` or `null`; **not drawn** — a highlight would redraw four squares
-  after a quiet move and break the dirty set of decision 6) ·
+  `lastMove` (`{"from","to"}` or `null`; **not drawn**: a last-move highlight would redraw four
+  squares after a quiet move instead of the two that changed. This is a deliberate e-ink
+  trade-off (2 redraws, not 4), and the spec does not ask for a highlight; it can be added
+  later with its own dirty-set rule) ·
   `status` (the whole status-line text, shown as is) ·
-  `notice` (string, may be empty: a short text about the last command, such as a failed save;
-  when it is not empty the backend also puts it in `status`; the frontend shows `status` only) ·
+  `notice` (string, may be empty: the save-failure text while saves fail. It is **not** part of
+  `status`: the frontend shows it on a second line under the status, in the 90 px status area
+  (the status then keeps one line), so a failed save is visible together with any status such as
+  a game-over text) ·
   `engine` (`"idle"|"thinking"|"stopped"`) · `board` (`"disconnected"|"connecting"|"connected"`) ·
   `boardWait` (`"none"|"makeMove"|"mismatch"`) and `mismatchSquares` (square names, at most 64)
   (**reserved for sections 7–8**: the status text already says it; sent as `"none"` and `[]`
@@ -483,8 +487,8 @@ holds no chess rules and no status texts: it draws what the state message says.
   state messages: the squares whose piece changed (a diff of the two FENs; all 64 when the
   board is flipped), and whether the move list and the status line changed. The backend sends no
   dirty field.
-- Status priority, chosen by the backend (task 6.1): game-over text, engine stopped, notice
-  (failed save, damaged-save notice), promotion default text, board mismatch, "Make Stockfish's
+- Status priority, chosen by the backend (task 6.1): game-over text, engine stopped, the
+  damaged-save text, promotion default text, board mismatch, "Make Stockfish's
   move on the board", thinking, connecting, not connected. Every text is a constant of the
   backend's `texts` module, which tests compare with the spec strings.
 - Type `3`, event: **reserved for sections 7–8**; section 6 sends none (the state carries

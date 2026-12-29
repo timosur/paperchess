@@ -38,18 +38,24 @@ pub const TYPE_STATE: i32 = 2;
 
 /// The longest the loop waits for the socket before it looks at the engine.
 const MAX_WAIT: Duration = Duration::from_millis(100);
+/// The range `PAPERCHESS_MOVETIME_MS` is clamped to.
+pub const MIN_MOVETIME_MS: u64 = 50;
+pub const MAX_MOVETIME_MS: u64 = 10_000;
+
 /// Commands are short; anything longer is not one.
 const MAX_COMMAND_BYTES: usize = 4096;
 
-/// Where things are. The defaults are for the tablet; the environment variables are for the
-/// tests (and a developer's machine):
+/// Where things are. The defaults are for the tablet. The environment variables only override
+/// those defaults (nothing else reads them) and stay in release builds: the tests use them, and a
+/// support person may need `PAPERCHESS_DATA_DIR` on the tablet:
 ///
 /// - `PAPERCHESS_DATA_DIR`: the folder of the saved game (default
 ///   [`save::DEFAULT_DATA_DIR`]);
 /// - `PAPERCHESS_ENGINE`: the engine program (default [`DEFAULT_ENGINE_PATH`]);
 /// - `PAPERCHESS_ENGINE_ARG`: one argument for it, such as the script of a fake engine run by
 ///   `bash`;
-/// - `PAPERCHESS_MOVETIME_MS`: the engine's time per move (default 3000).
+/// - `PAPERCHESS_MOVETIME_MS`: the engine's time per move, in milliseconds (default 3000), clamped
+///   to 50–10000.
 #[derive(Debug, Clone)]
 pub struct Settings {
     pub data_dir: PathBuf,
@@ -70,7 +76,8 @@ impl Settings {
                 .unwrap_or_else(|| PathBuf::from(DEFAULT_ENGINE_PATH)),
             engine_args: var("PAPERCHESS_ENGINE_ARG").into_iter().collect(),
             movetime_ms: var("PAPERCHESS_MOVETIME_MS")
-                .and_then(|v| v.to_str().and_then(|s| s.parse().ok())),
+                .and_then(|v| v.to_str().and_then(|s| s.parse::<u64>().ok()))
+                .map(|ms| ms.clamp(MIN_MOVETIME_MS, MAX_MOVETIME_MS)),
         }
     }
 }
@@ -334,9 +341,6 @@ impl Controller {
             EngineState::Stopped => return texts::ENGINE_STOPPED,
             EngineState::Idle | EngineState::Thinking => {}
         }
-        if self.save_failed {
-            return texts::SAVE_FAILED;
-        }
         if let Some(notice) = self.startup_notice {
             return notice;
         }
@@ -357,10 +361,12 @@ impl Controller {
             .uci_moves()
             .last()
             .map(|uci| json!({ "from": uci.get(0..2), "to": uci.get(2..4) }));
+        // Shown next to the status, so a failed save is visible with any status (game over,
+        // engine stopped...).
         let notice = if self.save_failed {
             texts::SAVE_FAILED
         } else {
-            self.startup_notice.unwrap_or("")
+            ""
         };
         json!({
             "fen": g.fen(),

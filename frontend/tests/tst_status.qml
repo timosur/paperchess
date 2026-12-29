@@ -309,4 +309,39 @@ TestCase {
         compare(H.find(screen, "move-1").text, "1. e4 ");
         compare(H.find(screen, "move-2"), null);
     }
+
+    // The notice (a failed save) is shown with any status, such as the game-over text.
+    function test_a_notice_is_shown_beside_the_status() {
+        const screen = makeScreen(H.state({
+                "status": "Checkmate — you win.",
+                "notice": "The game could not be saved. Play continues.",
+                "gameInProgress": false
+            }));
+        const status = H.find(screen, "statusLine");
+        const notice = H.find(screen, "noticeLine");
+        compare(status.text, "Checkmate — you win.");
+        verify(notice.visible);
+        compare(notice.text, "The game could not be saved. Play continues.");
+        // Both fit in the 90 px status area, one under the other.
+        compare(status.height, 90);
+        verify(notice.y >= 40 && notice.y + notice.height <= 90);
+        verify(status.contentHeight <= 50, "the status is one line while a notice shows");
+        verify(notice.contentWidth <= notice.width);
+        // Without a notice it goes away and the status may use two lines again.
+        screen.backend.state = H.state({
+                "status": "Checkmate — you win."
+            });
+        verify(!notice.visible);
+    }
+
+    function test_the_longest_status_and_a_notice_both_fit() {
+        const screen = makeScreen(H.state({
+                "status": "Board and game do not match: e4, d5. Move the pieces to match, or play on the screen.",
+                "notice": "The game could not be saved. Play continues."
+            }));
+        const status = H.find(screen, "statusLine");
+        // One line, elided if need be: never over the notice.
+        verify(status.contentHeight <= 50);
+        verify(H.find(screen, "noticeLine").visible);
+    }
 }

@@ -13,6 +13,7 @@ Rectangle {
 
     // The last state message, or null: then the start position is shown.
     readonly property var gameState: backend && backend.state ? backend.state : null
+    readonly property string notice: gameState !== null && gameState.notice ? gameState.notice : ""
     readonly property bool inProgress: gameState !== null && gameState.gameInProgress === true
     readonly property bool engineStopped: gameState !== null && gameState.engine === "stopped"
     readonly property string boardState: gameState !== null && gameState.board ? gameState.board : "disconnected"
@@ -88,14 +89,36 @@ Rectangle {
         y: 0
         width: screen.width
         height: screen.statusHeight
+        topPadding: 0
+        // With a notice the status keeps the upper half and the notice takes the lower one.
+        bottomPadding: screen.notice !== "" ? 40 : 0
         leftPadding: 24
         rightPadding: 24
         wrapMode: Text.WordWrap
-        maximumLineCount: 2
+        maximumLineCount: screen.notice !== "" ? 1 : 2
         elide: Text.ElideRight
         verticalAlignment: Text.AlignVCenter
         font.pixelSize: 34
         text: screen.gameState && screen.gameState.status ? screen.gameState.status : ""
+    }
+
+    // A short text beside the status (a failed save), visible with any status.
+    Text {
+        id: noticeLine
+
+        objectName: "noticeLine"
+        visible: screen.notice !== ""
+        x: 0
+        y: screen.statusHeight - 40
+        width: screen.width
+        height: 40
+        leftPadding: 24
+        rightPadding: 24
+        elide: Text.ElideRight
+        verticalAlignment: Text.AlignVCenter
+        font.pixelSize: 28
+        font.italic: true
+        text: screen.notice
     }
 
     BoardView {

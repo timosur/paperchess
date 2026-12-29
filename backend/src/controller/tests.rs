@@ -289,7 +289,7 @@ fn a_damaged_save_shows_its_text_until_the_game_changes() {
     fs::write(dir.0.join("save"), b"garbage").unwrap();
     let mut c = start(&dir);
     assert_eq!(c.state()["status"], texts::SAVE_DAMAGED_NEW);
-    assert_eq!(c.state()["notice"], texts::SAVE_DAMAGED_NEW);
+    assert_eq!(c.state()["notice"], "");
     assert!(dir.0.join("save.damaged").exists());
     mv(&mut c, "e2", "e4");
     assert_ne!(c.state()["status"], texts::SAVE_DAMAGED_NEW);
@@ -310,7 +310,8 @@ fn a_failed_save_is_shown_and_play_continues() {
     mv(&mut c, "e2", "e4");
     assert_eq!(c.state()["moves"], json!(["e4"]));
     wait_until(&mut c, |c| c.game().moves().len() == 2);
-    assert_eq!(c.state()["status"], texts::SAVE_FAILED);
+    // The failure is a notice beside the status, not the status itself.
+    assert_eq!(c.state()["status"], texts::BOARD_DISCONNECTED);
     assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
     // The game goes on.
     mv(&mut c, "g1", "f3");
@@ -376,8 +377,14 @@ fn the_legal_moves_use_uci_with_castling_as_the_kings_move_and_every_promotion()
 #[test]
 fn the_promotion_can_be_changed_while_the_engine_thinks() {
     let dir = Dir::new();
-    let mut c = start(&dir);
+    let log = dir.0.with_extension("log");
+    let _ = fs::remove_file(&log);
+    let mut s = settings(&dir);
+    s.engine_args.push(log.clone().into_os_string());
+    let mut c = Controller::new(s);
     c.game = Game::from_fen(Color::White, 11, "8/4P2k/8/8/8/8/P7/K7 w - - 0 1").unwrap();
+    // The engine finishes its handshake first, so that the first search really starts.
+    wait_until(&mut c, |c| c.engine.as_ref().is_some_and(|e| e.ready()));
     mv(&mut c, "e7", "e8");
     // No promotion piece: refused.
     assert!(c.game().moves().is_empty());
@@ -388,6 +395,25 @@ fn the_promotion_can_be_changed_while_the_engine_thinks() {
     assert_eq!(c.state()["moves"], json!(["e8=Q"]));
     cmd(&mut c, json!({"cmd": "promote", "piece": "n"}));
     assert_eq!(c.state()["moves"], json!(["e8=N"]));
+    assert_eq!(c.state()["engine"], "thinking");
+    // The search restarted: the engine was asked about the queen position, then again about
+    // the corrected one (the fake logs the `position` and `go` lines it gets).
+    let end = Instant::now() + Duration::from_secs(5);
+    let lines = loop {
+        c.poll_engine();
+        let text = fs::read_to_string(&log).unwrap_or_default();
+        let lines: Vec<String> = text.lines().map(String::from).collect();
+        if lines.iter().filter(|l| *l == "go movetime 100").count() >= 2 || Instant::now() > end {
+            break lines;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let _ = fs::remove_file(&log);
+    let positions: Vec<&String> = lines.iter().filter(|l| l.starts_with("position")).collect();
+    assert_eq!(positions.len(), 2, "{lines:?}");
+    assert!(positions[0].contains("4Q3/"), "{}", positions[0]);
+    assert!(positions[1].contains("4N3/"), "{}", positions[1]);
+    assert_eq!(lines.iter().filter(|l| l.starts_with("go")).count(), 2);
     assert_eq!(c.state()["engine"], "thinking");
     // A promote of anything else is refused.
     cmd(&mut c, json!({"cmd": "promote", "piece": "k"}));
@@ -438,4 +464,61 @@ fn the_wait_is_bounded() {
     let dir = Dir::new();
     let c = start(&dir);
     assert!(c.wait() <= MAX_WAIT);
+}
+
+#[test]
+fn a_failed_save_of_the_last_move_shows_the_game_over_text_and_the_notice() {
+    let dir = Dir::new();
+    fs::create_dir_all(&dir.0).unwrap();
+    let blocker = dir.0.join("file");
+    fs::write(&blocker, b"x").unwrap();
+    let mut s = settings(&dir);
+    s.data_dir = blocker.join("data");
+    let mut c = Controller::new(s);
+    // White to move mates with Ra8.
+    c.game = Game::from_fen(Color::White, 11, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
+    mv(&mut c, "a1", "a8");
+    let state = c.state();
+    assert_eq!(state["status"], texts::CHECKMATE_USER_WINS);
+    assert_eq!(state["notice"], texts::SAVE_FAILED);
+    // Resigning another game: the same.
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    cmd(&mut c, json!({"cmd": "resign"}));
+    assert_eq!(c.state()["status"], texts::RESIGNED);
+    assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
+}
+
+#[test]
+fn the_notice_goes_away_with_the_next_successful_save() {
+    let dir = Dir::new();
+    fs::create_dir_all(&dir.0).unwrap();
+    let blocker = dir.0.join("file");
+    fs::write(&blocker, b"x").unwrap();
+    let mut s = settings(&dir);
+    s.data_dir = blocker.join("data");
+    let mut c = Controller::new(s);
+    mv(&mut c, "e2", "e4");
+    assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
+    c.settings.data_dir = dir.0.join("fine");
+    mv(&mut c, "e7", "e5");
+    // (not the user's turn: refused, nothing saved) the notice stays until a save works
+    assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
+    cmd(&mut c, json!({"cmd": "resign"}));
+    assert_eq!(c.state()["notice"], "");
+}
+
+#[test]
+fn the_movetime_from_the_environment_is_clamped() {
+    // Only this test touches the variable.
+    for (value, expected) in [("1", 50), ("100", 100), ("999999", 10_000), ("-5", 3000)] {
+        std::env::set_var("PAPERCHESS_MOVETIME_MS", value);
+        let s = Settings::from_env();
+        match value {
+            "-5" => assert_eq!(s.movetime_ms, None),
+            _ => assert_eq!(s.movetime_ms, Some(expected), "{value}"),
+        }
+    }
+    std::env::remove_var("PAPERCHESS_MOVETIME_MS");
+    assert_eq!(Settings::from_env().movetime_ms, None);
 }

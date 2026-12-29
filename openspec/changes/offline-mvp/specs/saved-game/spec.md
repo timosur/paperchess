@@ -49,15 +49,23 @@ unreadable (a permission or I/O error) is left where it is and is never rotated 
 ### Requirement: A failed save does not stop the game
 
 When writing the save fails (a full disk, a read-only folder), the game SHALL go on and the
-status line SHALL read `The game could not be saved. Play continues.` The text goes away with
-the next successful save. A damaged `save.prev` SHALL be set aside as `save.damaged` before the
+screen SHALL show `The game could not be saved. Play continues.` as a notice under the status
+line, together with whatever the status line says (a game-over text, for example). The notice
+goes away with the next successful save. A damaged `save.prev` SHALL be set aside as `save.damaged` before the
 rotation instead of being overwritten.
 
 #### Scenario: The save fails
 
 - **WHEN** the user plays a move and the save file cannot be written
-- **THEN** the move is played, the engine answers, and the status line reads
-  `The game could not be saved. Play continues.` until a later save succeeds
+- **THEN** the move is played, the engine answers, and the notice
+  `The game could not be saved. Play continues.` shows under the status line until a later save
+  succeeds
+
+#### Scenario: The last move of a game cannot be saved
+
+- **WHEN** the move that ends the game cannot be saved
+- **THEN** the status line shows the game-over text and the notice shows
+  `The game could not be saved. Play continues.`
 
 #### Scenario: The backup is damaged at the next save
 
