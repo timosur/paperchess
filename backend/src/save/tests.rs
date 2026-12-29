@@ -1,6 +1,7 @@
 use super::*;
 use crate::game::{EngineState, MAX_PLIES};
 use shakmaty::Color::{Black, White};
+use std::fs::OpenOptions;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -54,6 +55,10 @@ fn play(g: &mut Game, moves: &str) {
     }
 }
 
+fn enc(g: &Game) -> Vec<u8> {
+    encode(g).unwrap()
+}
+
 fn italian() -> Game {
     let mut g = Game::new(White, 11);
     play(&mut g, "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6");
@@ -87,7 +92,7 @@ fn valid_json(moves: &str, extra: &str) -> String {
 
 #[test]
 fn the_file_has_the_documented_fields() {
-    let json: serde_json::Value = serde_json::from_slice(&encode(&italian())).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&enc(&italian())).unwrap();
     assert_eq!(json["version"], 1);
     assert_eq!(json["colour"], "white");
     assert_eq!(json["strength"], 11);
@@ -212,7 +217,7 @@ fn every_save_rotates_the_previous_one() {
     play(&mut g, "e7e5 g1f3");
     save(tmp.dir(), &g).unwrap();
     assert_eq!(tmp.read("save.prev"), second);
-    assert_eq!(tmp.read("save"), encode(&g));
+    assert_eq!(tmp.read("save"), enc(&g));
 }
 
 #[test]
@@ -229,7 +234,7 @@ fn a_failed_write_leaves_the_old_save_and_backup_intact() {
         fs::write(path, &bytes[..bytes.len() / 2])?;
         Err(io::Error::other("no space left on device"))
     };
-    assert!(save_bytes(tmp.dir(), &encode(&g), half_write).is_err());
+    assert!(save_bytes(tmp.dir(), &enc(&g), half_write).is_err());
     assert_eq!(tmp.read("save"), old_save);
     assert_eq!(tmp.read("save.prev"), old_prev);
     // The half-written temporary file is there, and is never loaded.
@@ -239,7 +244,7 @@ fn a_failed_write_leaves_the_old_save_and_backup_intact() {
     // The next save overwrites the leftover and succeeds.
     save(tmp.dir(), &g).unwrap();
     assert!(!tmp.file("save.tmp").exists());
-    assert_eq!(tmp.read("save"), encode(&g));
+    assert_eq!(tmp.read("save"), enc(&g));
     assert_eq!(tmp.read("save.prev"), old_save);
 }
 
@@ -297,10 +302,12 @@ fn assert_damaged(bytes: &[u8]) {
     let tmp = Tmp::new();
     tmp.write("save", bytes);
     assert_eq!(new_game(load(tmp.dir())), Some(MSG_NEW));
-    assert!(!tmp.file("save").exists(), "the damaged file is deleted");
+    // The damaged file is set aside, not deleted.
+    assert!(!tmp.file("save").exists());
+    assert_eq!(tmp.read("save.damaged"), bytes);
     let tmp = Tmp::new();
     tmp.write("save", bytes);
-    tmp.write("save.prev", &encode(&italian()));
+    tmp.write("save.prev", &enc(&italian()));
     let (r, message) = restored(load(tmp.dir()));
     assert_eq!(message, Some(MSG_PREVIOUS));
     assert_eq!(r.moves().len(), 6);
@@ -308,7 +315,7 @@ fn assert_damaged(bytes: &[u8]) {
 
 #[test]
 fn every_truncation_of_a_save_is_damaged() {
-    let full = encode(&italian());
+    let full = enc(&italian());
     for len in 0..full.len() {
         assert!(decode(&full[..len]).is_err(), "prefix of {len} bytes");
     }
@@ -495,6 +502,10 @@ fn a_directory_or_unreadable_entry_instead_of_the_file_is_damaged() {
     let tmp = Tmp::new();
     fs::create_dir_all(tmp.file("save")).unwrap();
     assert_eq!(new_game(load(tmp.dir())), Some(MSG_NEW));
+    assert!(
+        tmp.file("save").is_dir(),
+        "an unreadable entry is never removed"
+    );
 }
 
 #[test]
@@ -527,29 +538,177 @@ fn the_fallback_does_not_destroy_the_backup() {
 }
 
 #[test]
-fn a_damaged_save_with_a_damaged_backup_starts_a_new_game_and_clears_both() {
+fn a_damaged_save_with_a_damaged_backup_starts_a_new_game_and_keeps_both_files() {
     let tmp = Tmp::new();
     tmp.write("save", b"garbage");
     tmp.write("save.prev", b"more garbage");
     assert_eq!(new_game(load(tmp.dir())), Some(MSG_NEW));
-    assert!(!tmp.file("save").exists() && !tmp.file("save.prev").exists());
+    // Nothing is deleted: the damaged save is set aside, the damaged backup stays.
+    assert_eq!(tmp.read("save.damaged"), b"garbage");
+    assert_eq!(tmp.read("save.prev"), b"more garbage");
+    assert!(!tmp.file("save").exists());
     // Only a damaged backup, no save.
+    let tmp = Tmp::new();
     tmp.write("save.prev", b"garbage");
     assert_eq!(new_game(load(tmp.dir())), Some(MSG_NEW));
-    assert!(!tmp.file("save.prev").exists());
-    // Then the first save rotates nothing and works.
+    assert_eq!(tmp.read("save.prev"), b"garbage");
+    // Then the first save works and does not rotate anything.
     save(tmp.dir(), &default_game()).unwrap();
-    assert!(!tmp.file("save.prev").exists());
+    assert_eq!(tmp.read("save.prev"), b"garbage");
+    // The next one rotates the good save over the garbage.
+    save(tmp.dir(), &default_game()).unwrap();
+    assert!(decode(&tmp.read("save.prev")).is_ok());
 }
 
 #[test]
-fn a_damaged_save_that_cannot_be_deleted_still_does_not_panic() {
+fn an_unknown_version_is_set_aside_not_deleted() {
+    // A save of a newer version of the app must survive being read by this one.
     let tmp = Tmp::new();
-    // `save` is a non-empty directory: it is unreadable and cannot be removed as a file.
+    let newer = br#"{"version":2,"anything":"a newer app wrote this"}"#;
+    tmp.write("save", newer);
+    assert_eq!(new_game(load(tmp.dir())), Some(MSG_NEW));
+    assert!(!tmp.file("save").exists());
+    assert_eq!(tmp.read("save.damaged"), newer);
+    // The slot is overwritten by the next damaged save.
+    tmp.write("save", b"other garbage");
+    assert_eq!(new_game(load(tmp.dir())), Some(MSG_NEW));
+    assert_eq!(tmp.read("save.damaged"), b"other garbage");
+}
+
+#[test]
+fn a_save_that_is_a_directory_is_not_deleted_and_the_backup_survives_the_next_save() {
+    let tmp = Tmp::new();
     fs::create_dir_all(tmp.file("save").join("inner")).unwrap();
-    tmp.write("save.prev", &encode(&italian()));
+    tmp.write("save.prev", &enc(&italian()));
+    let good_prev = tmp.read("save.prev");
     let (r, message) = restored(load(tmp.dir()));
     assert_eq!((message, r.moves().len()), (Some(MSG_PREVIOUS), 6));
+    assert!(
+        tmp.file("save").join("inner").is_dir(),
+        "the directory was left alone"
+    );
+    assert!(!tmp.file("save.damaged").exists());
+    // The next save fails with a clear error, changes nothing, and keeps the backup.
+    let err = save(tmp.dir(), &default_game()).unwrap_err();
+    assert!(err.to_string().contains("not a regular file"), "{err}");
+    assert_eq!(tmp.read("save.prev"), good_prev);
+    assert!(tmp.file("save").join("inner").is_dir());
+    // Once the obstacle is gone, saving works again and the backup is not lost to garbage.
+    fs::remove_dir_all(tmp.file("save")).unwrap();
+    save(tmp.dir(), &default_game()).unwrap();
+    assert_eq!(tmp.read("save.prev"), good_prev);
+    assert!(matches!(
+        load(tmp.dir()),
+        Loaded::Restored { message: None, .. }
+    ));
+}
+
+#[test]
+fn when_setting_the_damaged_save_aside_fails_the_next_save_fails_and_keeps_the_backup() {
+    let tmp = Tmp::new();
+    tmp.write("save", b"garbage");
+    tmp.write("save.prev", &enc(&italian()));
+    let good_prev = tmp.read("save.prev");
+    // `save.damaged` is a non-empty directory: the rename onto it fails.
+    fs::create_dir_all(tmp.file("save.damaged").join("x")).unwrap();
+    let (_r, message) = restored(load(tmp.dir()));
+    assert_eq!(message, Some(MSG_PREVIOUS));
+    assert_eq!(
+        tmp.read("save"),
+        b"garbage",
+        "it could not be moved and is still there"
+    );
+    // The next save does not rotate the garbage over the backup, and says why it failed.
+    assert!(save(tmp.dir(), &default_game()).is_err());
+    assert_eq!(tmp.read("save.prev"), good_prev);
+    assert_eq!(tmp.read("save"), b"garbage");
+    // When the obstacle is removed, the save goes through and the backup is still the good one.
+    fs::remove_dir_all(tmp.file("save.damaged")).unwrap();
+    save(tmp.dir(), &default_game()).unwrap();
+    assert_eq!(tmp.read("save.prev"), good_prev);
+    assert_eq!(tmp.read("save.damaged"), b"garbage");
+    assert!(decode(&tmp.read("save")).is_ok());
+}
+
+#[test]
+fn a_damaged_save_found_at_save_time_is_set_aside_not_rotated() {
+    let tmp = Tmp::new();
+    let g = italian();
+    save(tmp.dir(), &g).unwrap();
+    save(tmp.dir(), &g).unwrap();
+    let good_prev = tmp.read("save.prev");
+    tmp.write("save", b"corrupted while the app was running");
+    save(tmp.dir(), &g).unwrap();
+    assert_eq!(tmp.read("save.prev"), good_prev);
+    assert_eq!(
+        tmp.read("save.damaged"),
+        b"corrupted while the app was running"
+    );
+}
+
+#[test]
+fn a_complete_temp_file_without_a_save_is_the_newest_state() {
+    // The app died between the rotation and the rename: `save.prev` holds the older game and
+    // `save.tmp` the newer, complete one. No move is lost.
+    let tmp = Tmp::new();
+    let mut g = Game::new(White, 11);
+    g.user_move_uci("e2e4").unwrap();
+    save(tmp.dir(), &g).unwrap();
+    play(&mut g, "e7e5 g1f3");
+    save(tmp.dir(), &g).unwrap();
+    fs::rename(tmp.file("save"), tmp.file("save.tmp")).unwrap();
+    let (r, message) = restored(load(tmp.dir()));
+    assert_eq!((message, r.moves().len()), (None, 3));
+    // A partial temp file is ignored; the backup is used.
+    tmp.write("save.tmp", b"{\"version\":1,");
+    let (r, message) = restored(load(tmp.dir()));
+    assert_eq!((message, r.moves().len()), (None, 1));
+    // With a good save present, the temp file is not looked at.
+    tmp.write("save", &enc(&italian()));
+    assert_eq!(restored(load(tmp.dir())).0.moves().len(), 6);
+}
+
+#[test]
+fn writing_to_a_full_disk_is_an_error_not_a_panic() {
+    let Ok(mut file) = OpenOptions::new().write(true).open("/dev/full") else {
+        println!("SKIPPED: /dev/full not available");
+        return;
+    };
+    assert!(write_and_sync(&mut file, &enc(&italian())).is_err());
+}
+
+#[test]
+fn the_save_file_is_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = Tmp::new();
+    save(tmp.dir(), &italian()).unwrap();
+    save(tmp.dir(), &italian()).unwrap();
+    for name in ["save", "save.prev"] {
+        let mode = fs::metadata(tmp.file(name)).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "{name}");
+    }
+}
+
+#[test]
+fn a_leftover_temp_file_is_replaced_not_reused() {
+    let tmp = Tmp::new();
+    tmp.write("save.tmp", &[b'x'; 100_000]);
+    save(tmp.dir(), &italian()).unwrap();
+    assert!(decode(&tmp.read("save")).is_ok());
+    assert!(!tmp.file("save.tmp").exists());
+}
+
+#[test]
+fn a_blocked_temp_name_stops_the_save_before_anything_changes() {
+    // `save` encodes first: with the data directory already holding a save, a failing
+    // write (temp file name is a directory) also changes nothing.
+    let tmp = Tmp::new();
+    save(tmp.dir(), &italian()).unwrap();
+    let before = tmp.read("save");
+    fs::create_dir_all(tmp.file("save.tmp")).unwrap();
+    assert!(save(tmp.dir(), &default_game()).is_err());
+    assert_eq!(tmp.read("save"), before);
+    assert!(!tmp.file("save.prev").exists());
 }
 
 // ---- a resigned game stays resigned ----

@@ -120,7 +120,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   illegal move; fallback to `save.prev` when present and usable
   (`The saved game could not be read. Started the previous save.`) else a new game
   (`The saved game could not be read. Started a new game.`); after a fallback the damaged
-  `save` is deleted or overwritten so `save.prev` survives; only `save.prev` present →
+  `save` is set aside as `save.damaged` so `save.prev` survives; only `save.prev` present →
   continue from it silently; neither file → new game silently; unit-test truncated, garbage,
   wrong-version, illegal-move and oversized saves feeding the loader directly — none may
   panic — the fallback when `save` is damaged or empty but `save.prev` exists, that the

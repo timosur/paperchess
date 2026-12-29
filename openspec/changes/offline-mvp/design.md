@@ -389,8 +389,14 @@ same as in the order above.
 Three edge cases of the rotation are specified and tested (task 4.2):
 
 - **A damaged `save` is never rotated into `save.prev`.** After a fallback to `save.prev`,
-  the damaged `save` is deleted (or overwritten by the new game's first save), so the good
-  older save survives the fallback.
+  the damaged `save` is moved to `save.damaged` (one slot, overwritten by the next damaged
+  file; nothing is ever deleted: "a saved game is never lost", and a file of a newer version
+  is also kept), so the good older save survives the fallback and the next save cannot rotate
+  it over `save.prev`. A `save` that is only **unreadable** (permissions, I/O error, a
+  directory) is not touched; the next save does not rotate it either and, when it cannot be
+  set aside, fails with an error that keeps `save.prev`. When `save` is missing, a complete
+  `save.tmp` (a save that was synced but not renamed) is the newest state and wins over
+  `save.prev`.
 - **A crash between the rotation and the new rename** leaves `save.prev` and no `save`. The
   app continues **silently from `save.prev`** — no message; the user loses at most the move
   since the last rotation, which is exactly the "crash during saving" guarantee.

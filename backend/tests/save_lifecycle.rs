@@ -147,6 +147,24 @@ fn saving_and_loading_use_no_network() {
     // uses `std::fs` only, and the crate has no dependency that could reach a network. Reading
     // and writing the game therefore cannot depend on Wi-Fi or an account.
     let source = include_str!("../src/save.rs");
+    let code: String = source
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    // Allowlist: every import of the module. A new one fails this test until a person looks at it.
+    let allowed = [
+        "use std::fs::{self, File, OpenOptions};",
+        "use std::io::{self, Read, Write};",
+        "use std::os::unix::fs::OpenOptionsExt;",
+        "use std::path::Path;",
+        "use serde::{Deserialize, Serialize};",
+        "use shakmaty::Color;",
+        "use crate::engine::Level;",
+        "use crate::game::{Game, RestoreError, Status};",
+    ];
+    let found: Vec<&str> = code.lines().filter(|l| l.starts_with("use ")).collect();
+    assert_eq!(found, allowed);
     for needle in [
         "std::net",
         "TcpStream",
@@ -160,12 +178,6 @@ fn saving_and_loading_use_no_network() {
         "ureq",
         "http",
     ] {
-        // The module doc says "No network": only code and imports are checked.
-        let code: String = source
-            .lines()
-            .filter(|l| !l.trim_start().starts_with("//"))
-            .collect::<Vec<_>>()
-            .join("\n");
         assert!(!code.contains(needle), "save.rs mentions {needle}");
     }
     let manifest = include_str!("../Cargo.toml");

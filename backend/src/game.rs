@@ -284,13 +284,13 @@ impl Game {
         self.engine
     }
 
-    /// Token of the pending engine reply, if one is pending.
     /// Lower the move limit, to test it without playing a thousand moves.
     #[cfg(test)]
     pub fn set_max_plies(&mut self, n: usize) {
         self.max_plies = n;
     }
 
+    /// Token of the pending engine reply, if one is pending.
     pub fn pending_reply(&self) -> Option<u64> {
         (self.engine == EngineState::Thinking).then_some(self.pending)
     }

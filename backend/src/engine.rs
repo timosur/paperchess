@@ -144,6 +144,9 @@ pub enum EngineEvent {
     BestMove { token: u64, uci: String },
     /// The search of `token` failed; the process has been killed.
     Failed { token: u64, failure: Failure },
+    /// The engine died while no search was in flight (it exited, or the handshake timed out);
+    /// the process has been killed. Mark the game "engine stopped" ([`apply_event`] does).
+    Died { failure: Failure },
 }
 
 enum Msg {
@@ -195,6 +198,8 @@ pub struct Engine {
     search: Option<Search>,
     /// `bestmove` lines still to come from searches that were stopped; they are dropped.
     stale: u32,
+    /// The process was killed by us after a write error: reported once by `next_event`.
+    died: Option<Failure>,
 }
 
 impl Engine {
@@ -219,9 +224,10 @@ impl Engine {
             queued_fen: None,
             search: None,
             stale: 0,
+            died: None,
         };
         if engine.send("uci").is_err() {
-            engine.kill_process();
+            engine.die(Failure::Crashed);
         }
         Ok(engine)
     }
@@ -260,11 +266,19 @@ impl Engine {
     fn send_all(&mut self, lines: &[&str]) -> bool {
         for line in lines {
             if self.send(line).is_err() {
-                self.kill_process();
+                self.die(Failure::Crashed);
                 return false;
             }
         }
         true
+    }
+
+    /// The process is gone or going (a write failed): kill it, and let `next_event` report it.
+    fn die(&mut self, failure: Failure) {
+        if self.child.is_some() {
+            self.died = Some(failure);
+        }
+        self.kill_process();
     }
 
     fn send_options(&mut self) {
@@ -364,7 +378,7 @@ impl Engine {
             } else if self.send("stop").is_ok() {
                 self.stale += 1;
             } else {
-                self.kill_process();
+                self.die(Failure::Crashed);
             }
         }
         Ok(())
@@ -377,6 +391,15 @@ impl Engine {
     /// deadline is looked at, so an answer that arrived in time is never lost to a late poll.
     pub fn next_event(&mut self, wait: Duration) -> Option<EngineEvent> {
         let end = Instant::now() + wait.min(MAX_WAIT);
+        if let Some(failure) = self.died.take() {
+            return Some(match self.search.take() {
+                Some(s) => EngineEvent::Failed {
+                    token: s.token,
+                    failure,
+                },
+                None => EngineEvent::Died { failure },
+            });
+        }
         loop {
             let got = match self.rx.try_recv() {
                 Ok(m) => Recv::Msg(m),
@@ -424,11 +447,19 @@ impl Engine {
         let line = match got {
             Recv::Msg(Msg::Line(line)) => line,
             Recv::Msg(Msg::Eof) | Recv::Closed => {
+                // An end of output after our own kill is no news.
+                let was_alive = self.child.is_some();
                 self.reap();
-                return Some(self.search.take().map(|s| EngineEvent::Failed {
-                    token: s.token,
-                    failure: Failure::Crashed,
-                }));
+                return Some(match self.search.take() {
+                    Some(s) => Some(EngineEvent::Failed {
+                        token: s.token,
+                        failure: Failure::Crashed,
+                    }),
+                    None if was_alive => Some(EngineEvent::Died {
+                        failure: Failure::Crashed,
+                    }),
+                    None => None,
+                });
             }
             Recv::Nothing => return None,
         };
@@ -463,18 +494,24 @@ impl Engine {
 
     /// Kill the process and report the search in flight as failed.
     fn fail(&mut self, failure: Failure) -> Option<EngineEvent> {
+        let was_alive = self.child.is_some();
         let search = self.search.take();
         self.kill_process();
-        search.map(|s| EngineEvent::Failed {
-            token: s.token,
-            failure,
-        })
+        match search {
+            Some(s) => Some(EngineEvent::Failed {
+                token: s.token,
+                failure,
+            }),
+            None if was_alive => Some(EngineEvent::Died { failure }),
+            None => None,
+        }
     }
 
     /// Kill the process and wait for it; the answer of a search in flight is dropped. Safe to
     /// call again, from any thread.
     pub fn kill(&mut self) {
         self.search = None;
+        self.died = None;
         self.kill_process();
     }
 
@@ -563,6 +600,18 @@ pub fn apply_event(game: &mut Game, engine: &mut Engine, event: EngineEvent) -> 
         },
         EngineEvent::Failed { token, failure } => {
             if game.pending_reply() == Some(token) {
+                game.engine_stopped();
+                engine.kill();
+                Applied::Stopped(failure)
+            } else {
+                Applied::Dropped
+            }
+        }
+        // The engine died with no search in flight (a failed start, an exit while idle): the
+        // game shows "engine stopped" at once, so the restart button is there before the user
+        // finds out the hard way. Nothing to do once the game is over.
+        EngineEvent::Died { failure } => {
+            if game.status() == Status::Playing && game.engine() != EngineState::Stopped {
                 game.engine_stopped();
                 engine.kill();
                 Applied::Stopped(failure)

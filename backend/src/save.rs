@@ -35,6 +35,8 @@ const PREV: &str = "save.prev";
 /// The temporary file of a save. The name is fixed: one left by a crash is overwritten by the
 /// next save and never loaded.
 const TMP: &str = "save.tmp";
+/// A `save` that was found damaged, kept for a person to look at (one slot).
+const DAMAGED: &str = "save.damaged";
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -67,8 +69,6 @@ struct VersionOnly {
 /// Why a save file is damaged.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Damage {
-    /// The file could not be read.
-    Unreadable,
     /// Longer than [`MAX_SAVE_BYTES`].
     Oversized,
     /// Not JSON, truncated, or not the expected fields.
@@ -82,7 +82,7 @@ pub enum Damage {
 }
 
 /// The bytes of the save file for `game`.
-pub fn encode(game: &Game) -> Vec<u8> {
+pub fn encode(game: &Game) -> io::Result<Vec<u8>> {
     let file = SaveFile {
         version: VERSION,
         colour: match game.user() {
@@ -94,8 +94,7 @@ pub fn encode(game: &Game) -> Vec<u8> {
         moves: game.moves().iter().map(|m| m.to_string()).collect(),
         resigned: game.status() == Status::Resigned,
     };
-    // Plain strings and numbers: serialising cannot fail.
-    serde_json::to_vec(&file).unwrap_or_default()
+    serde_json::to_vec(&file).map_err(io::Error::other)
 }
 
 /// Rebuild the game from the bytes of a save file. Strict: any problem is [`Damage`].
@@ -129,9 +128,22 @@ pub fn decode(bytes: &[u8]) -> Result<Game, Damage> {
 /// The new content is written and synced **before** the rotation (the task text lists the
 /// rotation first): the effects are the same, but a failure while writing leaves `save` itself
 /// in place, and the window with no `save` (rotated, not yet renamed) is one rename long. A
-/// crash in that window leaves `save.prev` only, and loading continues from it silently.
+/// crash in that window leaves `save.prev` only (and a complete `save.tmp`), and loading
+/// continues from there.
+///
+/// A current `save` that is not a good save (damaged content, or unreadable) is never rotated
+/// over the backup: a damaged one is set aside as `save.damaged`; one that is not a regular file
+/// (a directory, say) makes the save fail with an error and leaves `save.prev` alone.
 pub fn save(dir: &Path, game: &Game) -> io::Result<()> {
-    save_bytes(dir, &encode(game), write_synced)
+    save_bytes(dir, &encode(game)?, write_synced)
+}
+
+enum Existing {
+    Nothing,
+    /// A good save: it becomes the backup.
+    Rotate,
+    /// Anything else readable as a file: kept as `save.damaged`, not rotated.
+    SetAside,
 }
 
 fn save_bytes(
@@ -139,25 +151,60 @@ fn save_bytes(
     bytes: &[u8],
     write: impl Fn(&Path, &[u8]) -> io::Result<()>,
 ) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
+    create_data_dir(dir)?;
     let (save, prev, tmp) = (dir.join(SAVE), dir.join(PREV), dir.join(TMP));
-    write(&tmp, bytes)?;
-    match fs::rename(&save, &prev) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+    // Look at the current save before anything changes.
+    let existing = match fs::symlink_metadata(&save) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Existing::Nothing,
         Err(e) => return Err(e),
+        Ok(m) if !m.is_file() => {
+            return Err(io::Error::other(
+                "the save is not a regular file; nothing was changed and the backup is kept",
+            ))
+        }
+        Ok(_) => match read_slot(&save) {
+            Slot::Good(_) => Existing::Rotate,
+            _ => Existing::SetAside,
+        },
+    };
+    write(&tmp, bytes)?;
+    match existing {
+        Existing::Nothing => {}
+        Existing::Rotate => fs::rename(&save, &prev)?,
+        Existing::SetAside => fs::rename(&save, dir.join(DAMAGED))?,
     }
     fs::rename(&tmp, &save)?;
     File::open(dir)?.sync_all()
 }
 
+/// Create the data directory; when it is new, sync its parent so the entry is on disk.
+fn create_data_dir(dir: &Path) -> io::Result<()> {
+    if dir.is_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(dir)?;
+    match dir.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => File::open(parent)?.sync_all(),
+        _ => Ok(()),
+    }
+}
+
+/// Write `bytes` to a new file at `path` (mode 0600; a leftover is removed first) and sync it.
 fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
     let mut file = OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .mode(0o600)
         .open(path)?;
+    write_and_sync(&mut file, bytes)
+}
+
+fn write_and_sync(file: &mut File, bytes: &[u8]) -> io::Result<()> {
     file.write_all(bytes)?;
     file.sync_all()
 }
@@ -175,6 +222,11 @@ pub enum Loaded {
 
 enum Slot {
     Missing,
+    /// The file could not be read (permissions, I/O error, a directory...): nothing is known
+    /// about its content, so it is never deleted or moved.
+    Unreadable,
+    /// It was read and is not a good save (garbage, truncated, illegal, oversized, unknown
+    /// version).
     Damaged,
     Good(Game),
 }
@@ -183,7 +235,7 @@ fn read_slot(path: &Path) -> Slot {
     let file = match File::open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Slot::Missing,
-        Err(_) => return Slot::Damaged,
+        Err(_) => return Slot::Unreadable,
     };
     // One byte more than the limit shows an oversized file without reading all of it.
     let mut bytes = Vec::new();
@@ -192,7 +244,7 @@ fn read_slot(path: &Path) -> Slot {
         .read_to_end(&mut bytes)
         .is_err()
     {
-        return Slot::Damaged;
+        return Slot::Unreadable;
     }
     match decode(&bytes) {
         Ok(game) => Slot::Good(game),
@@ -200,55 +252,55 @@ fn read_slot(path: &Path) -> Slot {
     }
 }
 
-/// Load the game at start. Never panics, whatever the files hold:
+fn restored(game: Game, message: Option<&'static str>) -> Loaded {
+    Loaded::Restored { game, message }
+}
+
+/// The backup after a `save` that could not be used.
+fn fall_back(prev: &Path) -> Loaded {
+    match read_slot(prev) {
+        Slot::Good(game) => restored(game, Some(MSG_PREVIOUS)),
+        _ => Loaded::NewGame {
+            message: Some(MSG_NEW),
+        },
+    }
+}
+
+/// Load the game at start. Never panics, whatever the files hold, and never deletes a file:
 ///
 /// - `save` good: continue from it, silently.
-/// - `save` missing, `save.prev` good (a crash between rotation and rename): continue from the
-///   backup, silently.
-/// - neither file: a new game, silently.
-/// - `save` damaged: the damaged file is deleted (so the next save cannot rotate it over the
-///   backup); with a good `save.prev` continue from it with [`MSG_PREVIOUS`], else a new game
-///   with [`MSG_NEW`].
-/// - `save` missing and `save.prev` damaged: it is deleted and a new game starts with
+/// - `save` missing: a complete `save.tmp` (written and synced, but not yet renamed when the
+///   app died) is the newest state, so it wins; else a good `save.prev` (the same crash, a
+///   little earlier); both continue silently. Neither file: a new game, silently. A damaged or
+///   unreadable `save.prev` gives a new game with [`MSG_NEW`] and is left where it is.
+/// - `save` damaged (its content is bad, or its version unknown): it is moved to
+///   `save.damaged` (one slot, overwritten next time), so the next save cannot rotate it over
+///   the backup; then the backup is used with [`MSG_PREVIOUS`], or a new game with
 ///   [`MSG_NEW`].
+/// - `save` unreadable (a permission or I/O error, a directory): left alone; the same fallback.
+///   The next [`save`] does not rotate it either.
 pub fn load(dir: &Path) -> Loaded {
-    let (save_path, prev_path) = (dir.join(SAVE), dir.join(PREV));
+    let (save_path, prev_path, tmp_path) = (dir.join(SAVE), dir.join(PREV), dir.join(TMP));
     match read_slot(&save_path) {
-        Slot::Good(game) => Loaded::Restored {
-            game,
-            message: None,
-        },
-        Slot::Missing => match read_slot(&prev_path) {
-            Slot::Good(game) => Loaded::Restored {
-                game,
-                message: None,
-            },
-            Slot::Missing => Loaded::NewGame { message: None },
-            Slot::Damaged => {
-                let _ = fs::remove_file(&prev_path);
-                Loaded::NewGame {
-                    message: Some(MSG_NEW),
-                }
+        Slot::Good(game) => restored(game, None),
+        Slot::Missing => {
+            if let Slot::Good(game) = read_slot(&tmp_path) {
+                return restored(game, None);
             }
-        },
-        Slot::Damaged => {
-            let _ = fs::remove_file(&save_path);
             match read_slot(&prev_path) {
-                Slot::Good(game) => Loaded::Restored {
-                    game,
-                    message: Some(MSG_PREVIOUS),
-                },
-                Slot::Missing => Loaded::NewGame {
+                Slot::Good(game) => restored(game, None),
+                Slot::Missing => Loaded::NewGame { message: None },
+                Slot::Damaged | Slot::Unreadable => Loaded::NewGame {
                     message: Some(MSG_NEW),
                 },
-                Slot::Damaged => {
-                    let _ = fs::remove_file(&prev_path);
-                    Loaded::NewGame {
-                        message: Some(MSG_NEW),
-                    }
-                }
             }
         }
+        Slot::Damaged => {
+            // If this fails, the next save tries again and reports the error.
+            let _ = fs::rename(&save_path, dir.join(DAMAGED));
+            fall_back(&prev_path)
+        }
+        Slot::Unreadable => fall_back(&prev_path),
     }
 }
 

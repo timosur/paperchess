@@ -30,8 +30,9 @@ during saving SHALL leave either the old or the new save, never a half-written o
 
 Before every save the app SHALL rotate the current save file to a backup (`save.prev`), so a
 damaged current save can fall back to the state one save earlier. A damaged `save` SHALL
-never be rotated into `save.prev`: after a fallback the damaged file is deleted or
-overwritten, so the good older save survives.
+never be rotated into `save.prev`: after a fallback the damaged file is set aside
+(moved to `save.damaged`, never deleted), so the good older save survives. A file that is only
+unreadable (a permission or I/O error) is left where it is and is never rotated either.
 
 #### Scenario: Rotation happens on every save
 
@@ -42,8 +43,8 @@ overwritten, so the good older save survives.
 #### Scenario: Fallback does not destroy the backup
 
 - **WHEN** the app falls back to `save.prev` because `save` is damaged
-- **THEN** the damaged `save` is deleted or overwritten, and `save.prev` still holds the good
-  older game
+- **THEN** the damaged `save` is set aside as `save.damaged` (not deleted), and `save.prev` still
+  holds the good older game
 
 ### Requirement: Missing save files start cleanly
 

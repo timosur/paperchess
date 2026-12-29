@@ -500,10 +500,17 @@ fn start_fails_cleanly() {
         })
     );
     assert!(!engine.is_alive());
-    // Exits at once: without a search it is simply dead.
+    // Exits at once, without a search: reported as died.
     let mut engine = Engine::start(EngineConfig::new("/bin/true", 11)).unwrap();
-    assert_eq!(engine.next_event(Duration::from_secs(5)), None);
+    assert_eq!(
+        engine.next_event(Duration::from_secs(5)),
+        Some(EngineEvent::Died {
+            failure: Failure::Crashed
+        })
+    );
     assert!(!engine.is_alive());
+    // Reported once.
+    assert_eq!(engine.next_event(Duration::ZERO), None);
     // A FEN with a line break is refused.
     let (_fake, cfg) = Fake::new("true");
     let mut engine = Engine::start(cfg).unwrap();
@@ -991,4 +998,62 @@ fn the_thread_check_does_not_apply_to_kill_and_drop() {
         s.spawn(|| engine.kill()).join().unwrap();
     });
     assert!(pid_gone(pid));
+}
+
+// ---- an engine that dies with no search in flight ----
+
+#[test]
+fn a_handshake_timeout_without_a_search_is_reported_as_died() {
+    let mut cfg = EngineConfig::new("/bin/cat", 11); // never says uciok
+    cfg.startup_timeout = Duration::from_millis(300);
+    let mut engine = Engine::start(cfg).unwrap();
+    assert_eq!(
+        engine.next_event(Duration::from_secs(5)),
+        Some(EngineEvent::Died {
+            failure: Failure::Hung
+        })
+    );
+    assert!(!engine.is_alive());
+    assert_eq!(engine.next_event(Duration::ZERO), None, "reported once");
+}
+
+#[test]
+fn an_exit_without_a_search_is_reported_as_died_and_marks_the_game_stopped() {
+    let (_fake, cfg) = Fake::new("true");
+    let mut engine = Engine::start(cfg).unwrap();
+    while !engine.ready() {
+        engine.next_event(Duration::from_millis(20));
+    }
+    // SAFETY: kill our own child while it is idle.
+    unsafe { libc::kill(engine.pid().unwrap() as libc::pid_t, libc::SIGKILL) };
+    let ev = engine.next_event(Duration::from_secs(5)).unwrap();
+    assert_eq!(
+        ev,
+        EngineEvent::Died {
+            failure: Failure::Crashed
+        }
+    );
+    let mut g = Game::new(White, 11);
+    assert_eq!(
+        apply_event(&mut g, &mut engine, ev),
+        Applied::Stopped(Failure::Crashed)
+    );
+    assert_eq!(g.engine(), EngineState::Stopped);
+    // After a restart the engine plays again.
+    engine.restart().unwrap();
+    g.engine_restarted();
+    assert!(engine.is_alive());
+}
+
+#[test]
+fn an_engine_that_died_after_its_game_ended_changes_nothing() {
+    let (_fake, cfg) = Fake::new("true");
+    let mut engine = Engine::start(cfg).unwrap();
+    let mut g = pending_game();
+    g.resign().unwrap();
+    let ev = EngineEvent::Died {
+        failure: Failure::Crashed,
+    };
+    assert_eq!(apply_event(&mut g, &mut engine, ev), Applied::Dropped);
+    assert_ne!(g.engine(), EngineState::Stopped);
 }
