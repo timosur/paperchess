@@ -165,7 +165,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
 
 ## 6. Touch screen: controller wiring and refresh marking
 
-- [ ] 6.1 Implement the backend controller loop (design decision 9): it owns the game state,
+- [x] 6.1 Implement the backend controller loop (design decision 9): it owns the game state,
   answers frontend commands over the AppLoad endpoint (types 1/2/3, JSON per design decision
   7) while engine searches run, saves after every game-changing command, and pushes state and
   events; it wires restore-on-start (the 4.2/4.3 loader) so a saved game continues with the
@@ -175,7 +175,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   mid-search (spec scenarios "Touch during thinking", "Commands are answered during search",
   "Illegal move rejected" end-to-end, "Moves accumulate" end-to-end, "App closed mid-game",
   "App crashed mid-game" — through the endpoint).
-- [ ] 6.2 Implement the frontend dirty-set marking: after a move only the changed squares,
+- [x] 6.2 Implement the frontend dirty-set marking: after a move only the changed squares,
   the move list and the status line are marked for redraw; qmltestrunner test asserts the
   dirty set for a quiet move (2 squares) and a castle (4 squares). This tests the app's
   refresh model, not the runtime's real partial refresh — that stays `Manual:` 10.12 (spec
