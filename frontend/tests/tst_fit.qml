@@ -40,14 +40,16 @@ TestCase {
         }
     }
 
-    function makeWindow(w, h) {
+    function makeWindow(w, h, screen) {
         const win = createTemporaryObject(windowComponent, testCase, {
                 "width": w,
                 "height": h
             });
         const main = win.children[0].item;
         verify(main !== null, "Main.qml did not load");
-        main.children[0].children[0].messageReceived(2, JSON.stringify(H.state({})));
+        main.children[0].children[0].messageReceived(2, JSON.stringify(H.state({
+                "screen": screen || "offline"
+            })));
         return win;
     }
 
@@ -159,5 +161,22 @@ TestCase {
         checkMove(win);
         // Windows made earlier still exist and overlap this one.
         checkEdgeTaps(954, 1696);
+    }
+
+    // The menu lies in the same scaled content, and a tap on it lands on the right button.
+    function test_the_menu_fills_the_scaled_content_and_takes_taps() {
+        const win = makeWindow(954, 1696, "menu");
+        const band = (1696 - 1872 * 954 / 1404) / 2;
+        const area = {
+            "x": 0,
+            "y": band,
+            "width": 954,
+            "height": 1696 - 2 * band
+        };
+        compare(outsideItems(win.children[0].item, win, area, []), []);
+        const fake = win.children[0].item.children[0];
+        tapSquare(win, "menu-start");
+        const sent = fake.children[0].sent.map(m => JSON.parse(m.contents)).filter(c => c.cmd === "newGame");
+        compare(sent.length, 1);
     }
 }

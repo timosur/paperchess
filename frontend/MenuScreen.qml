@@ -1,0 +1,251 @@
+// The first screen: the saved game, screen or Chessnut Air, and a new game (start-menu design
+// decision 6), laid out at 1404×1872. Parts that are missing leave their place empty, so that
+// nothing moves. It shows what the backend's state message says and sends commands; `backend` is
+// Backend.qml, or a stand-in in the tests.
+pragma ComponentBehavior: Bound
+import QtQuick
+import "Texts.js" as Texts
+
+Rectangle {
+    id: menu
+
+    property var backend: null
+
+    // The last state message, or null before the first one: then the buttons do nothing.
+    readonly property var gameState: backend && backend.state ? backend.state : null
+    readonly property bool ready: gameState !== null
+    // The menu is shown for every screen but the game's, and before the first state.
+    readonly property bool open: gameState === null || gameState.screen !== "offline"
+    readonly property bool gameOver: ready && gameState.gameOver === true
+    readonly property bool inProgress: ready && gameState.gameInProgress === true
+    readonly property bool hasGame: inProgress || gameOver
+    readonly property string boardState: ready && gameState.board ? gameState.board : "disconnected"
+    readonly property bool boardChosen: boardState !== "disconnected"
+    readonly property bool boardAvailable: ready && gameState.boardAvailable === true
+
+    // What the user chose for the new game: "white", "black" or "random", and a strength.
+    property string colour: "white"
+    property int strength: 11
+    // The choices are copied from the game once each time the menu opens, not with every state.
+    property bool seeded: false
+
+    visible: open
+    width: 1404
+    height: 1872
+    color: "white"
+
+    function seed(): void {
+        // From the state itself: the bindings above may not have caught up inside a change handler.
+        if (seeded || gameState === null || gameState.screen === "offline")
+            return;
+        seeded = true;
+        colour = gameState.userColour === "black" ? "black" : "white";
+        strength = gameState.strength;
+    }
+
+    onOpenChanged: {
+        seeded = false;
+        seed();
+    }
+    onGameStateChanged: seed()
+    Component.onCompleted: seed()
+
+    function send(command: var): void {
+        if (backend && ready)
+            backend.sendCommand(command);
+    }
+
+    function startGame(): void {
+        send({
+            "cmd": "newGame",
+            "colour": colour === "random" ? (Math.random() < 0.5 ? "white" : "black") : colour,
+            "strength": strength
+        });
+    }
+
+    Text {
+        objectName: "menuTitle"
+        x: 72
+        y: 60
+        width: 1260
+        height: 100
+        verticalAlignment: Text.AlignVCenter
+        font.pixelSize: 64
+        font.bold: true
+        text: Texts.menuTitle
+    }
+
+    // The saved game; its place stays empty when there is none.
+    ScreenButton {
+        objectName: "menu-continue"
+        visible: menu.hasGame
+        x: 72
+        y: 190
+        width: 1260
+        height: 200
+        active: menu.ready
+        label: (menu.gameOver ? Texts.menuLookAtLastGame : Texts.menuContinue) + "\n" + (menu.gameOver ? menu.gameState.status : Texts.continueLine(menu.gameState ? menu.gameState.opponent : "", menu.gameState ? menu.gameState.moves.length : 0))
+        onClicked: menu.send({
+                "cmd": "continueGame"
+            })
+    }
+
+    Text {
+        objectName: "menuHeadingPlayOn"
+        x: 72
+        y: 440
+        width: 1260
+        height: 50
+        verticalAlignment: Text.AlignVCenter
+        font.pixelSize: 40
+        text: Texts.menuPlayOn
+    }
+
+    ScreenButton {
+        objectName: "menu-screen"
+        x: 72
+        y: 500
+        width: 620
+        height: 140
+        active: menu.ready
+        chosen: !menu.boardChosen
+        label: Texts.menuScreen
+        onClicked: {
+            if (menu.boardChosen)
+                menu.send({
+                    "cmd": "disconnectBoard"
+                });
+        }
+    }
+
+    // Only where the tablet can switch the USB port (the role file exists).
+    ScreenButton {
+        objectName: "menu-board"
+        visible: menu.boardAvailable
+        x: 712
+        y: 500
+        width: 620
+        height: 140
+        active: menu.ready
+        chosen: menu.boardChosen
+        label: Texts.menuBoard + (menu.boardState === "connecting" ? "\n" + Texts.menuBoardConnecting : (menu.boardState === "connected" ? "\n" + Texts.menuBoardConnected : ""))
+        onClicked: {
+            if (!menu.boardChosen)
+                menu.send({
+                    "cmd": "connectBoard"
+                });
+        }
+    }
+
+    // A failed save, a damaged save, the USB port, the board: what does not stop play.
+    Text {
+        objectName: "menuNotice"
+        x: 72
+        y: 650
+        width: 1260
+        height: 50
+        elide: Text.ElideRight
+        verticalAlignment: Text.AlignVCenter
+        font.pixelSize: 28
+        minimumPixelSize: 22
+        fontSizeMode: Text.Fit
+        font.italic: true
+        text: menu.ready ? menu.gameState.notice : ""
+    }
+
+    Text {
+        objectName: "menuHeadingNewGame"
+        x: 72
+        y: 760
+        width: 1260
+        height: 50
+        verticalAlignment: Text.AlignVCenter
+        font.pixelSize: 40
+        text: Texts.menuNewGame
+    }
+
+    Repeater {
+        model: [
+            {
+                "name": "white",
+                "label": Texts.colourWhite
+            },
+            {
+                "name": "black",
+                "label": Texts.colourBlack
+            },
+            {
+                "name": "random",
+                "label": Texts.colourRandom
+            }
+        ]
+
+        ScreenButton {
+            id: colourButton
+
+            required property var modelData
+            required property int index
+
+            objectName: "choice-" + modelData.name
+            x: 72 + index * 427
+            y: 820
+            width: 406
+            height: 140
+            active: menu.ready
+            chosen: menu.colour === modelData.name
+            label: modelData.label
+            onClicked: menu.colour = modelData.name
+        }
+    }
+
+    Repeater {
+        model: Texts.levels
+
+        ScreenButton {
+            id: level
+
+            required property var modelData
+            required property int index
+
+            objectName: "level-" + modelData.label
+            x: 72 + index * 256
+            y: 990
+            width: 236
+            height: 140
+            active: menu.ready
+            chosen: menu.strength === modelData.strength
+            label: modelData.label
+            onClicked: menu.strength = modelData.strength
+        }
+    }
+
+    ScreenButton {
+        objectName: "menu-start"
+        x: 72
+        y: 1170
+        width: 1260
+        height: 160
+        active: menu.ready
+        label: Texts.start
+        onClicked: {
+            if (menu.inProgress)
+                confirmNewGame.visible = true;
+            else
+                menu.startGame();
+        }
+    }
+
+    ConfirmDialog {
+        id: confirmNewGame
+
+        objectName: "confirmNewGame"
+        anchors.fill: parent
+        question: Texts.confirmNewGame
+        yesLabel: Texts.confirmNewGameYes
+        onAccepted: {
+            visible = false;
+            menu.startGame();
+        }
+        onCancelled: visible = false
+    }
+}

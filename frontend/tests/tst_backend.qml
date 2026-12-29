@@ -211,6 +211,22 @@ TestCase {
         }
     }
 
+    // Spec scenario "Unknown screen"
+    function test_an_unknown_screen_becomes_the_menu() {
+        const backend = makeBackend();
+        const loader = loaderOf(backend);
+        for (const [value, want] of [["menu", "menu"], ["offline", "offline"], ["lichess", "menu"], ["", "menu"], [3, "menu"], [null, "menu"], [["offline"], "menu"]]) {
+            loader.messageReceived(2, JSON.stringify(H.state({
+                        "screen": value
+                    })));
+            compare(backend.state.screen, want, JSON.stringify(value));
+        }
+        const bare = H.state({});
+        delete bare.screen;
+        loader.messageReceived(2, JSON.stringify(bare));
+        compare(backend.state.screen, "menu");
+    }
+
     function test_a_good_state_passes_through_unchanged() {
         const backend = makeBackend();
         const loader = loaderOf(backend);

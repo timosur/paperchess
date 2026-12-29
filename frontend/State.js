@@ -62,6 +62,7 @@ function sanitize(value) {
         return null;
     var sides = ["white", "black"];
     return {
+        "screen": oneOf(value.screen, ["menu", "offline"], "menu"),
         "fen": typeof value.fen === "string" && FEN.test(value.fen) ? value.fen : START_FEN,
         "orientation": oneOf(value.orientation, sides, "white"),
         "turn": oneOf(value.turn, sides, "white"),
