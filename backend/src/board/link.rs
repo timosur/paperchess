@@ -132,6 +132,9 @@ impl BoardLink {
         self.host_failed = false;
         match self.role.host() {
             Ok(()) => {
+                // The port is in `host` because the user asked: a `gadget` that was still to be
+                // written must not switch it back during this connect.
+                self.gadget_pending = false;
                 self.phase = Phase::Connecting {
                     since: Instant::now(),
                 };

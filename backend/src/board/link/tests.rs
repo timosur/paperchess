@@ -378,3 +378,23 @@ fn a_failing_start_message_or_light_write_is_a_disconnect() {
     assert_eq!(role.get(), "gadget");
     assert!(!link.write(&[1]), "no board, nothing written");
 }
+
+#[test]
+fn a_pending_gadget_does_not_switch_the_port_back_during_a_connect_the_user_asked_for() {
+    let path = std::env::temp_dir().join(format!("pc-role-pending-{}", std::process::id()));
+    let _ = fs::remove_file(&path);
+    let mut link = BoardLink::new(UsbRole::new(&path), Box::new(FakeOpener::new()), LONG);
+    assert!(link.gadget_pending());
+    fs::write(&path, "x").unwrap();
+    link.connect();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "host");
+    assert!(!link.gadget_pending());
+    std::thread::sleep(RETRY_GADGET + Duration::from_millis(50));
+    link.poll();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "host",
+        "no retry switched it back"
+    );
+    let _ = fs::remove_file(&path);
+}
