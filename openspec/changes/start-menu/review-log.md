@@ -11,7 +11,7 @@ Section 1 (tasks 1.1–1.3) was built by Dark Factory task PAPER-13 (PR #5) and 
 
 ## Round 1 (2026-12-29)
 
-- Implementer: section 2: 284f8a4..e7d8734, tasks 7/19, make check pass (sandbox image); section 3: 5fa64cc..cc09de3, tasks 12/19, make check pass
+- Implementer: section 2: 284f8a4..e7d8734, tasks 7/19, make check pass (sandbox image); section 3: 5fa64cc..cc09de3, tasks 12/19, make check pass; sections 4–5: d884fe7..bfa1173, tasks 16/19 (6.x manual), make check + test-gates pass
 - Reviewed: f9c3ecd...HEAD
 
 | ID | Axis | Class | Where | Finding | Status |
