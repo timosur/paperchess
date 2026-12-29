@@ -13,8 +13,18 @@ fresh_copy() {
   rm -rf "$work/tree"
   mkdir "$work/tree"
   tar -C "$root" --exclude=./backend/target --exclude=./.git --exclude=./dist -cf - . | tar -C "$work/tree" -xf -
-  # Share the build cache so the copies do not rebuild every dependency.
-  export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$root/backend/target}
+  # The copy builds into its own target directory, started from a copy of the warm one so that
+  # the dependencies are not rebuilt. Nothing is ever written back: a shared target directory
+  # would keep test binaries of this deleted copy (their CARGO_MANIFEST_DIR points here).
+  if [ ! -d "$work/target" ]; then
+    mkdir "$work/target"
+    src=${CARGO_TARGET_DIR:-$root/backend/target}
+    if [ -d "$src" ]; then cp -a "$src/." "$work/target/"; fi
+    # Cargo treats the copy as the same package and would reuse its binaries, with this tree's
+    # path baked in: rebuild the package itself, keep the dependencies.
+    (cd "$work/tree/backend" && CARGO_TARGET_DIR=$work/target cargo clean -p paperchess >/dev/null 2>&1)
+  fi
+  export CARGO_TARGET_DIR=$work/target
 }
 
 # expect_fail <name> <gate> <pattern in output>
