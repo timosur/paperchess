@@ -1,0 +1,210 @@
+use super::*;
+use crate::board::device::{FakeDevice, FakeOpener, FakeState, Step};
+use std::cell::RefCell;
+use std::fs;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+struct Role(PathBuf);
+
+impl Role {
+    fn new(initial: &str) -> Role {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("pc-role-{}-{n}", std::process::id()));
+        fs::write(&path, initial).unwrap();
+        Role(path)
+    }
+
+    fn get(&self) -> String {
+        fs::read_to_string(&self.0).unwrap()
+    }
+
+    fn usb(&self) -> UsbRole {
+        UsbRole::new(&self.0)
+    }
+}
+
+impl Drop for Role {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// An opener the test keeps a handle of.
+#[derive(Clone)]
+struct Shared(Rc<RefCell<FakeOpener>>);
+
+impl DeviceOpener for Shared {
+    fn open(&mut self) -> Result<Box<dyn BoardDevice>, DeviceError> {
+        self.0.borrow_mut().open()
+    }
+}
+
+fn link(role: &Role, wait: Duration) -> (BoardLink, Shared) {
+    let opener = Shared(Rc::new(RefCell::new(FakeOpener::new())));
+    (
+        BoardLink::new(role.usb(), Box::new(opener.clone()), wait),
+        opener,
+    )
+}
+
+fn board(opener: &Shared) -> Arc<Mutex<FakeState>> {
+    let (device, state) = FakeDevice::new();
+    opener.0.borrow_mut().devices.push_back(device);
+    state
+}
+
+const LONG: Duration = Duration::from_secs(60);
+
+// Spec scenario "Start after a crash"
+#[test]
+fn the_port_is_gadget_at_start_whatever_was_left() {
+    let role = Role::new("host");
+    let (link, _) = link(&role, LONG);
+    assert_eq!(role.get(), "gadget");
+    assert_eq!(link.phase(), Phase::Disconnected);
+}
+
+#[test]
+fn a_role_file_that_cannot_be_written_is_not_fatal() {
+    let missing = UsbRole::new("/nonexistent-dir/role");
+    let mut link = BoardLink::new(missing, Box::new(FakeOpener::new()), LONG);
+    link.connect();
+    assert_eq!(
+        link.phase(),
+        Phase::Disconnected,
+        "no host: nothing to wait for"
+    );
+    link.disconnect();
+    link.shutdown();
+}
+
+// Spec scenario "User connects the board" (the port half; the text is in the controller tests)
+#[test]
+fn connecting_writes_host_and_waits_for_the_board() {
+    let role = Role::new("gadget");
+    let (mut link, _) = link(&role, LONG);
+    link.connect();
+    assert_eq!(role.get(), "host");
+    assert!(matches!(link.phase(), Phase::Connecting { .. }));
+    // The board is not there yet: still waiting, nothing changed.
+    assert!(!link.poll());
+    assert!(matches!(link.phase(), Phase::Connecting { .. }));
+    assert_eq!(role.get(), "host");
+}
+
+#[test]
+fn the_board_that_appears_is_asked_to_send_and_the_first_report_connects() {
+    let role = Role::new("gadget");
+    let (mut link, opener) = link(&role, LONG);
+    link.connect();
+    let state = board(&opener);
+    assert!(!link.poll(), "opened, nothing reported yet");
+    assert_eq!(state.lock().unwrap().written, [START_SENDING.to_vec()]);
+    state.lock().unwrap().reports.push_back(vec![1; 34]);
+    assert!(link.poll());
+    assert_eq!(link.phase(), Phase::Connected);
+    assert_eq!(role.get(), "host");
+    assert!(!link.poll());
+}
+
+#[test]
+fn connect_while_connecting_or_connected_does_nothing() {
+    let role = Role::new("gadget");
+    let (mut link, opener) = link(&role, LONG);
+    link.connect();
+    let Phase::Connecting { since } = link.phase() else {
+        panic!()
+    };
+    link.connect();
+    assert_eq!(link.phase(), Phase::Connecting { since });
+    let state = board(&opener);
+    state.lock().unwrap().reports.push_back(vec![1; 34]);
+    link.poll();
+    link.connect();
+    assert_eq!(link.phase(), Phase::Connected);
+}
+
+#[test]
+fn disconnect_releases_the_device_and_writes_gadget() {
+    let role = Role::new("gadget");
+    let (mut link, opener) = link(&role, LONG);
+    link.connect();
+    let state = board(&opener);
+    state.lock().unwrap().reports.push_back(vec![1; 34]);
+    link.poll();
+    link.disconnect();
+    assert!(state.lock().unwrap().closed);
+    assert_eq!(role.get(), "gadget");
+    assert_eq!(link.phase(), Phase::Disconnected);
+    assert!(link.poll_fd().is_none());
+}
+
+// Spec scenario "Board unplugged" (the port and the phase), and "Device errors map to disconnect"
+#[test]
+fn a_device_error_at_any_point_is_a_disconnect_with_gadget() {
+    for (read, write) in [(Some(Step::Reap), None), (None, Some(Step::Write))] {
+        let role = Role::new("gadget");
+        let (mut link, opener) = link(&role, LONG);
+        link.connect();
+        let state = board(&opener);
+        state.lock().unwrap().fail_next_write = write;
+        if read.is_some() {
+            link.poll();
+            state.lock().unwrap().reports.push_back(vec![1; 34]);
+            link.poll();
+            assert_eq!(link.phase(), Phase::Connected);
+            state.lock().unwrap().fail_next_read = read;
+        }
+        assert!(link.poll(), "the change is reported");
+        assert_eq!(link.phase(), Phase::Disconnected);
+        assert_eq!(role.get(), "gadget");
+        assert!(state.lock().unwrap().closed);
+    }
+}
+
+#[test]
+fn a_board_that_never_appears_ends_in_gadget_after_the_wait() {
+    let role = Role::new("gadget");
+    let (mut link, _) = link(&role, Duration::from_millis(30));
+    link.connect();
+    assert!(!link.poll());
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(link.poll());
+    assert_eq!(link.phase(), Phase::Disconnected);
+    assert_eq!(role.get(), "gadget");
+}
+
+#[test]
+fn a_board_found_but_silent_ends_in_gadget_after_the_wait() {
+    let role = Role::new("gadget");
+    let (mut link, opener) = link(&role, Duration::from_millis(30));
+    link.connect();
+    let state = board(&opener);
+    assert!(!link.poll());
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(link.poll());
+    assert_eq!(link.phase(), Phase::Disconnected);
+    assert_eq!(role.get(), "gadget");
+    assert!(state.lock().unwrap().closed);
+}
+
+#[test]
+fn shutdown_and_drop_leave_gadget() {
+    let role = Role::new("gadget");
+    let (mut l, opener) = link(&role, LONG);
+    l.connect();
+    let state = board(&opener);
+    l.poll();
+    l.shutdown();
+    assert_eq!(role.get(), "gadget");
+    assert!(state.lock().unwrap().closed);
+
+    let (mut l, _) = link(&role, LONG);
+    l.connect();
+    assert_eq!(role.get(), "host");
+    drop(l);
+    assert_eq!(role.get(), "gadget");
+}

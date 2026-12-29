@@ -33,6 +33,12 @@ fn settings(dir: &Dir) -> Settings {
         engine_path: PathBuf::from("/bin/bash"),
         engine_args: fake_engine(),
         movetime_ms: Some(100),
+        role_path: dir.0.join("role"),
+        usb: UsbPaths {
+            sysfs: dir.0.join("sys"),
+            devfs: dir.0.join("dev"),
+        },
+        board_wait: Duration::from_secs(60),
     }
 }
 
@@ -653,4 +659,150 @@ fn a_board_move_after_the_game_is_over_is_refused() {
     let before = c.state();
     assert!(!c.board_move(&board_move("g6g7", false)));
     assert_eq!(c.state(), before);
+}
+
+// ---- the board connection (tasks 8.1–8.3) ----
+
+mod board_link {
+    use super::*;
+    use crate::board::device::{FakeDevice, FakeOpener, FakeState, Step};
+    use std::sync::{Arc, Mutex};
+
+    fn started(dir: &Dir, opener: FakeOpener) -> Controller {
+        fs::create_dir_all(&dir.0).unwrap();
+        fs::write(dir.0.join("role"), "host").unwrap();
+        Controller::with_opener(settings(dir), Box::new(opener))
+    }
+
+    fn role(dir: &Dir) -> String {
+        fs::read_to_string(dir.0.join("role")).unwrap()
+    }
+
+    fn opener_with_board() -> (FakeOpener, Arc<Mutex<FakeState>>) {
+        let (device, state) = FakeDevice::new();
+        let mut opener = FakeOpener::new();
+        opener.devices.push_back(device);
+        (opener, state)
+    }
+
+    // Spec scenario "Start after a crash"
+    #[test]
+    fn the_port_is_gadget_before_the_first_command() {
+        let dir = Dir::new();
+        let c = started(&dir, FakeOpener::new());
+        assert_eq!(role(&dir), "gadget");
+        assert_eq!(c.state()["board"], "disconnected");
+        assert_eq!(c.status_text(), texts::BOARD_DISCONNECTED);
+    }
+
+    // Spec scenario "User connects the board" (the status text)
+    #[test]
+    fn connect_board_writes_host_and_shows_connecting_until_positions_arrive() {
+        let dir = Dir::new();
+        let (opener, state) = opener_with_board();
+        let mut c = started(&dir, opener);
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        assert_eq!(role(&dir), "host");
+        assert_eq!(c.state()["board"], "connecting");
+        assert_eq!(c.status_text(), "Connecting to the board…");
+        assert!(!c.poll_board(), "opened, no position yet");
+        assert_eq!(c.status_text(), "Connecting to the board…");
+        state.lock().unwrap().reports.push_back(vec![1; 34]);
+        assert!(c.poll_board());
+        assert_eq!(c.state()["board"], "connected");
+        assert_ne!(c.status_text(), texts::BOARD_CONNECTING);
+    }
+
+    #[test]
+    fn disconnect_board_releases_the_device_and_writes_gadget() {
+        let dir = Dir::new();
+        let (opener, state) = opener_with_board();
+        let mut c = started(&dir, opener);
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        c.poll_board();
+        cmd(&mut c, json!({"cmd": "disconnectBoard"}));
+        assert_eq!(role(&dir), "gadget");
+        assert!(state.lock().unwrap().closed);
+        assert_eq!(c.state()["board"], "disconnected");
+        assert_eq!(c.status_text(), texts::BOARD_DISCONNECTED);
+    }
+
+    // Spec scenario "Board unplugged": the game goes on by touch.
+    #[test]
+    fn a_board_unplugged_mid_game_leaves_gadget_the_text_and_a_playable_game() {
+        let dir = Dir::new();
+        let (opener, state) = opener_with_board();
+        let mut c = started(&dir, opener);
+        new_game(&mut c, "white", 11);
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        state.lock().unwrap().reports.push_back(vec![1; 34]);
+        c.poll_board();
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() >= 2);
+        let before = c.game().fen();
+        state.lock().unwrap().fail_next_read = Some(Step::Reap);
+        assert!(c.poll_board());
+        assert_eq!(role(&dir), "gadget");
+        assert_eq!(c.status_text(), "Board is not connected. Touch play works.");
+        assert_eq!(c.game().fen(), before, "the game is untouched");
+        mv(&mut c, "g1", "f3");
+        assert_eq!(c.game().moves().len(), 3, "still playable by touch");
+    }
+
+    #[test]
+    fn a_board_that_does_not_appear_in_time_ends_in_gadget_and_the_text() {
+        let dir = Dir::new();
+        fs::create_dir_all(&dir.0).unwrap();
+        fs::write(dir.0.join("role"), "host").unwrap();
+        let mut s = settings(&dir);
+        s.board_wait = Duration::from_millis(50);
+        let mut c = Controller::with_opener(s, Box::new(FakeOpener::new()));
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        assert_eq!(role(&dir), "host");
+        std::thread::sleep(Duration::from_millis(80));
+        assert!(c.poll_board());
+        assert_eq!(role(&dir), "gadget");
+        assert_eq!(c.status_text(), texts::BOARD_DISCONNECTED);
+    }
+
+    #[test]
+    fn a_role_file_that_cannot_be_written_does_not_stop_the_app() {
+        let dir = Dir::new();
+        fs::create_dir_all(&dir.0).unwrap();
+        // No role file at all.
+        let mut c = Controller::with_opener(settings(&dir), Box::new(FakeOpener::new()));
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        assert_eq!(c.state()["board"], "disconnected");
+        mv(&mut c, "e2", "e4");
+        assert_eq!(c.game().moves().len(), 1);
+    }
+
+    #[test]
+    fn thinking_wins_over_connecting_in_the_status() {
+        let dir = Dir::new();
+        let mut c = started(&dir, FakeOpener::new());
+        new_game(&mut c, "white", 11);
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        mv(&mut c, "e2", "e4");
+        assert_eq!(c.status_text(), texts::THINKING);
+    }
+
+    // The one exit path: gadget, the device released, the engine killed, the game saved.
+    #[test]
+    fn shutdown_writes_gadget_releases_the_board_kills_the_engine_and_saves() {
+        let dir = Dir::new();
+        let (opener, state) = opener_with_board();
+        let mut c = started(&dir, opener);
+        new_game(&mut c, "white", 11);
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        c.poll_board();
+        mv(&mut c, "e2", "e4");
+        c.shutdown();
+        assert_eq!(role(&dir), "gadget");
+        assert!(state.lock().unwrap().closed);
+        assert!(c.engine.is_none());
+        c.shutdown(); // again: nothing breaks
+        let saved = crate::save::load(&dir.0);
+        assert!(matches!(saved, Loaded::Restored { .. }));
+    }
 }

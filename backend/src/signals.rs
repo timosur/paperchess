@@ -89,3 +89,34 @@ impl Drop for Signals {
         WRITE_FD.store(-1, Ordering::Relaxed);
     }
 }
+
+/// Whether the parent has already gone, judged from the parent pid read before and after
+/// `prctl` (a parent that dies in between is seen by the change), and the pid the starter says
+/// it is (`PAPERCHESS_PARENT`, for tests: a process cannot easily lose its parent on cue).
+/// Init (pid 1) is no parent: a process whose parent died is handed to it.
+pub fn judge_parent(before: i32, after: i32, expected: Option<i32>) -> bool {
+    after != before || after <= 1 || expected.is_some_and(|pid| pid != after)
+}
+
+/// Ask the kernel for SIGTERM when the parent process dies (the wrapper that AppLoad closes or
+/// kills), then report whether it is gone already: the signal is only sent for a death after
+/// the request. Call it first thing in `main`, on the main thread, before any other thread
+/// starts: the request is per thread, and the parent's death counts only once.
+pub fn die_with_parent() -> bool {
+    // SAFETY: `getppid` has no arguments and cannot fail.
+    let before = unsafe { libc::getppid() };
+    // SAFETY: PR_SET_PDEATHSIG takes the signal number as its one argument.
+    let set = unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM as libc::c_ulong) };
+    if set != 0 {
+        eprintln!(
+            "paperchess: PR_SET_PDEATHSIG failed: {}",
+            io::Error::last_os_error()
+        );
+    }
+    // SAFETY: as above.
+    let after = unsafe { libc::getppid() };
+    let expected = std::env::var("PAPERCHESS_PARENT")
+        .ok()
+        .and_then(|v| v.parse::<i32>().ok());
+    judge_parent(before, after, expected)
+}

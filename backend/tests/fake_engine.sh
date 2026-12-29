@@ -5,6 +5,8 @@
 # `position` and `go` line it gets. A position it does not know gets no answer at all.
 fen=""
 LOG="${1:-/dev/null}"
+# A test that checks no engine is left behind asks for its pid.
+[ -n "$FAKE_ENGINE_PIDFILE" ] && echo $$ > "$FAKE_ENGINE_PIDFILE"
 while IFS= read -r line; do
   case "$line" in
     uci) echo "id name Fake"; echo uciok;;

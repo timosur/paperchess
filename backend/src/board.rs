@@ -7,5 +7,6 @@
 //!   mismatch of board and game.
 
 pub mod device;
+pub mod link;
 pub mod position;
 pub mod recognition;

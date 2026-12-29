@@ -10,7 +10,7 @@
 use std::ffi::CString;
 use std::fmt;
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 
 /// Largest message AppLoad allows, in bytes.
 pub const MAX_MESSAGE_LENGTH: usize = 10 * 1024 * 1024;
@@ -64,6 +64,12 @@ impl From<io::Error> for Error {
 
 pub struct Endpoint {
     fd: OwnedFd,
+}
+
+impl AsRawFd for Endpoint {
+    fn as_raw_fd(&self) -> RawFd {
+        self.fd.as_raw_fd()
+    }
 }
 
 impl Endpoint {

@@ -12,6 +12,8 @@
 //! out (design decision 9).
 
 use std::ffi::OsString;
+use std::io;
+use std::os::fd::{AsRawFd, RawFd};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -20,13 +22,17 @@ use serde_json::{json, Value};
 use shakmaty::Color;
 
 use crate::appload::{Endpoint, Error as AppError, Event};
+use crate::board::device::{DeviceOpener, UsbPaths, UsbfsOpener};
+use crate::board::link::{BoardLink, Phase, DEFAULT_BOARD_WAIT};
 use crate::engine::{
     apply_event, available_engine, cleanup_if_over, request_pending, Applied, Engine, EngineConfig,
     Level, DEFAULT_ENGINE_PATH,
 };
 use crate::game::{EngineState, Game, Status};
 use crate::save::{self, Loaded};
+use crate::signals::{self, Signals};
 use crate::texts;
+use crate::usb_role::UsbRole;
 
 #[cfg(test)]
 mod tests;
@@ -41,6 +47,9 @@ const MAX_WAIT: Duration = Duration::from_millis(100);
 /// The range `PAPERCHESS_MOVETIME_MS` is clamped to.
 pub const MIN_MOVETIME_MS: u64 = 50;
 pub const MAX_MOVETIME_MS: u64 = 10_000;
+/// The range `PAPERCHESS_BOARD_WAIT_MS` is clamped to.
+pub const MIN_BOARD_WAIT_MS: u64 = 50;
+pub const MAX_BOARD_WAIT_MS: u64 = 60_000;
 
 /// Commands are short; anything longer is not one.
 const MAX_COMMAND_BYTES: usize = 4096;
@@ -56,12 +65,21 @@ const MAX_COMMAND_BYTES: usize = 4096;
 ///   `bash`;
 /// - `PAPERCHESS_MOVETIME_MS`: the engine's time per move, in milliseconds (default 3000), clamped
 ///   to 50–10000.
+///   to 50–10000;
+/// - `PAPERCHESS_USB_ROLE`: the role file of the USB port (default [`crate::usb_role::DEFAULT_ROLE_PATH`]);
+/// - `PAPERCHESS_USB_SYSFS`, `PAPERCHESS_USB_DEVFS`: where the board is looked for (defaults
+///   `/sys/bus/usb/devices` and `/dev/bus/usb`);
+/// - `PAPERCHESS_BOARD_WAIT_MS`: how long the board has to appear after `connectBoard` (default
+///   10000), clamped to 50–60000.
 #[derive(Debug, Clone)]
 pub struct Settings {
     pub data_dir: PathBuf,
     pub engine_path: PathBuf,
     pub engine_args: Vec<OsString>,
     pub movetime_ms: Option<u64>,
+    pub role_path: PathBuf,
+    pub usb: UsbPaths,
+    pub board_wait: Duration,
 }
 
 impl Settings {
@@ -78,6 +96,12 @@ impl Settings {
             movetime_ms: var("PAPERCHESS_MOVETIME_MS")
                 .and_then(|v| v.to_str().and_then(|s| s.parse::<u64>().ok()))
                 .map(|ms| ms.clamp(MIN_MOVETIME_MS, MAX_MOVETIME_MS)),
+            role_path: UsbRole::from_env().path().to_path_buf(),
+            usb: UsbPaths::from_env(),
+            board_wait: var("PAPERCHESS_BOARD_WAIT_MS")
+                .and_then(|v| v.to_str().and_then(|s| s.parse::<u64>().ok()))
+                .map(|ms| Duration::from_millis(ms.clamp(MIN_BOARD_WAIT_MS, MAX_BOARD_WAIT_MS)))
+                .unwrap_or(DEFAULT_BOARD_WAIT),
         }
     }
 }
@@ -93,12 +117,28 @@ pub struct Controller {
     /// The user's last move came from the board as a queen promotion by default: the square of
     /// the queen and its piece, until the game changes (or the screen corrects it).
     correction: Option<(String, char)>,
+    /// The USB role, the board device and where the connection stands.
+    board: BoardLink,
 }
 
 impl Controller {
     /// Restore the saved game (or start a new one) and start the engine when the game needs it.
     /// Call it on the thread that will run the loop.
     pub fn new(settings: Settings) -> Controller {
+        let opener = Box::new(UsbfsOpener {
+            paths: settings.usb.clone(),
+        });
+        Controller::with_opener(settings, opener)
+    }
+
+    /// [`Controller::new`] with another way to open the board (tests). The port is put in
+    /// `gadget` before anything else.
+    pub fn with_opener(settings: Settings, opener: Box<dyn DeviceOpener>) -> Controller {
+        let board = BoardLink::new(
+            UsbRole::new(&settings.role_path),
+            opener,
+            settings.board_wait,
+        );
         let (game, notice) = match save::load(&settings.data_dir) {
             Loaded::Restored { game, message } => (game, message),
             Loaded::NewGame { message } => (save::default_game(), message),
@@ -110,6 +150,7 @@ impl Controller {
             startup_notice: notice,
             save_failed: false,
             correction: None,
+            board,
         };
         // The crash-after-the-user's-move case: the engine's turn after a restore.
         c.settle();
@@ -236,10 +277,8 @@ impl Controller {
             }
             "flip" => self.game.flip(),
             "restartEngine" => self.restart_engine(),
-            // The board comes with sections 7 and 8.
-            "connectBoard" | "disconnectBoard" => {
-                eprintln!("paperchess: ignored `{cmd}`: no board support yet")
-            }
+            "connectBoard" => self.board.connect(),
+            "disconnectBoard" => self.board.disconnect(),
             other => eprintln!("paperchess: ignored the unknown command {:?}", short(other)),
         }
     }
@@ -347,6 +386,27 @@ impl Controller {
         }
     }
 
+    /// Look at the board; `true` when the connection changed.
+    pub fn poll_board(&mut self) -> bool {
+        self.board.poll()
+    }
+
+    /// The board device's descriptor for the loop's `poll`, when one is open.
+    pub fn board_fd(&self) -> Option<std::os::fd::RawFd> {
+        self.board.poll_fd()
+    }
+
+    /// The one exit path (signal, socket closed, terminate message, a failing socket), in this
+    /// order: the USB port to `gadget`, the board released, the engine killed, the game saved.
+    /// Safe to call again.
+    pub fn shutdown(&mut self) {
+        self.board.shutdown();
+        if let Some(mut engine) = self.engine.take() {
+            engine.kill();
+        }
+        self.save_now();
+    }
+
     /// How long the loop may wait for the socket.
     pub fn wait(&self) -> Duration {
         match self.engine.as_ref().and_then(Engine::due_in) {
@@ -373,7 +433,12 @@ impl Controller {
         if self.game.engine() == EngineState::Thinking {
             return texts::THINKING;
         }
-        texts::BOARD_DISCONNECTED
+        match self.board.phase() {
+            Phase::Connecting { .. } => texts::BOARD_CONNECTING,
+            // 8.6 adds the board texts of a connected board; until then there is none.
+            Phase::Connected => "",
+            Phase::Disconnected => texts::BOARD_DISCONNECTED,
+        }
     }
 
     /// The state message (design decision 9).
@@ -409,7 +474,11 @@ impl Controller {
                 EngineState::Thinking => "thinking",
                 EngineState::Stopped => "stopped",
             },
-            "board": "disconnected",
+            "board": match self.board.phase() {
+                Phase::Disconnected => "disconnected",
+                Phase::Connecting { .. } => "connecting",
+                Phase::Connected => "connected",
+            },
             "boardWait": "none",
             "mismatchSquares": [],
             "gameInProgress": in_progress,
@@ -430,7 +499,31 @@ fn send_state(endpoint: &mut Endpoint, controller: &Controller) -> Result<(), Ap
 }
 
 /// Entry point of the backend: `socket_path` is argv[1], given by AppLoad.
+///
+/// The order is the safety of the USB port: the signal handlers and the request to die with the
+/// parent come first (on the main thread, before any other thread), then `gadget` is written,
+/// before anything else that could fail.
 pub fn run(socket_path: Option<String>) -> ExitCode {
+    let signals = match Signals::install() {
+        Ok(s) => Some(s),
+        Err(e) => {
+            eprintln!("paperchess: signal handlers not installed: {e}");
+            None
+        }
+    };
+    let parent_gone = signals::die_with_parent();
+    let settings = Settings::from_env();
+    if let Err(e) = UsbRole::new(&settings.role_path).gadget() {
+        eprintln!(
+            "paperchess: could not write gadget to the USB role: {}",
+            e.kind()
+        );
+    }
+    if parent_gone {
+        // The wrapper is gone: nobody is there to talk to, and no game is loaded yet.
+        eprintln!("paperchess: the parent process is gone; exiting");
+        return ExitCode::SUCCESS;
+    }
     let Some(path) = socket_path else {
         eprintln!("usage: entry <socket path>");
         return ExitCode::from(2);
@@ -442,36 +535,101 @@ pub fn run(socket_path: Option<String>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut controller = Controller::new(Settings::from_env());
-    let code = serve(&mut endpoint, &mut controller);
-    // The exit path: the last save, then the engine goes with the controller.
-    // 8.3 hooks in here: put the USB port back to `gadget` before returning.
-    controller.save_now();
-    drop(controller);
+    let mut controller = Controller::new(settings);
+    let code = serve(&mut endpoint, &mut controller, signals.as_ref());
+    controller.shutdown();
     code
 }
 
-/// The loop; returns when the socket closes, AppLoad says terminate, or the socket fails.
-pub fn serve(endpoint: &mut Endpoint, controller: &mut Controller) -> ExitCode {
+/// What one wait found.
+#[derive(Default)]
+struct Ready {
+    socket: bool,
+    signal: bool,
+}
+
+/// Wait for the socket, the signal pipe and the board device (a completed transfer makes a usbfs
+/// descriptor writable), at most `timeout`. The board needs no answer here: it only wakes the
+/// loop, which looks at the board every round.
+fn wait_for(
+    socket: RawFd,
+    signal: Option<RawFd>,
+    device: Option<RawFd>,
+    timeout: Duration,
+) -> io::Result<Ready> {
+    let mut fds = vec![libc::pollfd {
+        fd: socket,
+        events: libc::POLLIN,
+        revents: 0,
+    }];
+    if let Some(fd) = signal {
+        fds.push(libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        });
+    }
+    if let Some(fd) = device {
+        fds.push(libc::pollfd {
+            fd,
+            events: libc::POLLOUT,
+            revents: 0,
+        });
+    }
+    let ms = timeout.as_millis().min(i32::MAX as u128) as libc::c_int;
     loop {
-        match endpoint.wait_readable(controller.wait()) {
-            Ok(true) => match endpoint.try_recv() {
-                // Only an empty packet was there: the engine still gets its look.
-                Ok(None) => {
-                    if controller.poll_engine() && send_state(endpoint, controller).is_err() {
-                        return ExitCode::SUCCESS;
-                    }
-                }
+        // SAFETY: `fds` is a valid array of `fds.len()` pollfds.
+        let r = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, ms) };
+        if r >= 0 {
+            return Ok(Ready {
+                socket: fds[0].revents != 0,
+                signal: signal.is_some() && fds[1].revents != 0,
+            });
+        }
+        let e = io::Error::last_os_error();
+        if e.kind() != io::ErrorKind::Interrupted {
+            return Err(e);
+        }
+    }
+}
+
+/// The loop; returns when the socket closes, AppLoad says terminate, a signal arrives or the
+/// socket fails. The caller runs [`Controller::shutdown`] after it, so every way out is one
+/// path.
+pub fn serve(
+    endpoint: &mut Endpoint,
+    controller: &mut Controller,
+    signals: Option<&Signals>,
+) -> ExitCode {
+    loop {
+        let ready = match wait_for(
+            endpoint.as_raw_fd(),
+            signals.map(Signals::fd),
+            controller.board_fd(),
+            controller.wait(),
+        ) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("appload: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        if ready.signal && signals.is_some_and(Signals::take) {
+            return ExitCode::SUCCESS;
+        }
+        // Whatever the socket brings, the engine and the board get their look; one state
+        // goes out if anything changed or a command came.
+        let mut send = false;
+        if ready.socket {
+            match endpoint.try_recv() {
+                Ok(None) => {}
                 Ok(Some(Event::Message { kind, contents })) => {
                     if kind == TYPE_COMMAND {
                         controller.handle_command(&contents);
                     } else {
                         eprintln!("paperchess: ignored a message of type {kind}");
                     }
-                    controller.poll_engine();
-                    if send_state(endpoint, controller).is_err() {
-                        return ExitCode::SUCCESS;
-                    }
+                    send = true;
                 }
                 Ok(Some(Event::Terminate)) | Ok(Some(Event::Closed)) => return ExitCode::SUCCESS,
                 Ok(Some(Event::Log { kind, .. })) => eprintln!("appload: system message {kind}"),
@@ -480,16 +638,12 @@ pub fn serve(endpoint: &mut Endpoint, controller: &mut Controller) -> ExitCode {
                     eprintln!("appload: {e}");
                     return ExitCode::FAILURE;
                 }
-            },
-            Ok(false) => {
-                if controller.poll_engine() && send_state(endpoint, controller).is_err() {
-                    return ExitCode::SUCCESS;
-                }
             }
-            Err(e) => {
-                eprintln!("appload: {e}");
-                return ExitCode::FAILURE;
-            }
+        }
+        send |= controller.poll_engine();
+        send |= controller.poll_board();
+        if send && send_state(endpoint, controller).is_err() {
+            return ExitCode::SUCCESS;
         }
     }
 }
