@@ -37,10 +37,15 @@ The local engine process SHALL NOT run, and SHALL NOT be started, while the cont
 
 #### Scenario: The lock ends
 
-- **WHEN** the lock limit of the marker passes while the app waits for a connection
+- **WHEN** the lock time of the marker reaches the limit while the app waits for a connection and the deadline check cannot confirm the game is running
 - **THEN** the marker is deleted and, after `Done`, the engine is started and asked for the pending reply
 
 #### Scenario: Offline commands are refused
 
 - **WHEN** `newGame`, `takeBack` or `restartEngine` arrive in a Lichess mode
 - **THEN** they are refused and no engine is started
+
+#### Scenario: The lock stays while the game is still listed
+
+- **WHEN** the lock time of the marker reaches the limit and `account/playing` still lists the game
+- **THEN** the engine is not started and stays off until the server ends the game

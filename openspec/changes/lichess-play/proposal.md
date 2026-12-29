@@ -38,8 +38,7 @@ out.
   Mismatches, the opponent's move (lights) and unplugging work as offline.
 - **Leaving and the lock-out escape** (`lichess-game`, `saved-game`): a running seek or game
   cannot be left for offline play. A `seeking` marker expires after 25 minutes and a `game`
-  marker when the server confirms the end or both clocks could have run out (computed from the
-  stored start time, time and increment, with a cap), with no network call needed.
+  marker when the server confirms the end or both clocks could have run out (computed from the observed lock time, time and increment, with a cap, and only when a check cannot confirm the game is running), with a single deadline check against `account/playing` and never while Lichess still lists the game.
 - **Verify first** (tasks section 0): before any sign-in code, a probe on the tablet (milestone
   M0) checks TLS with bundled roots, the clock, name resolution (libc and an own UDP resolver)
   and whether a phone over Wi-Fi and a computer over USB reach a listener. The own resolver and

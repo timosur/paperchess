@@ -32,7 +32,7 @@ The files `save`, `save.prev`, `save.tmp` and `save.damaged` SHALL NOT be read f
 
 ### Requirement: The Lichess marker keeps a running game findable
 
-`lichess.json` SHALL hold the phase (`seeking` before the seek request is sent, `game` from the start of the game), the time control, `rated` and `startedAt` (and the game id), be deleted when the seek or game or its lock ends, and be read strictly (at most 4 KiB, known fields, an 8-character game id); anything else is no marker.
+`lichess.json` SHALL hold the phase (`seeking` before the seek request is sent, `game` from the start of the game), the time control, `rated` and `startedAt`, `lockedFor` and `seenAt` (and the game id), be deleted when the seek or game or its lock ends, and be read strictly (at most 4 KiB, known fields, an 8-character game id); anything else is no marker.
 
 #### Scenario: The marker follows the game
 
@@ -51,5 +51,5 @@ The files `save`, `save.prev`, `save.tmp` and `save.damaged` SHALL NOT be read f
 
 #### Scenario: A lock that has ended
 
-- **WHEN** the marker's lock limit has passed
+- **WHEN** the marker's `lockedFor` has reached its limit and the deadline check cannot confirm the game is running
 - **THEN** the marker is deleted and the offline save and the engine behave as without a marker

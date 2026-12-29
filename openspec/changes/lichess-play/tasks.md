@@ -24,15 +24,14 @@ added requirements here). Task numbers are referred to from `design.md`.
   address (expects `303` to `/login`), `ftp://x/y` (expects `400`) and `javascript:alert(1)` (expects `403`), so the
   facts of design "Facts measured" can be re-checked; it is never part of `make check`. If a host is blocked, ask
   with `request_approval`, one host with the reason.
-- [ ] 0.2 A probe binary `backend/examples/lichess_probe.rs` (not shipped, built by `cargo build --release
-  --example lichess_probe --target armv7-unknown-linux-gnueabihf` with `crt-static`; `cargo clippy --all-targets`
+- [ ] 0.2 A probe binary `backend/examples/lichess_probe.rs` (not shipped, built by the same toolchain, target and static flags as `make package` builds the release backend (`crt-static`, no other environment), so that the result holds for the release;  `cargo clippy --all-targets`
   covers it in `make check`). It prints one line per check: (a) the clock (`date`) and a TLS handshake plus
   `GET /api/puzzle/daily` to `lichess.org` with the bundled roots; (b) name resolution with the **libc** resolver
   and with a **first version of the own resolver** (a throwaway of about 80 lines, the real one is task 2.1);
   (c) a listener on `0.0.0.0:<port>` that prints each request line it gets and answers `Paperchess probe`, so a
   phone on Wi-Fi and a computer on the USB cable (`http://10.11.99.1:<port>/`) can be tried. It adds the
   dependencies of task 1.1 (it is the first user of them; 1.1 then only keeps them). `make check` passes.
-- [ ] 0.3 **Manual: M0 — the gate.** Copy the probe to the tablet (`scp`), run it, and record the result in
+- [ ] 0.3 **Manual: M0 — the gate.** The probe result holds only for a build made exactly like the release (0.2); its libc-resolver result is not valid for any other build, and if the release moves to the Toltec image (open question 2 of the offline MVP) M0 is rerun there. Copy the probe to the tablet (`scp`), run it, and record the result in
   `docs/lichess-probe.md` (the tablet's date, the TLS result, libc resolution, own resolution, the listener
   reached from a phone over Wi-Fi, from a computer over USB). **Sections 2 (task 2.1) and 3 depend on it**, and
   the plan changes as in `design.md` decision 0: libc resolution works → drop task 2.1; both resolutions fail,
@@ -144,11 +143,10 @@ added requirements here). Task numbers are referred to from `design.md`.
 ## 4. Event stream, seek, marker, engine rule
 
 - [ ] 4.1 The marker `lichess.json` (`store.rs` write, strict loader): `seeking` and `game` phases with `time`,
-  `increment`, `rated`, `startedAt`; the pure `lock_limit` and `lock_expired(marker, now)`; the start-up rule (a locking
-  marker keeps the controller out of offline mode, an expired one is deleted without a network call). Tests:
+  `increment`, `rated`, `startedAt`, `lockedFor`, `seenAt`; the pure `lock_limit` and `LockClock` (`advance(mono, wall)`, `restart(now)`, written at creation, every 5 minutes of lock time and at shutdown); the start-up rule (a locking marker keeps the controller out of offline mode; at the limit one `account/playing` deadline check with a 5 s timeout decides, see 6.2). Tests:
   `saved-game: The marker follows the game`, `A damaged marker`, `A crash while writing the marker`, `A lock that has
   ended`; `lichess-game: The lock limits` (table 30/80/140/70/270 min), `An old seeking marker at start`, `An expired
-  game marker at start, no network`, `A clock set back`.
+  game marker at start, no network`, `The clock is behind and there is no network`, `The clock jumps forward` (the pure clock with injected times; the deadline outcome is finished in 6.2), `Time counted while the app runs`.
 - [ ] 4.2 Engine rule and the save guard: `ensure_engine`/`settle`/`restart_engine`/`newGame` guarded by
   `mode == Offline && no locking marker`; entering `seek` or `puzzle` kills the engine and keeps the offline reply
   pending; leaving runs `settle()`; the startup path skips `settle()` while a locking marker exists; `shutdown()` and
@@ -199,14 +197,14 @@ added requirements here). Task numbers are referred to from `design.md`.
   the end of the game (marker deleted, `Done`). Tests: `lichess-game: Resign`, `The user offers a draw`, `The user declines
   a draw`, `Takeback proposals are ignored`, `Lichess refuses an abort`, `Abort early`, `The opponent offers a draw`, `A move
   lapses the offer`, `The opponent left`, `Done`.
-- [ ] 6.2 Resume and the lock-out: at start with a locking marker, `Resuming your Lichess game…`, `account/playing`, the
+- [ ] 6.2 Resume and the lock-out: the deadline check (listed game or `started` stream keeps the lock and resumes it, rechecked every 10 minutes; no token, no network, an error or an unlisted game releases it), `startedAt` of an adopted game from `createdAt` (validated, else the time of adoption, never the seek's time), at start with a locking marker, `Resuming your Lichess game…`, `account/playing`, the
   adoption rule for `seeking` (one lobby game, `rated`, speed, then the stream's clock must match `time`/`increment`), the
   finished-game path, `404`, no network with the lock notice and the runtime deadline, a revoked token and re-sign-in, the
   ordering that keeps the engine off. Tests: `lichess-game: The app is closed mid-game and started again` (stop the
   controller, start a new one on the same data directory and fake server), `The app crashes right after the match`, `The
   seek is gone after a restart`, `A game that is not the seek's`, `The game ended while the app was closed`, `The game is
   unknown`, `Restart without a network`, `Restart with a revoked token`, `No network inside the lock`, `A revoked token
-  inside and after the lock`, `The server ends the game first`, `Leaving is refused`; `lichess-auth: A locked-out user with
+  inside and after the lock`, `The server ends the game first`, `The deadline with the game still listed`, `The deadline with no network`, `A game adopted from a seek` (createdAt 40 minutes ago, missing, invalid, in the future), `Leaving is refused`; `engine: The lock stays while the game is still listed`; `lichess-auth: A locked-out user with
   no second device`.
 - [ ] 6.3 Failure scenarios of the whole game and the guarantees that need a game: `lichess-network: Wi-Fi lost mid-game`,
   `The server stream ends`, `lichess-game: The tablet sleeps mid-game`; `lichess-auth: The token is revoked during a game`,

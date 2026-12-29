@@ -265,7 +265,7 @@ While a seek is open, or a game is open and its lock has not ended, `lichessBack
 
 ### Requirement: A running game locks offline play only for a bounded time
 
-A `game` marker SHALL lock offline play and the engine until the server confirms the end of the game or until `startedAt + lock_limit`; a `seeking` marker lives 25 minutes. `lock_limit = min(2 × 60 × time + 2 × 300 × increment, 6 h) + 10 min`. An ended lock deletes the marker (at start without a network call) and frees offline play.
+A `game` marker SHALL lock offline play and the engine until the server confirms the end of the game, or until its observed lock time `lockedFor` reaches `lock_limit` and a deadline check (one `GET /api/account/playing`) cannot confirm that the game is running. A listed game keeps the lock and resumes; no token, no network or an error releases it and deletes the marker. A `seeking` marker lives 25 minutes of `lockedFor`.
 
 #### Scenario: The lock limits
 
@@ -274,30 +274,59 @@ A `game` marker SHALL lock offline play and the engine until the server confirms
 
 #### Scenario: An old seeking marker at start
 
-- **WHEN** the app starts with a `seeking` marker older than 25 minutes, with no network
-- **THEN** no request is made, the marker is deleted, the offline game is shown with `The seek ended when the app closed.`, and the engine may run
+- **WHEN** the app starts with a `seeking` marker whose lock time is over 25 minutes, with no network
+- **THEN** one `account/playing` request fails, the marker is deleted, the offline game is shown with `The seek ended when the app closed.`, and the engine may run
 
 #### Scenario: An expired game marker at start, no network
 
-- **WHEN** the app starts with a `game` marker of a 10+5 game 81 minutes old, with no network
-- **THEN** no request is made, the marker is deleted, the offline game is shown with `This Lichess game must have ended by now. Open lichess.org to see the result.`, and the pending offline reply is requested from the engine
+- **WHEN** the app starts with a `game` marker of a 10+5 game whose lock time is over 80 minutes, with no network
+- **THEN** one `account/playing` request fails, the marker is deleted, the offline game is shown with `This Lichess game must have ended by now. Open lichess.org to see the result.`, and the pending offline reply is requested from the engine
+
+#### Scenario: The deadline with the game still listed
+
+- **WHEN** the lock time of a 10+5 game reaches 80 minutes and `account/playing` still lists the game
+- **THEN** the lock stays, the engine does not run, the game is resumed from `gameFull`, the check repeats after 10 minutes, and the marker is deleted only when the server ends the game
+
+#### Scenario: The deadline with no network
+
+- **WHEN** the lock time of a 10+5 game reaches 80 minutes and the check cannot connect, or answers an error
+- **THEN** the lock is released, the marker is deleted and the game screen shows `This Lichess game must have ended by now. Open lichess.org to see the result.` with `Done`, which leads to the offline game
 
 #### Scenario: No network inside the lock
 
-- **WHEN** the app starts with a `game` marker of a 10+5 game 5 minutes old, with no network
-- **THEN** the screen shows `No connection to Lichess. Your game is still running. Trying again…` with the notice `Offline play will be available again in about 80 min.`, the engine does not run, and when the test clock passes the limit the screen shows `This Lichess game must have ended by now. Open lichess.org to see the result.` with `Done`, the marker is deleted and `Done` leads to the offline game
+- **WHEN** the app starts with a `game` marker of a 10+5 game with 5 minutes of lock time, with no network
+- **THEN** the screen shows `No connection to Lichess. Your game is still running. Trying again…` with the notice `Offline play will be available again in about 80 min.`, and the engine does not run
 
 #### Scenario: A revoked token inside and after the lock
 
-- **WHEN** `account/playing` answers `401` for a 5-minute-old 10+5 game
-- **THEN** the sign-in screen shows `Sign in again to continue your Lichess game.` and the engine does not run; after the test clock passes the limit the marker is deleted and offline play is free without a sign-in
+- **WHEN** `account/playing` answers `401` for a 10+5 game with 5 minutes of lock time
+- **THEN** the sign-in screen shows `Sign in again to continue your Lichess game.` and the engine does not run; when the lock time reaches the limit the check fails, the marker is deleted and offline play is free without a sign-in
 
 #### Scenario: The server ends the game first
 
 - **WHEN** the server's `gameState` says the game ended 3 minutes after the start
 - **THEN** the marker is deleted at once, long before the limit
 
-#### Scenario: A clock set back
+#### Scenario: The clock is behind and there is no network
 
-- **WHEN** the wall clock is earlier than `startedAt`
-- **THEN** the age counts as 0 and the lock still ends after one `lock_limit`
+- **WHEN** the wall clock is stuck before `startedAt` (and before `seenAt`), there is no network, and the app runs and is restarted several times
+- **THEN** `lockedFor` grows by the monotonic time and never shrinks, and after one `lock_limit` of observed time the check fails and the lock is released
+
+#### Scenario: The clock jumps forward
+
+- **WHEN** the wall clock jumps forward by a day while a 10+5 game's lock time is 5 minutes, with the game still listed
+- **THEN** `lockedFor` reaches the limit, the check lists the game and the lock stays; with no network the same jump releases the lock early, which is accepted
+
+#### Scenario: A game adopted from a seek
+
+- **WHEN** a `seeking` marker is adopted and the game's `createdAt` is 40 minutes ago, or is missing or invalid
+- **THEN** `startedAt` is that `createdAt`, or the time of adoption when it is missing or invalid, and never the seek's time; `lockedFor` starts at 40 minutes, resp. 0
+
+### Requirement: The lock clock counts observed time
+
+`lock_limit` SHALL be `min(2 × 60 × time + 2 × 300 × increment, 6 h) + 10 min`, and `lockedFor` SHALL grow by the larger of the monotonic time and the forward wall-clock time seen, never by a wall clock that stands still or goes back.
+
+#### Scenario: Time counted while the app runs
+
+- **WHEN** the app runs 10 minutes on the monotonic clock while the wall clock moved 3 minutes forward, then 10 minutes while the wall clock moved 12 minutes
+- **THEN** `lockedFor` grew by 10 and then by 12 minutes

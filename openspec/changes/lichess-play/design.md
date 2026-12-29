@@ -55,6 +55,7 @@ recorded as fixtures and tests (task 0.1), and a **probe binary** is run on the 
 
 | M0 result | Consequence |
 |---|---|
+| (build) | the probe is built **exactly like the release backend**: the same toolchain and the same static flags as `make package` (task 0.2), and its libc-resolver result is valid only for that build. A probe built against the sandbox glibc proves nothing about the release. If the release ever moves to the Toltec image (open question 2 of the offline MVP), the probe is rerun there |
 | TLS to `lichess.org` works with the bundled roots and the tablet's clock | none |
 | TLS fails because the date is wrong | no code change: the text `The tablet's date or time looks wrong. Lichess cannot be reached.` is the answer; sign-in waits for the user to fix the clock |
 | TLS fails with the bundled roots although the date is right | stop and ask: the tablet's own store (`rustls-native-certs`, a new dependency) or a bundled `lichess.org` pin become the options |
@@ -505,15 +506,15 @@ output for a fixed text and checks the finder patterns; `Manual:` M3 scans the r
 - **Separate files.** The offline game keeps `save`, `save.prev`, `save.tmp`, `save.damaged`
   exactly as today. Lichess state is `lichess.json` (+ `lichess.json.tmp` during the write):
   ```json
-  {"version":1,"phase":"seeking","time":10,"increment":5,"rated":false,"startedAt":1767000000}
-  {"version":1,"phase":"game","gameId":"5IrD6Gzz","time":10,"increment":5,"rated":false,"startedAt":1767000300}
+  {"version":1,"phase":"seeking","time":10,"increment":5,"rated":false,"startedAt":1767000000,"lockedFor":0,"seenAt":1767000000}
+  {"version":1,"phase":"game","gameId":"5IrD6Gzz","time":10,"increment":5,"rated":false,"startedAt":1767000300,"lockedFor":120,"seenAt":1767000420}
   ```
-  `startedAt` is wall-clock Unix seconds (when the seek was sent, resp. the game started). A game's
+  `startedAt` is wall-clock Unix seconds (when the seek was sent, resp. the game started on Lichess, see the lock-out escape); `lockedFor` and `seenAt` are the lock clock below. A game's
   moves are **not** stored: the server is the truth and the game stream returns the whole game
   (`gameFull`). Written with the same temp-file/`fsync`/rename sequence as the save (a shared helper
   in a new `store.rs`; `save.rs` is not changed). Strict loading: ≤ 4 KiB, known fields only,
   `gameId` `[A-Za-z0-9]{8}` (Lichess ids are 8 characters; if that proves wrong the check becomes
-  `{1,12}`), `time` 1–180, `increment` 0–180, anything else = no marker (nothing is lost: the server
+  `{1,12}`), `time` 1–180, `increment` 0–180, `lockedFor` 0–2 147 483 647, `seenAt` and `startedAt` positive integers, anything else = no marker (nothing is lost: the server
   has the game).
 - **The offline `Game` stays in memory and on disk untouched** while Lichess screens are open;
   `changed()` and `save::save` are only called from the offline command paths, which are refused
@@ -560,33 +561,52 @@ output for a fixed text and checks the finder patterns; `Manual:` M3 scans the r
     `api-account-playing.yaml`); the list is validated like every Lichess response.
   A game started elsewhere (a web game of the same account) is **ignored** unless it is the
   stored id or the seek adoption above: the app has no game list.
-- **The lock-out escape (board member, decision 9).** A marker locks offline play and the local
-  engine only for a bounded time, so a dead network, a revoked token or the lack of a second device
-  can never lock the user out for good:
-  - A `seeking` marker lives **25 minutes** from `startedAt` (the 20-minute seek limit of decision 11
-    plus a 5-minute grace). An older marker is dropped **at start, without any network call**, and the
-    offline screen shows the notice `The seek ended when the app closed.`
-  - A `game` marker locks until **(a)** the server confirms the game has ended (the usual path), **or**
-    **(b)** `startedAt + lock_limit` has passed. `lock_limit` is an upper bound of how long the game can
-    still be running on the server, because both clocks must have run out by then:
-    `lock_limit = min( 2 × 60 × time + 2 × 300 × increment, 6 h ) + 10 min`, where 300 is the cap on
-    moves per side that counts for increments, 6 h is an absolute cap and 10 min is the grace
-    (clock lag, a slow start). Everything needed (`time`, `increment`, `startedAt`) is in the marker.
-    Examples: 10+0 → 30 min; 10+5 → 80 min; 15+10 → 140 min; 30+0 → 70 min; 30+20 → 270 min. A unit
-    test pins this table. A game that really goes longer than the limit (more than 300 moves a side
-    at full increment) would be ended on the server by the clocks anyway; the app can then no longer
-    show it, which is the accepted cost.
-  - When (b) happens the marker is **deleted** (it is not kept to show a result later) and the engine
-    and the offline game are free again. At start this is decided from the file alone, without a
-    network call: the offline screen shows the notice `This Lichess game must have ended by now. Open
-    lichess.org to see the result.` While the app runs the loop's `wait()` includes the deadline; at
-    the deadline the game screen shows the same text and `Done`.
-  - Wall-clock safety: `age = max(0, now − startedAt)`, so a clock set back cannot extend a lock beyond
-    one `lock_limit`, and a clock set far forward ends it early (documented: single-user device; the
-    cost of a wrong clock is a freed engine, not a lost game).
+- **The lock-out escape (board member, decision 9; tightened in round 3).** A marker locks offline play
+  and the local engine only for a bounded time, so a dead network, a revoked token, a stale clock or
+  the lack of a second device can never lock the user out for good, **and the lock is never released
+  while the app can see that the game is still running**:
+  - **Observed time, not the wall clock alone.** The marker holds `lockedFor` (seconds the app has
+    seen the lock last) and `seenAt` (wall-clock Unix seconds of the last write). The lock's age is
+    `lockedFor`, never `now − startedAt`. It grows by `max(mono_delta, max(0, wall_delta))` on every
+    loop turn (so a tablet that sleeps is counted by the wall clock and a wall clock that stands
+    still or goes back is counted by the monotonic clock), and at start by `max(0, now − seenAt)`.
+    `lockedFor` is written with `seenAt` (temp + `fsync` + rename, never touching `save`) when the marker
+    is created, whenever it crosses a multiple of 5 minutes, and at shutdown; a crash loses at most
+    5 minutes of the monotonic part, which the wall delta covers when the clock is right. So even a
+    clock stuck in the past or set back ends the lock after one `lock_limit` of observed time. A
+    clock that **jumps forward** adds the jump and may end the lock early; that is acceptable only
+    because of the next rule (the deadline check), which keeps the lock whenever the game is visibly
+    still running. A pure `LockClock { locked_for, seen_at }` with `advance(mono, wall)` and
+    `restart(now)` carries all of this and is unit tested without a clock.
+  - A `seeking` marker's lock is 25 minutes of `lockedFor` (the 20-minute seek limit of decision 11 plus a
+    5-minute grace); a `game` marker's lock is `lock_limit`: `lock_limit = min( 2 × 60 × time +
+    2 × 300 × increment, 6 h ) + 10 min`, where 300 is the cap on moves per side that counts for
+    increments, 6 h is an absolute cap and 10 min is the grace. Examples: 10+0 → 30 min; 10+5 → 80 min;
+    15+10 → 140 min; 30+0 → 70 min; 30+20 → 270 min (a unit test pins this table).
+  - **The lock ends when** (a) the server confirms the game has ended (the usual path), or (b)
+    `lockedFor` has reached its limit **and the deadline check cannot confirm that the game is
+    running**. The deadline check is one `GET /api/account/playing` (5 s timeout) made when the limit
+    is reached (while running, at the limit; at start, before anything else). If it lists the stored
+    game, or the game stream answers `started`/`created`, the lock **stays**, the game is resumed as
+    usual, and the check repeats every 10 minutes. If there is no token, no network, a `401`, any
+    other error, or the game is not listed, the lock is released: the marker is deleted and the
+    engine and the offline game are free again. For a `seeking` marker the same check adopts a game
+    that matches the seek (decision 9 adoption rules) and otherwise drops the marker.
+    A game that really goes longer than the limit is kept by the check as long as Lichess lists it;
+    with no network the app cannot know, which is the accepted cost.
+  - The notice after a release is `This Lichess game must have ended by now. Open lichess.org to see
+    the result.` (`The seek ended when the app closed.` for a seeking marker); the marker is deleted
+    (not kept to show a result later). At the limit while the app runs, the game screen shows the
+    same text and `Done`; the loop's `wait()` includes the next deadline or recheck.
+  - **`startedAt` of an adopted game** is the game's own start time from Lichess: `createdAt` of the
+    `gameFull` (milliseconds) or of the `nowPlaying` entry, validated (an integer, not more than
+    7 days in the past, not in the future by more than 5 minutes). Anything else, or a missing value,
+    falls back to the time of adoption. It is **never** the seek's time, so the lock cannot end early.
+    The initial `lockedFor` of an adopted game is `clamp(now − startedAt, 0, lock_limit)`; for a game
+    started by the app's own seek it is 0 at the `gameStart`.
   - While locked and not connected (no network, `401`, resuming) the status area shows the notice
-    `Offline play will be available again in about 80 min.` (minutes left, rounded up to 10, at most
-    `999`), updated only when the number changes.
+    `Offline play will be available again in about 80 min.` (minutes left of `lock_limit − lockedFor`,
+    rounded up to 10, at most `999`), updated only when the number changes.
   - No second device: sign-in cannot be completed; the user sees the sign-in screen's `Cancel`, which
     returns to the locked game screen; the lock ends by itself as above.
 
@@ -1017,20 +1037,18 @@ Recorded as decided; they are no longer open questions.
 6. A board move is sent when it is stable (N reports **and** 700 ms), legal, with **no confirm tap**; a pawn on the last rank opens a picker (decision 13).
 7. Leaving a running Lichess game for offline play is **blocked**, except by the lock-out escape (decisions 9 and 10).
 8. `client_id` is `paperchess` (decision 6).
-9. The **lock-out escape** (decision 9): a `seeking` marker lives 25 minutes; a `game` marker locks only until the server confirms the end or `lock_limit` has passed.
+9. The **lock-out escape** (decision 9): a `seeking` marker lives 25 minutes of observed time; a `game` marker locks until the server confirms the end, or until `lock_limit` of observed time has passed and the deadline check cannot confirm the game is running (round 3).
 
 ## Open Questions
 
-New, for the board member, each with a recommendation (none blocks the plan):
+A–D were put to the board member in round 3 and are **recorded as recommended for now** (the Reviewer agrees); a different answer changes only the named decision. None blocks the plan:
 
 A. **Keep the `puzzle:read` scope?** The endpoint works anonymously, but with a token the puzzles fit the
    user's rating and skip ones solved on Lichess (API spec); without the scope the app would call it
-   without a token (1500-relative puzzles). Recommend **keep the scope** (decision 4); the cost is one
+   without a token (1500-relative puzzles). Recommended and kept for now: **keep the scope** (decision 4); the cost is one
    more line on the Lichess authorize page.
 B. **The lock limit parameters:** 300 moves per side for the increments, a 10-minute grace, a 6-hour cap
-   and a 25-minute `seeking` life (decision 9). Recommend these; a longer game than the limit is
+   and a 25-minute `seeking` life (decision 9). Recommended and kept for now: these, with the deadline check of decision 9 (a game that Lichess still lists never loses its lock); a longer game than the limit is
    unlikely and the user can always continue it on lichess.org.
-C. **After the lock ends the result is not shown** in the app (the marker is deleted). Recommend
-   **accept**; showing it later needs a token, a network and a kept marker for no real gain.
-D. **A rated game is never the default** and the choice is not remembered between seeks. Recommend
-   **keep**: a rated game by accident costs rating points.
+C. **After the lock ends the result is not shown** in the app (the marker is deleted). Recommended and kept for now: **accept**; showing it later needs a token, a network and a kept marker for no real gain.
+D. **A rated game is never the default** and the choice is not remembered between seeks. Recommended and kept for now: **keep**: a rated game by accident costs rating points.
