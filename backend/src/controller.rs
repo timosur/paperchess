@@ -420,8 +420,14 @@ pub fn run(socket_path: Option<String>) -> ExitCode {
 pub fn serve(endpoint: &mut Endpoint, controller: &mut Controller) -> ExitCode {
     loop {
         match endpoint.wait_readable(controller.wait()) {
-            Ok(true) => match endpoint.recv() {
-                Ok(Event::Message { kind, contents }) => {
+            Ok(true) => match endpoint.try_recv() {
+                // Only an empty packet was there: the engine still gets its look.
+                Ok(None) => {
+                    if controller.poll_engine() && send_state(endpoint, controller).is_err() {
+                        return ExitCode::SUCCESS;
+                    }
+                }
+                Ok(Some(Event::Message { kind, contents })) => {
                     if kind == TYPE_COMMAND {
                         controller.handle_command(&contents);
                     } else {
@@ -432,8 +438,8 @@ pub fn serve(endpoint: &mut Endpoint, controller: &mut Controller) -> ExitCode {
                         return ExitCode::SUCCESS;
                     }
                 }
-                Ok(Event::Terminate) | Ok(Event::Closed) => return ExitCode::SUCCESS,
-                Ok(Event::Log { kind, .. }) => eprintln!("appload: system message {kind}"),
+                Ok(Some(Event::Terminate)) | Ok(Some(Event::Closed)) => return ExitCode::SUCCESS,
+                Ok(Some(Event::Log { kind, .. })) => eprintln!("appload: system message {kind}"),
                 Err(AppError::Malformed(why)) => eprintln!("appload: ignored frame: {why}"),
                 Err(e) => {
                     eprintln!("appload: {e}");

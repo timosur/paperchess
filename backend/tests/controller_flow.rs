@@ -91,6 +91,8 @@ fn accept(listener: &OwnedFd, timeout: Duration) -> Option<OwnedFd> {
 struct Backend {
     child: Child,
     ep: Option<Endpoint>,
+    // The socket of `ep`, for packets the endpoint does not send (valid while `ep` is).
+    raw: std::os::fd::RawFd,
 }
 
 impl Backend {
@@ -121,10 +123,36 @@ impl Backend {
         }
         let child = cmd.spawn().expect("start the backend");
         let fd = accept(&listener, Duration::from_secs(10)).expect("the backend connects");
+        let raw = std::os::fd::AsRawFd::as_raw_fd(&fd);
         Backend {
             child,
             ep: Some(Endpoint::from_fd(fd)),
+            raw,
         }
+    }
+
+    /// One packet, as it is, even an empty one.
+    fn raw_packet(&self, bytes: &[u8]) {
+        // SAFETY: `bytes` is valid for its length; `raw` is the open socket of `ep`.
+        let r = unsafe {
+            libc::send(
+                self.raw,
+                bytes.as_ptr().cast(),
+                bytes.len(),
+                libc::MSG_NOSIGNAL,
+            )
+        };
+        assert_eq!(r, bytes.len() as isize);
+    }
+
+    /// A message the way AppLoad sends it: the header, then the contents packet, which is there
+    /// (and empty) even for a message of length 0 (design decision 3).
+    fn appload_message(&self, kind: i32, contents: &str) {
+        let mut header = Vec::new();
+        header.extend_from_slice(&kind.to_ne_bytes());
+        header.extend_from_slice(&(contents.len() as i32).to_ne_bytes());
+        self.raw_packet(&header);
+        self.raw_packet(contents.as_bytes());
     }
 
     fn ep(&mut self) -> &mut Endpoint {
@@ -132,7 +160,7 @@ impl Backend {
     }
 
     fn send(&mut self, command: Value) {
-        self.ep().send(1, &command.to_string()).unwrap();
+        self.appload_message(1, &command.to_string());
     }
 
     /// The next state message within `timeout`.
@@ -314,9 +342,12 @@ fn an_illegal_move_is_refused_and_the_state_is_still_sent() {
             assert_eq!(s, before, "{from}{to} must change nothing");
         }
         // Garbage gets a state too.
-        b.ep().send(1, "this is not json").unwrap();
+        b.appload_message(1, "this is not json");
         assert_eq!(b.next_state(Duration::from_secs(5)).unwrap(), before);
-        b.ep().send(77, "{}").unwrap();
+        b.appload_message(77, "{}");
+        // A message with no contents at all gets its state too.
+        b.appload_message(1, "");
+        assert_eq!(b.next_state(Duration::from_secs(5)).unwrap(), before);
         assert_eq!(b.next_state(Duration::from_secs(5)).unwrap(), before);
     });
 }
@@ -398,6 +429,27 @@ fn terminate_ends_the_backend_cleanly() {
     let dir = Dir::new("terminate");
     let mut b = Backend::start(&dir, Kind::Fake, 100, None);
     new_game(&mut b, "white");
-    b.ep().send(-1, "").unwrap();
+    b.appload_message(-1, "");
     assert_eq!(b.wait_exit(), 0);
+}
+
+#[test]
+fn a_stray_empty_packet_does_not_stall_the_loop() {
+    // An empty packet makes the socket readable. The loop must not wait for a header behind it:
+    // the engine's answer (due in a second) still goes out on time.
+    let dir = Dir::new("empty");
+    let mut b = Backend::start(&dir, Kind::Fake, 100, Some("1"));
+    new_game(&mut b, "white");
+    play(&mut b, "e2", "e4");
+    b.raw_packet(&[]);
+    let started = Instant::now();
+    let s = b
+        .next_state(Duration::from_secs(5))
+        .expect("the engine's reply must be sent although nothing else arrives");
+    assert_eq!(moves(&s).len(), 2);
+    assert!(
+        started.elapsed() < Duration::from_millis(2500),
+        "took {:?}",
+        started.elapsed()
+    );
 }

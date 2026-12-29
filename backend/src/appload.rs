@@ -182,11 +182,29 @@ impl Endpoint {
     /// empty packet where a header is expected is such an empty contents packet: it is skipped,
     /// and is never taken for a close (on `SOCK_SEQPACKET` `recv` returns 0 for both).
     pub fn recv(&mut self) -> Result<Event, Error> {
+        Ok(self.recv_inner(true)?.unwrap_or(Event::Closed))
+    }
+
+    /// Like [`Endpoint::recv`], but never waits for a header: when only an empty packet (or
+    /// nothing) is there, it returns `None` at once. For a loop that has other work to do, after
+    /// `wait_readable` said yes: an empty packet makes the socket readable, and skipping it must
+    /// not leave the loop blocked until the next header. (The contents packet that follows a
+    /// header is waited for: the peer sends both together.)
+    pub fn try_recv(&mut self) -> Result<Option<Event>, Error> {
+        self.recv_inner(false)
+    }
+
+    fn recv_inner(&mut self, wait: bool) -> Result<Option<Event>, Error> {
         let mut header = [0u8; HEADER_LENGTH];
         let n = loop {
-            match self.recv_packet(&mut header)? {
-                Packet::Eof => return Ok(Event::Closed),
-                Packet::Empty => continue,
+            let packet = match self.recv_packet(&mut header, !wait) {
+                Err(e) if !wait && e.kind() == io::ErrorKind::WouldBlock => return Ok(None),
+                other => other?,
+            };
+            match packet {
+                Packet::Eof => return Ok(Some(Event::Closed)),
+                Packet::Empty if wait => continue,
+                Packet::Empty => return Ok(None),
                 Packet::Data(n) => break n,
             }
         };
@@ -203,8 +221,8 @@ impl Endpoint {
             // A frame is assumed to be header + contents: drop the contents packet that
             // follows, so the next read starts at a header. Without one, the peer closed.
             let mut scratch = [0u8; 1];
-            if let Packet::Eof = self.recv_packet(&mut scratch)? {
-                return Ok(Event::Closed);
+            if let Packet::Eof = self.recv_packet(&mut scratch, false)? {
+                return Ok(Some(Event::Closed));
             }
             return Err(Error::Malformed(format!("length {length} over the limit")));
         }
@@ -214,8 +232,8 @@ impl Endpoint {
         } else {
             // One byte more than announced shows a packet that is too long.
             let mut buf = vec![0u8; length + 1];
-            let n = match self.recv_packet(&mut buf)? {
-                Packet::Eof => return Ok(Event::Closed),
+            let n = match self.recv_packet(&mut buf, false)? {
+                Packet::Eof => return Ok(Some(Event::Closed)),
                 Packet::Empty => 0,
                 Packet::Data(n) => n,
             };
@@ -229,11 +247,11 @@ impl Endpoint {
         };
         let contents = String::from_utf8(contents)
             .map_err(|_| Error::Malformed("contents are not UTF-8".to_string()))?;
-        Ok(match kind {
+        Ok(Some(match kind {
             TYPE_TERMINATE => Event::Terminate,
             k if k < 0 => Event::Log { kind: k, contents },
             _ => Event::Message { kind, contents },
-        })
+        }))
     }
 
     fn send_packet(&self, data: &[u8]) -> io::Result<()> {
@@ -262,9 +280,10 @@ impl Endpoint {
     }
 
     /// Receive one packet; `Data` carries its real size (even when larger than `buf`).
-    fn recv_packet(&self, buf: &mut [u8]) -> io::Result<Packet> {
+    fn recv_packet(&self, buf: &mut [u8], dont_wait: bool) -> io::Result<Packet> {
+        let flags = libc::MSG_TRUNC | if dont_wait { libc::MSG_DONTWAIT } else { 0 };
         loop {
-            let r = self.recv_flags(buf, libc::MSG_TRUNC);
+            let r = self.recv_flags(buf, flags);
             match r {
                 Ok(0) => {
                     // 0 is an empty packet or the end of the stream. While the peer is open (no
@@ -528,6 +547,35 @@ mod tests {
         // SAFETY: a zero-length send needs no buffer.
         let r = unsafe { libc::send(e.fd.as_raw_fd(), std::ptr::null(), 0, libc::MSG_NOSIGNAL) };
         assert_eq!(r, 0);
+    }
+
+    #[test]
+    fn try_recv_does_not_wait_behind_an_empty_packet() {
+        let (a, mut b) = pair();
+        // Nothing at all, then only an empty packet: both return at once.
+        assert_eq!(b.try_recv().unwrap(), None);
+        raw_empty_packet(&a);
+        assert_eq!(b.try_recv().unwrap(), None);
+        // A message behind it is delivered as usual, a length-0 one with its empty contents.
+        a.send_packet(&header(1, 1)).unwrap();
+        a.send_packet(b"x").unwrap();
+        assert_eq!(
+            b.try_recv().unwrap(),
+            Some(Event::Message {
+                kind: 1,
+                contents: "x".into()
+            })
+        );
+        a.send_packet(&header(7, 0)).unwrap();
+        raw_empty_packet(&a);
+        assert_eq!(
+            b.try_recv().unwrap(),
+            Some(Event::Message {
+                kind: 7,
+                contents: String::new()
+            })
+        );
+        assert_eq!(b.try_recv().unwrap(), None);
     }
 
     #[test]
