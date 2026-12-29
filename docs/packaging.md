@@ -114,7 +114,7 @@ checks.
 ## The package, and static linking
 
 `make package` leaves exactly these files in `dist/paperchess/`: `LICENSE` (the repo's GPL-3.0),
-`SOURCE` (repository and commit, `-dirty` if the tree had changes), `THIRD_PARTY.md` (notices and
+`SOURCE` (repository, commit with `-dirty` if the tree had changes, the backend build command and `rustc -V`; the repository comes from `PAPERCHESS_REPO_URL` in the `Makefile`), `licenses/LGPL-2.1.txt` and `licenses/glibc-copyright.txt` (the full licence text and glibc's notice), `THIRD_PARTY.md` (notices and
 versions for glibc, libstdc++ and libgcc, which are linked into both binaries, and where their
 source is), `manifest.json`, `icon.png`, `resources.rcc`, `backend/entry`, `backend/paperchess`,
 `stockfish/stockfish`, `stockfish/Copying.txt` and `stockfish/SOURCE`.
@@ -124,6 +124,21 @@ source is), `manifest.json`, `icon.png`, `resources.rcc`, `backend/entry`, `back
   dynamic build is untouched. The package test checks both binaries: 32-bit, little endian, ARM,
   EABI5 hard-float, no `NEEDED` entry, no interpreter. That they start on the tablet is Manual 10.2
   and 10.3.
-- `package.sh` stops if Stockfish's sources name a network other than the pinned one.
+- `package.sh` stops if Stockfish's sources define a network other than the pinned one (`scripts/one-net.sh` reads the `#define EvalFileDefaultName` lines only, not comments; tested in `package-test.sh --sources`).
 - `backend/entry` installs its signal trap before it starts the backend; a SIGTERM that comes
   first still ends with the port at `gadget`.
+  The 25-run case in `test-entry.sh` is best-effort: it cannot reliably hit that window. The
+  guarantee is the order of `trap` and start, which the code review checks.
+
+## Before publishing a package to others (e.g. Vellum)
+
+A personal install needs none of this. Before the package goes to anyone else:
+
+- [ ] A written offer of the source, valid for 3 years, for the GPL and LGPL parts (Paperchess,
+  Stockfish, glibc, libstdc++, libgcc), in `SOURCE` or the package page.
+- [ ] The exact toolchain package versions (`THIRD_PARTY.md` has them) with
+  `snapshot.debian.org` links to those versions, so the source is fetchable later.
+- [ ] A note on how to build the same package again (the pinned Stockfish commit and net, the
+  toolchain versions, the `rustc` version in `SOURCE`, `make package`), and whether the result is
+  byte-for-byte the same (it has not been checked).
+- [ ] The tablet checks of section 10 of `openspec/changes/offline-mvp/tasks.md`.

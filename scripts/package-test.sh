@@ -67,6 +67,17 @@ check_elf() { # file
     [ $ok -eq 1 ] && pass "$1 is a static 32-bit little-endian ARM EABI5 hard-float ELF"
 }
 
+check_one_net() { # the guard of package.sh reads the #define lines only
+    d=$(mktemp -d "${TMPDIR:-/tmp}/paperchess-net.XXXXXX")
+    printf '// old: nn-aaaaaaaaaaaa.nnue\n/* nn-bbbbbbbbbbbb.nnue */\n#define EvalFileDefaultName "nn-111111111111.nnue" // was nn-cccccccccccc.nnue\n' > "$d/evaluate.h"
+    [ "$(scripts/one-net.sh "$d")" = nn-111111111111.nnue ] \
+        && pass "one-net.sh ignores comments" || fail "one-net.sh reads a net name from a comment"
+    printf '#define EvalFileDefaultNameSmall "nn-222222222222.nnue"\n' >> "$d/evaluate.h"
+    [ "$(scripts/one-net.sh "$d" | wc -l)" -eq 2 ] \
+        && pass "one-net.sh sees a second defined net" || fail "one-net.sh misses a second defined net"
+    rm -rf "$d"
+}
+
 mkdir_tmp() { tmp=$(mktemp -d "${TMPDIR:-/tmp}/paperchess-pkg.XXXXXX"); trap 'rm -rf "$tmp"' EXIT; }
 
 case "$mode" in
@@ -76,6 +87,7 @@ case "$mode" in
     scripts/make-qrc.sh "$tmp" > "$tmp/resources.qrc"
     check_qrc "$tmp/resources.qrc"
     check_png package/icon.png
+    check_one_net
     [ -x backend/entry ] && pass "backend/entry is executable" || fail "backend/entry is not executable"
     head -1 backend/entry | grep -q '^#!/bin/sh$' && pass "backend/entry starts with #!/bin/sh" || fail "backend/entry shebang"
     sh -n backend/entry && pass "backend/entry parses with sh" || fail "sh -n backend/entry"
@@ -101,6 +113,8 @@ THIRD_PARTY.md
 backend/entry
 backend/paperchess
 icon.png
+licenses/LGPL-2.1.txt
+licenses/glibc-copyright.txt
 manifest.json
 resources.rcc
 stockfish/Copying.txt
@@ -145,6 +159,11 @@ stockfish/stockfish'
     for needle in glibc LGPL-2.1 libstdc++ libgcc "Runtime Library Exception" "apt-get source"; do
         grep -q "$needle" "$pkg/THIRD_PARTY.md" && pass "THIRD_PARTY.md names $needle" || fail "THIRD_PARTY.md lacks $needle"
     done
+    cmp -s /usr/share/common-licenses/LGPL-2.1 "$pkg/licenses/LGPL-2.1.txt" && grep -q "GNU LESSER GENERAL PUBLIC LICENSE" "$pkg/licenses/LGPL-2.1.txt" \
+        && pass "licenses/LGPL-2.1.txt is the full LGPL-2.1 text" || fail "licenses/LGPL-2.1.txt is missing or not the LGPL-2.1 text"
+    grep -qi copyright "$pkg/licenses/glibc-copyright.txt" && pass "licenses/glibc-copyright.txt is present" || fail "licenses/glibc-copyright.txt is missing"
+    grep -q '^Backend .*crt-static' "$pkg/SOURCE" && grep -Eq 'rustc [0-9]+\.[0-9]+\.[0-9]+' "$pkg/SOURCE" \
+        && pass "SOURCE has the backend build command and the rustc version" || fail "SOURCE lacks the backend build command or rustc version"
     ! grep -q 'unknown' "$pkg/THIRD_PARTY.md" && pass "THIRD_PARTY.md has the library versions" || fail "THIRD_PARTY.md has an unknown version"
     # The net is embedded: the binary holds the network, so it is far bigger than the engine code.
     size=$(wc -c < "$pkg/stockfish/stockfish")

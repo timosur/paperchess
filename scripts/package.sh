@@ -54,9 +54,9 @@ fi
     || { rm -f "$net"; die "the network $NET_NAME does not have the pinned sha256 $NET_SHA256; deleted, run again"; }
 
 # ---- one network only: a source that names a second one (a small net, say) needs a new pin ----
-nets=$(grep -rhoE 'nn-[0-9a-f]{12}\.nnue' "$src/src" --include=*.h --include=*.cpp | sort -u)
+nets=$(scripts/one-net.sh "$src/src")
 [ "$nets" = "$NET_NAME" ] \
-    || die "the Stockfish source names networks other than $NET_NAME (found: $(echo $nets)); pin and fetch each one in scripts/package.sh"
+    || die "the Stockfish source defines networks other than $NET_NAME (found: $(echo $nets)); pin and fetch each one in scripts/package.sh"
 
 # ---- build Stockfish for the tablet (cached by the build command and the commit) ----
 engine=$cache/stockfish-armv7
@@ -127,7 +127,7 @@ chmod 644 "$out/stockfish/SOURCE"
 cp LICENSE "$out/LICENSE"
 commit=$(git rev-parse HEAD 2>/dev/null || echo unknown)
 [ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] || commit="$commit-dirty"
-REPO_URL=${PAPERCHESS_REPO_URL:-https://github.com/timosur/paperchess}
+REPO_URL=${PAPERCHESS_REPO_URL:?set by the Makefile (PAPERCHESS_REPO_URL); run make package}
 cat > "$out/SOURCE" <<EOF
 Paperchess
 ==========
@@ -137,6 +137,8 @@ This folder was built from the Paperchess source (GPL-3.0, see LICENSE):
 Repository   $REPO_URL
 Commit       $commit
 Built with   make package (scripts/package.sh)
+Backend      RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --target $TABLET
+             (in backend/, with $(rustc -V))
 
 The engine in stockfish/ has its own SOURCE file.
 EOF
@@ -159,7 +161,7 @@ printf '| GNU C++ library (libstdc++) | GPL-3.0-or-later with the GCC Runtime Li
 printf '| GCC support library (libgcc) | GPL-3.0-or-later with the GCC Runtime Library Exception | %s (libgcc-14-dev-armhf-cross) | gcc-14 |\n' "$(pkgv libgcc-14-dev-armhf-cross)"
 cat <<'EOF'
 
-glibc is under the GNU Lesser General Public License 2.1 or later: you may relink the program
+glibc is under the GNU Lesser General Public License 2.1 or later (the full text is `licenses/LGPL-2.1.txt`, glibc's copyright notice `licenses/glibc-copyright.txt`): you may relink the program
 with another version of the library; the object files and the build commands are reproducible from
 the sources named in `stockfish/SOURCE` and `SOURCE`. The Runtime Library Exception lets
 programs be linked with libstdc++ and libgcc under their own licence.
@@ -171,6 +173,16 @@ Apache-2.0) and the crates of `backend/Cargo.lock` (`shakmaty`, GPL-3.0-or-later
 Stockfish (GPL-3.0) is described in `stockfish/SOURCE`; its licence is `stockfish/Copying.txt`.
 EOF
 } > "$out/THIRD_PARTY.md"
+
+# The LGPL-2.1 text and glibc's copyright notice, from the toolchain that linked it in.
+mkdir -p "$out/licenses"
+lgpl=/usr/share/common-licenses/LGPL-2.1
+glibc_doc=/usr/share/doc/libc6-dev-armhf-cross/copyright
+[ -r "$lgpl" ] || die "no $lgpl (package base-files)"
+[ -r "$glibc_doc" ] || die "no $glibc_doc (package libc6-dev-armhf-cross)"
+cp "$lgpl" "$out/licenses/LGPL-2.1.txt"
+cp "$glibc_doc" "$out/licenses/glibc-copyright.txt"
+chmod 644 "$out/licenses/LGPL-2.1.txt" "$out/licenses/glibc-copyright.txt"
 
 chmod 644 "$out/LICENSE" "$out/SOURCE" "$out/THIRD_PARTY.md"
 

@@ -42,7 +42,7 @@ Run `make package`, then copy the folder to the tablet, over USB with `scp` (`10
 scp -r dist/paperchess root@10.11.99.1:/home/root/xovi/exthome/appload/
 ```
 
-and reload AppLoad. The folder holds `manifest.json`, `icon.png`, `resources.rcc` (the compiled QML), `backend/entry` (the wrapper) and `backend/paperchess` (the backend), and `stockfish/` with the engine (the network embedded), the GPL-3.0 text and `SOURCE` (the version, the build command and where its source is). The package root also has `LICENSE`, `SOURCE` (the repository and the commit, `-dirty` if the tree had changes) and `THIRD_PARTY.md` (the notices for the C and C++ libraries linked into both binaries). Both binaries are statically linked. The backend finds the engine in the folder by itself; the saved game is in `/home/root/.local/share/paperchess/`. Everything the app needs is in the folder: no network at runtime.
+and reload AppLoad. The folder holds `manifest.json`, `icon.png`, `resources.rcc` (the compiled QML), `backend/entry` (the wrapper) and `backend/paperchess` (the backend), and `stockfish/` with the engine (the network embedded), the GPL-3.0 text and `SOURCE` (the version, the build command and where its source is). The package root also has `LICENSE`, `SOURCE` (the repository, the commit, `-dirty` if the tree had changes, the backend build command and the `rustc` version), `THIRD_PARTY.md` (the notices for the C and C++ libraries linked into both binaries) and `licenses/` (the full LGPL-2.1 text and glibc's copyright notice). Both binaries are statically linked. The backend finds the engine in the folder by itself; the saved game is in `/home/root/.local/share/paperchess/`. Everything the app needs is in the folder: no network at runtime.
 
 This has **not** been tried on a tablet: whether AppLoad loads the Qt 6 `resources.rcc`, whether the statically linked engine and backend start there, and everything about the board and the screen are the manual checks of section 10.
 
@@ -54,4 +54,4 @@ Not planned: other tablets, accounts of its own, bullet games.
 
 ## License
 
-[GPL-3.0](LICENSE). Not affiliated with reMarkable, Lichess, Stockfish or Chessnut.
+[GPL-3.0](LICENSE). The source is at <https://github.com/timosur/paperchess> (the address `make package` writes into the package's `SOURCE`, set by `PAPERCHESS_REPO_URL` in the `Makefile`). Not affiliated with reMarkable, Lichess, Stockfish or Chessnut.

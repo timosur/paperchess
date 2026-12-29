@@ -162,7 +162,10 @@ case_start() {
 #    milliseconds wide and cannot be hit on cue (a shell has no hook between the trap and the
 #    child), so this runs the race many times: every run must end at gadget, with the wrapper
 #    gone and no backend left, whichever side of the window the signal fell. It never fails for
-#    timing, only for a wrong result.
+#    timing, only for a wrong result. It is best-effort: it cannot reliably hit the window, and a
+#    green run does not prove there is no gap. The guarantee comes from the order in backend/entry
+#    (the trap is installed before the backend starts, and checked again after), which the code
+#    review checks.
 case_early_term() {
     case=$tmp/early; mkdir -p "$case"; role=$case/role
     i=0

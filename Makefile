@@ -4,6 +4,10 @@
 # network once into build/cache/; see scripts/package.sh and docs/packaging.md).
 .PHONY: check test-gates package
 
+# The repository named in the package's SOURCE file: the one place it is written down.
+PAPERCHESS_REPO_URL ?= https://github.com/timosur/paperchess
+export PAPERCHESS_REPO_URL
+
 check:
 	scripts/gates.sh fmt
 	scripts/gates.sh clippy
