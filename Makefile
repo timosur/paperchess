@@ -28,8 +28,8 @@ package:
 	scripts/package.sh aarch64
 	scripts/package-test.sh --pair dist/armv7/paperchess dist/aarch64/paperchess
 
-# The probe for the tablet (task 0.2): a static ARM build of backend/examples/lichess_probe.rs in
-# build/probe/. Not part of `make check` (clippy covers the source) and not shipped.
+# The probe for the tablets (task 0.2): static builds of backend/examples/lichess_probe.rs for armv7 and
+# aarch64 in build/probe/<cpu>/. Not part of `make check` (clippy covers the source), not shipped.
 probe:
 	scripts/probe.sh
 

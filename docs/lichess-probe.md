@@ -12,18 +12,28 @@ The probe is `backend/examples/lichess_probe.rs`. It is not part of the package.
 ## Build
 
 ```sh
-make probe     # build/probe/lichess_probe: static 32-bit ARM ELF, built like `make package` builds the backend
+make probe     # build/probe/armv7/lichess_probe and build/probe/aarch64/lichess_probe
 ```
 
-The probe's result holds only for a build made this way (armv7, `crt-static`, the cross toolchain). Run it again if the release build moves to the Toltec image.
+Both are static ELF files, built like `make package` builds the backend (release, `crt-static`, the cross toolchain). The result of the probe holds only for a build made this way; run it again if the release build moves to the Toltec image.
+
+| Tablet | Binary |
+|---|---|
+| reMarkable 1, reMarkable 2 | `build/probe/armv7/lichess_probe` |
+| Paper Pro, Paper Pro Move, Paper Pure | `build/probe/aarch64/lichess_probe` |
 
 ## Run it on the tablet
 
-The tablet must be on the same Wi-Fi as the phone, and connected by the USB cable to the computer (the USB port in its default `gadget` role).
+The tablet must be on the same Wi-Fi as the phone. Over the USB cable the tablet is at `10.11.99.1` (reMarkable 1 and 2, and the USB port in its default `gadget` role); for the others use the address the tablet shows under Settings (USB or Wi-Fi) and put it in the commands below and in the USB check.
 
 ```sh
-scp build/probe/lichess_probe root@10.11.99.1:/home/root/
+# reMarkable 1 or 2
+scp build/probe/armv7/lichess_probe root@10.11.99.1:/home/root/
 ssh root@10.11.99.1 '/home/root/lichess_probe --port 8765 --seconds 180'
+
+# Paper Pro, Paper Pro Move, Paper Pure
+scp build/probe/aarch64/lichess_probe root@<tablet address>:/home/root/
+ssh root@<tablet address> '/home/root/lichess_probe --port 8765 --seconds 180'
 ```
 
 Options: `--port N` (default 8765), `--seconds N` (how long the listener stays open, default 120), `--no-listener`.
