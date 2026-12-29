@@ -208,3 +208,30 @@ fn shutdown_and_drop_leave_gadget() {
     drop(l);
     assert_eq!(role.get(), "gadget");
 }
+
+// Spec scenario "The USB port cannot be switched": the file is missing (writing it fails the
+// same way a read-only file does, and it also fails for a user who is root), then appears.
+#[test]
+fn a_failed_host_write_is_reported_and_a_failed_gadget_write_is_retried_until_it_works() {
+    let path = std::env::temp_dir().join(format!("pc-role-retry-{}", std::process::id()));
+    let _ = fs::remove_file(&path);
+    let mut link = BoardLink::new(UsbRole::new(&path), Box::new(FakeOpener::new()), LONG);
+    assert!(link.gadget_pending(), "the start write failed");
+    link.connect();
+    assert!(link.host_failed());
+    assert_eq!(link.phase(), Phase::Disconnected);
+    // Within the second nothing is tried; the file may appear meanwhile.
+    fs::write(&path, "host").unwrap();
+    assert!(!link.poll());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "host");
+    assert!(link.gadget_pending());
+    std::thread::sleep(RETRY_GADGET + Duration::from_millis(50));
+    assert!(link.poll(), "the retry worked: a new state goes out");
+    assert!(!link.gadget_pending());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "gadget");
+    // The host failure goes with the next try or a disconnect.
+    link.connect();
+    assert!(!link.host_failed());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "host");
+    let _ = fs::remove_file(&path);
+}

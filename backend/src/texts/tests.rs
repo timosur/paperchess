@@ -24,6 +24,7 @@ fn the_texts_are_the_spec_strings() {
         "The saved game could not be read. Started a new game."
     );
     assert_eq!(SAVE_FAILED, "The game could not be saved. Play continues.");
+    assert_eq!(USB_NOT_SWITCHED, "The USB port could not be switched.");
     assert_eq!(
         BOARD_DISCONNECTED,
         "Board is not connected. Touch play works."

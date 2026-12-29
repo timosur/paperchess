@@ -433,6 +433,9 @@ impl Controller {
         if self.game.engine() == EngineState::Thinking {
             return texts::THINKING;
         }
+        if self.board.host_failed() {
+            return texts::USB_NOT_SWITCHED;
+        }
         match self.board.phase() {
             Phase::Connecting { .. } => texts::BOARD_CONNECTING,
             // 8.6 adds the board texts of a connected board; until then there is none.
@@ -454,10 +457,11 @@ impl Controller {
             .map(|uci| json!({ "from": uci.get(0..2), "to": uci.get(2..4) }));
         // Shown next to the status, so a failed save is visible with any status (game over,
         // engine stopped...).
-        let notice = if self.save_failed {
-            texts::SAVE_FAILED
-        } else {
-            ""
+        let notice = match (self.save_failed, self.board.gadget_pending()) {
+            (true, true) => format!("{}  ·  {}", texts::SAVE_FAILED, texts::USB_NOT_SWITCHED),
+            (true, false) => texts::SAVE_FAILED.to_string(),
+            (false, true) => texts::USB_NOT_SWITCHED.to_string(),
+            (false, false) => String::new(),
         };
         json!({
             "fen": g.fen(),

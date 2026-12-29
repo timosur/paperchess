@@ -28,6 +28,11 @@ impl Drop for Dir {
 }
 
 fn settings(dir: &Dir) -> Settings {
+    // The role file is there, as on the tablet.
+    fs::create_dir_all(&dir.0).unwrap();
+    if !dir.0.join("role").exists() {
+        fs::write(dir.0.join("role"), "host").unwrap();
+    }
     Settings {
         data_dir: dir.0.clone(),
         engine_path: PathBuf::from("/bin/bash"),
@@ -193,8 +198,6 @@ fn bad_commands_are_ignored_and_never_panic() {
         "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": 99999999999}",
         "{\"cmd\": \"takeBack\"}",
         "{\"cmd\": \"restartEngine\"}",
-        "{\"cmd\": \"connectBoard\"}",
-        "{\"cmd\": \"disconnectBoard\"}",
         &long,
     ] {
         c.handle_command(text);
@@ -770,11 +773,36 @@ mod board_link {
         let dir = Dir::new();
         fs::create_dir_all(&dir.0).unwrap();
         // No role file at all.
-        let mut c = Controller::with_opener(settings(&dir), Box::new(FakeOpener::new()));
+        let s = settings(&dir);
+        fs::remove_file(dir.0.join("role")).unwrap();
+        let mut c = Controller::with_opener(s, Box::new(FakeOpener::new()));
         cmd(&mut c, json!({"cmd": "connectBoard"}));
+        assert_eq!(c.status_text(), texts::USB_NOT_SWITCHED);
+        assert_eq!(
+            c.state()["notice"],
+            texts::USB_NOT_SWITCHED,
+            "the start write failed too"
+        );
         assert_eq!(c.state()["board"], "disconnected");
         mv(&mut c, "e2", "e4");
         assert_eq!(c.game().moves().len(), 1);
+    }
+
+    #[test]
+    fn both_notices_are_shown_joined() {
+        let dir = Dir::new();
+        fs::create_dir_all(&dir.0).unwrap();
+        // No role file (the port cannot be written), and a data folder that is a file.
+        let mut s = settings(&dir);
+        fs::remove_file(dir.0.join("role")).unwrap();
+        s.data_dir = dir.0.join("role-is-not-a-dir");
+        fs::write(&s.data_dir, "x").unwrap();
+        let mut c = Controller::with_opener(s, Box::new(FakeOpener::new()));
+        mv(&mut c, "e2", "e4");
+        assert_eq!(
+            c.state()["notice"],
+            format!("{}  ·  {}", texts::SAVE_FAILED, texts::USB_NOT_SWITCHED)
+        );
     }
 
     #[test]

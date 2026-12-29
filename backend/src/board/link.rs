@@ -19,6 +19,9 @@ mod tests;
 /// How long the board has to show up (found, opened and sending) after the user asked.
 pub const DEFAULT_BOARD_WAIT: Duration = Duration::from_secs(10);
 
+/// How often a failed `gadget` write is tried again.
+const RETRY_GADGET: Duration = Duration::from_secs(1);
+
 /// Where the connection stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -36,18 +39,26 @@ pub struct BoardLink {
     device: Option<Box<dyn BoardDevice>>,
     phase: Phase,
     wait: Duration,
+    /// Writing `host` failed: the port was not switched, so nothing is waited for.
+    host_failed: bool,
+    /// Writing `gadget` failed: tried again at most once a second until it works.
+    gadget_pending: bool,
+    last_gadget_try: Option<Instant>,
 }
 
 impl BoardLink {
     /// Put the port in `gadget` first: whatever an earlier run left behind is undone before
     /// anything else can fail.
     pub fn new(role: UsbRole, opener: Box<dyn DeviceOpener>, wait: Duration) -> BoardLink {
-        let link = BoardLink {
+        let mut link = BoardLink {
             role,
             opener,
             device: None,
             phase: Phase::Disconnected,
             wait,
+            host_failed: false,
+            gadget_pending: false,
+            last_gadget_try: None,
         };
         link.gadget();
         link
@@ -62,13 +73,31 @@ impl BoardLink {
         self.device.as_ref().and_then(|d| d.poll_fd())
     }
 
-    fn gadget(&self) {
-        if let Err(e) = self.role.gadget() {
-            eprintln!(
-                "paperchess: could not write gadget to the USB role: {}",
-                e.kind()
-            );
+    /// Put the port in `gadget`; a failure is remembered and tried again by `poll`.
+    fn gadget(&mut self) {
+        self.last_gadget_try = Some(Instant::now());
+        match self.role.gadget() {
+            Ok(()) => self.gadget_pending = false,
+            Err(e) => {
+                if !self.gadget_pending {
+                    eprintln!(
+                        "paperchess: could not write gadget to the USB role: {}",
+                        e.kind()
+                    );
+                }
+                self.gadget_pending = true;
+            }
         }
+    }
+
+    /// Writing `host` failed on the last `connect`.
+    pub fn host_failed(&self) -> bool {
+        self.host_failed
+    }
+
+    /// `gadget` could not be written yet and is tried again.
+    pub fn gadget_pending(&self) -> bool {
+        self.gadget_pending
     }
 
     /// The user asked to connect: `host`, then wait for the board. Does nothing when already
@@ -77,6 +106,7 @@ impl BoardLink {
         if self.phase != Phase::Disconnected {
             return;
         }
+        self.host_failed = false;
         match self.role.host() {
             Ok(()) => {
                 self.phase = Phase::Connecting {
@@ -88,6 +118,7 @@ impl BoardLink {
                     "paperchess: could not write host to the USB role: {}",
                     e.kind()
                 );
+                self.host_failed = true;
                 // A half-done write: make sure of the safe state.
                 self.gadget();
             }
@@ -97,6 +128,7 @@ impl BoardLink {
     /// The user asked to disconnect, or something failed: the device is released and the port
     /// goes back to `gadget`.
     pub fn disconnect(&mut self) {
+        self.host_failed = false;
         self.release_device();
         self.gadget();
         self.phase = Phase::Disconnected;
@@ -124,6 +156,25 @@ impl BoardLink {
     /// whether the phase changed (so a new state goes out). Never blocks, never panics: any
     /// device error, and a board that does not appear in time, end in a disconnect.
     pub fn poll(&mut self) -> bool {
+        let mut changed = self.retry_gadget();
+        changed |= self.poll_board();
+        changed
+    }
+
+    /// A `gadget` that failed is written again, at most once a second. `true` when it worked.
+    fn retry_gadget(&mut self) -> bool {
+        if !self.gadget_pending
+            || self
+                .last_gadget_try
+                .is_some_and(|t| t.elapsed() < RETRY_GADGET)
+        {
+            return false;
+        }
+        self.gadget();
+        !self.gadget_pending
+    }
+
+    fn poll_board(&mut self) -> bool {
         let before = self.phase;
         let since = match self.phase {
             Phase::Disconnected => return false,

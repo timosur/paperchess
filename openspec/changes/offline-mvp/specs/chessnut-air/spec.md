@@ -46,6 +46,16 @@ backend dies with its parent; every start restores `gadget` in any case.
 - **THEN** the port switches to `host`, the app waits for the board, and the status line
   reads `Connecting to the board…`
 
+#### Scenario: The USB port cannot be switched
+
+- **WHEN** writing `host` to the role file fails after the user taps `Connect board`
+- **THEN** the port stays as it was, the status line reads `The USB port could not be switched.`
+  and the game continues by touch
+- **WHEN** writing `gadget` fails (at start, on a disconnect, on a device error or at exit)
+- **THEN** the app writes it again at most once a second until it works, and shows
+  `The USB port could not be switched.` as the notice meanwhile (joined with a failed-save
+  notice by `  ·  `)
+
 ### Requirement: The user's move is read from stable positions
 
 The app SHALL accept a board position as the user's move only after it has been reported
