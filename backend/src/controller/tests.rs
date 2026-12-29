@@ -1,0 +1,1303 @@
+use super::*;
+use std::fs;
+use std::path::Path;
+use std::time::Instant;
+
+fn fake_engine() -> Vec<OsString> {
+    vec![Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fake_engine.sh")
+        .into_os_string()]
+}
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new() -> Dir {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let p = std::env::temp_dir().join(format!("paperchess-ctl-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        Dir(p)
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn settings(dir: &Dir) -> Settings {
+    // The role file is there, as on the tablet.
+    fs::create_dir_all(&dir.0).unwrap();
+    if !dir.0.join("role").exists() {
+        fs::write(dir.0.join("role"), "host").unwrap();
+    }
+    Settings {
+        data_dir: dir.0.clone(),
+        engine_path: PathBuf::from("/bin/bash"),
+        engine_args: fake_engine(),
+        movetime_ms: Some(100),
+        role_path: dir.0.join("role"),
+        usb: UsbPaths {
+            sysfs: dir.0.join("sys"),
+            devfs: dir.0.join("dev"),
+        },
+        board_wait: Duration::from_secs(60),
+    }
+}
+
+fn start(dir: &Dir) -> Controller {
+    Controller::new(settings(dir))
+}
+
+fn cmd(c: &mut Controller, command: Value) {
+    c.handle_command(&command.to_string());
+}
+
+fn new_game(c: &mut Controller, colour: &str, strength: u8) {
+    cmd(
+        c,
+        json!({"cmd": "newGame", "colour": colour, "strength": strength}),
+    );
+}
+
+fn mv(c: &mut Controller, from: &str, to: &str) {
+    cmd(c, json!({"cmd": "move", "from": from, "to": to}));
+}
+
+/// Let the engine answer: poll until `done` holds or five seconds pass.
+fn wait_until(c: &mut Controller, done: impl Fn(&Controller) -> bool) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < end {
+        c.poll_engine();
+        if done(c) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("timed out; state: {}", c.state());
+}
+
+fn moves(c: &Controller) -> Vec<String> {
+    c.game().moves().iter().map(|m| m.to_string()).collect()
+}
+
+#[test]
+fn a_new_game_as_white_waits_for_the_user_and_is_not_in_progress() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    let s = c.state();
+    assert_eq!(s["gameInProgress"], false);
+    assert_eq!(s["engine"], "idle");
+    assert_eq!(s["status"], texts::BOARD_DISCONNECTED);
+    assert_eq!(s["legalMoves"].as_array().unwrap().len(), 20);
+    assert_eq!(s["orientation"], "white");
+    assert_eq!(s["promotionCorrection"], Value::Null);
+}
+
+#[test]
+fn a_new_game_as_black_is_in_progress_and_the_engine_moves_first() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "black", 6);
+    let s = c.state();
+    assert_eq!(s["gameInProgress"], true);
+    assert_eq!(s["engine"], "thinking");
+    assert_eq!(s["status"], texts::THINKING);
+    assert_eq!(s["legalMoves"], json!([]));
+    assert_eq!(s["orientation"], "black");
+    wait_until(&mut c, |c| c.game().moves().len() == 1);
+    let s = c.state();
+    assert_eq!(s["moves"], json!(["e4"]));
+    assert_eq!(s["engine"], "idle");
+    assert_eq!(s["legalMoves"].as_array().unwrap().len(), 20);
+}
+
+#[test]
+fn a_move_is_played_saved_and_answered_by_the_engine() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    let s = c.state();
+    assert_eq!(s["moves"], json!(["e4"]));
+    assert_eq!(s["status"], texts::THINKING);
+    assert_eq!(s["legalMoves"], json!([]));
+    assert_eq!(s["gameInProgress"], true);
+    // Saved at once, before the engine has answered.
+    assert!(matches!(
+        save::load(&dir.0),
+        Loaded::Restored { game, .. } if game.moves() == vec!["e4"]
+    ));
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    let s = c.state();
+    assert_eq!(s["moves"], json!(["e4", "e5"]));
+    assert_eq!(s["lastMove"], json!({"from": "e7", "to": "e5"}));
+    assert_eq!(s["status"], texts::BOARD_DISCONNECTED);
+    assert!(matches!(
+        save::load(&dir.0),
+        Loaded::Restored { game, .. } if game.moves() == vec!["e4", "e5"]
+    ));
+}
+
+#[test]
+fn moves_accumulate() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    mv(&mut c, "g1", "f3");
+    wait_until(&mut c, |c| c.game().moves().len() == 4);
+    assert_eq!(moves(&c), ["e4", "e5", "Nf3", "Nc6"]);
+}
+
+#[test]
+fn an_illegal_move_is_refused_and_nothing_changes() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    let before = c.state();
+    mv(&mut c, "e2", "e5");
+    mv(&mut c, "e7", "e5");
+    mv(&mut c, "a1", "a1");
+    assert_eq!(c.state(), before);
+}
+
+#[test]
+fn bad_commands_are_ignored_and_never_panic() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    let before = c.state();
+    let long = "x".repeat(10_000);
+    for text in [
+        "",
+        "not json",
+        "[]",
+        "null",
+        "42",
+        "\"move\"",
+        "{",
+        "{}",
+        "{\"cmd\": 5}",
+        "{\"cmd\": \"fly\"}",
+        "{\"cmd\": \"move\"}",
+        "{\"cmd\": \"move\", \"from\": 1, \"to\": 2}",
+        "{\"cmd\": \"move\", \"from\": \"e2\", \"to\": \"e4\", \"promotion\": \"queen\"}",
+        "{\"cmd\": \"move\", \"from\": \"é2\", \"to\": \"é4\"}",
+        "{\"cmd\": \"move\", \"from\": \"e2e\", \"to\": \"4\"}",
+        "{\"cmd\": \"promote\", \"piece\": \"k\"}",
+        "{\"cmd\": \"promote\"}",
+        "{\"cmd\": \"newGame\", \"colour\": \"green\", \"strength\": 11}",
+        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": 12}",
+        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": \"11\"}",
+        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": -1}",
+        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": 99999999999}",
+        "{\"cmd\": \"takeBack\"}",
+        "{\"cmd\": \"restartEngine\"}",
+        &long,
+    ] {
+        c.handle_command(text);
+        assert_eq!(c.state(), before, "changed by {text:.60}");
+    }
+}
+
+#[test]
+fn take_back_during_a_search_undoes_the_move_and_drops_the_reply() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    cmd(&mut c, json!({"cmd": "takeBack"}));
+    let s = c.state();
+    assert_eq!(s["moves"], json!([]));
+    assert_eq!(s["engine"], "idle");
+    // The reply of the dropped search never arrives in the game.
+    std::thread::sleep(Duration::from_millis(300));
+    c.poll_engine();
+    assert_eq!(c.state()["moves"], json!([]));
+    assert!(matches!(
+        save::load(&dir.0),
+        Loaded::Restored { game, .. } if game.moves().is_empty()
+    ));
+}
+
+#[test]
+fn resign_ends_the_game_with_its_text_and_is_saved() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    cmd(&mut c, json!({"cmd": "resign"}));
+    let s = c.state();
+    assert_eq!(s["status"], texts::RESIGNED);
+    assert_eq!(s["gameInProgress"], false);
+    assert_eq!(s["legalMoves"], json!([]));
+    // A second resignation and a take back after it change nothing.
+    cmd(&mut c, json!({"cmd": "resign"}));
+    cmd(&mut c, json!({"cmd": "takeBack"}));
+    assert_eq!(c.state(), s);
+    let restored = Controller::new(settings(&dir));
+    assert_eq!(restored.state()["status"], texts::RESIGNED);
+}
+
+#[test]
+fn flip_turns_the_board_without_changing_the_game() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    cmd(&mut c, json!({"cmd": "flip"}));
+    let s = c.state();
+    assert_eq!(s["orientation"], "black");
+    assert_eq!(s["userColour"], "white");
+    assert_eq!(s["moves"], json!([]));
+}
+
+#[test]
+fn a_restored_game_continues_with_position_turn_and_moves() {
+    let dir = Dir::new();
+    {
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 16);
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+    }
+    let c = start(&dir);
+    let s = c.state();
+    assert_eq!(s["moves"], json!(["e4", "e5"]));
+    assert_eq!(s["turn"], "white");
+    assert_eq!(c.game().strength(), 16);
+    assert_eq!(s["status"], texts::BOARD_DISCONNECTED);
+}
+
+#[test]
+fn a_restored_game_in_the_engines_turn_asks_the_engine() {
+    // The app crashed after the user's move, before the engine's reply.
+    let dir = Dir::new();
+    {
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 11);
+        mv(&mut c, "e2", "e4");
+        // Dropped without waiting for the reply: the save holds the user's move only.
+    }
+    let mut c = start(&dir);
+    assert_eq!(c.state()["engine"], "thinking");
+    assert_eq!(c.state()["status"], texts::THINKING);
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    assert_eq!(moves(&c), ["e4", "e5"]);
+}
+
+#[test]
+fn a_damaged_save_shows_its_text_until_the_game_changes() {
+    let dir = Dir::new();
+    fs::create_dir_all(&dir.0).unwrap();
+    fs::write(dir.0.join("save"), b"garbage").unwrap();
+    let mut c = start(&dir);
+    assert_eq!(c.state()["status"], texts::SAVE_DAMAGED_NEW);
+    assert_eq!(c.state()["notice"], "");
+    assert!(dir.0.join("save.damaged").exists());
+    mv(&mut c, "e2", "e4");
+    assert_ne!(c.state()["status"], texts::SAVE_DAMAGED_NEW);
+    assert_eq!(c.state()["notice"], "");
+}
+
+#[test]
+fn a_failed_save_is_shown_and_play_continues() {
+    let dir = Dir::new();
+    fs::create_dir_all(&dir.0).unwrap();
+    let blocker = dir.0.join("file");
+    fs::write(&blocker, b"x").unwrap();
+    // The data directory is below a file: no save can be written.
+    let mut s = settings(&dir);
+    s.data_dir = blocker.join("data");
+    let mut c = Controller::new(s);
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    assert_eq!(c.state()["moves"], json!(["e4"]));
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    // The failure is a notice beside the status, not the status itself.
+    assert_eq!(c.state()["status"], texts::BOARD_DISCONNECTED);
+    assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
+    // The game goes on.
+    mv(&mut c, "g1", "f3");
+    assert_eq!(c.game().moves().len(), 3);
+}
+
+#[test]
+fn a_missing_engine_shows_stopped_and_the_game_can_still_be_played() {
+    let dir = Dir::new();
+    let mut s = settings(&dir);
+    s.engine_path = PathBuf::from("/nonexistent/stockfish");
+    s.engine_args = Vec::new();
+    let mut c = Controller::new(s);
+    assert_eq!(c.state()["status"], texts::ENGINE_STOPPED);
+    assert_eq!(c.state()["engine"], "stopped");
+    mv(&mut c, "e2", "e4");
+    assert_eq!(c.state()["moves"], json!(["e4"]));
+    assert_eq!(c.state()["status"], texts::ENGINE_STOPPED);
+    // Restarting cannot help while there is no engine.
+    cmd(&mut c, json!({"cmd": "restartEngine"}));
+    assert_eq!(c.state()["engine"], "stopped");
+}
+
+#[test]
+fn restart_engine_plays_the_move_for_the_current_position() {
+    let dir = Dir::new();
+    let mut s = settings(&dir);
+    let args = std::mem::take(&mut s.engine_args);
+    s.engine_args = vec![OsString::from("/nonexistent/engine.sh")];
+    let mut c = Controller::new(s);
+    // bash cannot run the script: the engine dies at once.
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.state()["engine"] == "stopped");
+    assert_eq!(c.state()["status"], texts::ENGINE_STOPPED);
+    // A working engine and a restart: the engine moves for the current position.
+    c.settings.engine_args = args;
+    cmd(&mut c, json!({"cmd": "restartEngine"}));
+    assert_eq!(c.state()["status"], texts::THINKING);
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    assert_eq!(moves(&c), ["e4", "e5"]);
+}
+
+#[test]
+fn the_legal_moves_use_uci_with_castling_as_the_kings_move_and_every_promotion() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    c.game = Game::from_fen(Color::White, 11, "1n2k2r/P7/8/8/8/8/8/R3K2R w KQk - 0 1").unwrap();
+    let legal: Vec<String> = c.state()["legalMoves"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m.as_str().unwrap().to_string())
+        .collect();
+    for m in [
+        "e1g1", "e1c1", "a7a8q", "a7a8r", "a7a8b", "a7a8n", "a7b8q", "a7b8n",
+    ] {
+        assert!(legal.contains(&m.to_string()), "{m} missing from {legal:?}");
+    }
+    assert!(!legal.contains(&"e1h1".to_string()));
+    assert!(!legal.contains(&"a7a8".to_string()));
+}
+
+#[test]
+fn the_promotion_can_be_changed_while_the_engine_thinks() {
+    let dir = Dir::new();
+    let log = dir.0.with_extension("log");
+    let _ = fs::remove_file(&log);
+    let mut s = settings(&dir);
+    s.engine_args.push(log.clone().into_os_string());
+    let mut c = Controller::new(s);
+    c.game = Game::from_fen(Color::White, 11, "8/4P2k/8/8/8/8/P7/K7 w - - 0 1").unwrap();
+    // The engine finishes its handshake first, so that the first search really starts.
+    wait_until(&mut c, |c| c.engine.as_ref().is_some_and(|e| e.ready()));
+    mv(&mut c, "e7", "e8");
+    // No promotion piece: refused.
+    assert!(c.game().moves().is_empty());
+    cmd(
+        &mut c,
+        json!({"cmd": "move", "from": "e7", "to": "e8", "promotion": "q"}),
+    );
+    assert_eq!(c.state()["moves"], json!(["e8=Q"]));
+    cmd(&mut c, json!({"cmd": "promote", "piece": "n"}));
+    assert_eq!(c.state()["moves"], json!(["e8=N"]));
+    assert_eq!(c.state()["engine"], "thinking");
+    // The search restarted: the engine was asked about the queen position, then again about
+    // the corrected one (the fake logs the `position` and `go` lines it gets).
+    let end = Instant::now() + Duration::from_secs(5);
+    let lines = loop {
+        c.poll_engine();
+        let text = fs::read_to_string(&log).unwrap_or_default();
+        let lines: Vec<String> = text.lines().map(String::from).collect();
+        if lines.iter().filter(|l| *l == "go movetime 100").count() >= 2 || Instant::now() > end {
+            break lines;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let _ = fs::remove_file(&log);
+    let positions: Vec<&String> = lines.iter().filter(|l| l.starts_with("position")).collect();
+    assert_eq!(positions.len(), 2, "{lines:?}");
+    assert!(positions[0].contains("4Q3/"), "{}", positions[0]);
+    assert!(positions[1].contains("4N3/"), "{}", positions[1]);
+    assert_eq!(lines.iter().filter(|l| l.starts_with("go")).count(), 2);
+    assert_eq!(c.state()["engine"], "thinking");
+    // A promote of anything else is refused.
+    cmd(&mut c, json!({"cmd": "promote", "piece": "k"}));
+    assert_eq!(c.state()["moves"], json!(["e8=N"]));
+}
+
+#[test]
+fn a_new_game_with_a_stopped_engine_starts_a_fresh_one() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    c.game.engine_stopped();
+    new_game(&mut c, "black", 2);
+    assert_eq!(c.state()["engine"], "thinking");
+    wait_until(&mut c, |c| c.game().moves().len() == 1);
+}
+
+#[test]
+fn the_state_has_every_field_of_the_schema() {
+    let dir = Dir::new();
+    let c = start(&dir);
+    let s = c.state();
+    let keys: Vec<&str> = s.as_object().unwrap().keys().map(String::as_str).collect();
+    for k in [
+        "fen",
+        "orientation",
+        "turn",
+        "userColour",
+        "legalMoves",
+        "moves",
+        "lastMove",
+        "status",
+        "notice",
+        "engine",
+        "board",
+        "boardWait",
+        "mismatchSquares",
+        "gameInProgress",
+        "promotionCorrection",
+        "battery",
+    ] {
+        assert!(keys.contains(&k), "missing {k}");
+    }
+    assert_eq!(keys.len(), 16);
+    assert!(!keys.contains(&"dirty"));
+}
+
+#[test]
+fn the_wait_is_bounded() {
+    let dir = Dir::new();
+    let c = start(&dir);
+    assert!(c.wait() <= MAX_WAIT);
+}
+
+#[test]
+fn a_failed_save_of_the_last_move_shows_the_game_over_text_and_the_notice() {
+    let dir = Dir::new();
+    fs::create_dir_all(&dir.0).unwrap();
+    let blocker = dir.0.join("file");
+    fs::write(&blocker, b"x").unwrap();
+    let mut s = settings(&dir);
+    s.data_dir = blocker.join("data");
+    let mut c = Controller::new(s);
+    // White to move mates with Ra8.
+    c.game = Game::from_fen(Color::White, 11, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
+    mv(&mut c, "a1", "a8");
+    let state = c.state();
+    assert_eq!(state["status"], texts::CHECKMATE_USER_WINS);
+    assert_eq!(state["notice"], texts::SAVE_FAILED);
+    // Resigning another game: the same.
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    cmd(&mut c, json!({"cmd": "resign"}));
+    assert_eq!(c.state()["status"], texts::RESIGNED);
+    assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
+}
+
+#[test]
+fn the_notice_goes_away_with_the_next_successful_save() {
+    let dir = Dir::new();
+    fs::create_dir_all(&dir.0).unwrap();
+    let blocker = dir.0.join("file");
+    fs::write(&blocker, b"x").unwrap();
+    let mut s = settings(&dir);
+    s.data_dir = blocker.join("data");
+    let mut c = Controller::new(s);
+    mv(&mut c, "e2", "e4");
+    assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
+    c.settings.data_dir = dir.0.join("fine");
+    mv(&mut c, "e7", "e5");
+    // (not the user's turn: refused, nothing saved) the notice stays until a save works
+    assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
+    cmd(&mut c, json!({"cmd": "resign"}));
+    assert_eq!(c.state()["notice"], "");
+}
+
+#[test]
+fn the_movetime_from_the_environment_is_clamped() {
+    // Only this test touches the variable.
+    for (value, expected) in [("1", 50), ("100", 100), ("999999", 10_000), ("-5", 3000)] {
+        std::env::set_var("PAPERCHESS_MOVETIME_MS", value);
+        let s = Settings::from_env();
+        match value {
+            "-5" => assert_eq!(s.movetime_ms, None),
+            _ => assert_eq!(s.movetime_ms, Some(expected), "{value}"),
+        }
+    }
+    std::env::remove_var("PAPERCHESS_MOVETIME_MS");
+    assert_eq!(Settings::from_env().movetime_ms, None);
+}
+
+// ---- 7.4: the backend half of the promotion from the board ----
+
+fn board_move(uci: &str, queen_by_default: bool) -> crate::board::recognition::BoardMove {
+    crate::board::recognition::BoardMove {
+        uci: uci.into(),
+        queen_by_default,
+    }
+}
+
+const PROMOTION_FEN: &str = "8/P6k/8/8/8/8/4P3/K7 w - - 0 1";
+
+// Spec scenario "Knight placed down"
+#[test]
+fn a_promotion_from_the_board_with_a_piece_put_down_sets_no_correction() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    c.game = Game::from_fen(Color::White, 11, PROMOTION_FEN).unwrap();
+    assert!(c.board_move(&board_move("a7a8n", false)));
+    let s = c.state();
+    assert_eq!(s["moves"], json!(["a8=N"]));
+    assert_eq!(s["promotionCorrection"], Value::Null);
+    assert_eq!(s["status"], texts::THINKING);
+}
+
+// Spec scenario "Pawn left on the last rank"
+#[test]
+fn a_pawn_left_on_the_last_rank_plays_a_queen_and_offers_the_correction() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    c.game = Game::from_fen(Color::White, 11, PROMOTION_FEN).unwrap();
+    assert!(c.board_move(&board_move("a7a8q", true)));
+    let s = c.state();
+    assert_eq!(s["moves"], json!(["a8=Q"]));
+    assert_eq!(
+        s["promotionCorrection"],
+        json!({"square": "a8", "piece": "q"})
+    );
+    assert_eq!(s["status"], texts::PROMOTED_TO_QUEEN);
+    assert_eq!(s["engine"], "thinking");
+}
+
+// Spec scenario "Correcting the promotion on screen" (backend half)
+#[test]
+fn correcting_the_queen_replaces_the_move_and_restarts_the_search() {
+    let dir = Dir::new();
+    let log = dir.0.with_extension("log2");
+    let _ = fs::remove_file(&log);
+    let mut s = settings(&dir);
+    s.engine_args.push(log.clone().into_os_string());
+    let mut c = Controller::new(s);
+    c.game = Game::from_fen(Color::White, 11, PROMOTION_FEN).unwrap();
+    wait_until(&mut c, |c| c.engine.as_ref().is_some_and(|e| e.ready()));
+    assert!(c.board_move(&board_move("a7a8q", true)));
+    cmd(&mut c, json!({"cmd": "promote", "piece": "n"}));
+    let s = c.state();
+    assert_eq!(s["moves"], json!(["a8=N"]));
+    assert_eq!(s["promotionCorrection"], Value::Null);
+    assert_ne!(s["status"], texts::PROMOTED_TO_QUEEN);
+    // The engine was asked again, about the corrected position.
+    let end = Instant::now() + Duration::from_secs(5);
+    let positions = loop {
+        c.poll_engine();
+        let text = fs::read_to_string(&log).unwrap_or_default();
+        let positions: Vec<String> = text
+            .lines()
+            .filter(|l| l.starts_with("position"))
+            .map(String::from)
+            .collect();
+        if positions.len() >= 2 || Instant::now() > end {
+            break positions;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let _ = fs::remove_file(&log);
+    assert_eq!(positions.len(), 2, "{positions:?}");
+    assert!(positions[0].contains("Q7/") && positions[1].contains("N7/"));
+}
+
+#[test]
+fn the_correction_ends_when_the_engine_replies() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    c.game = Game::from_fen(Color::White, 11, PROMOTION_FEN).unwrap();
+    c.board_move(&board_move("a7a8q", true));
+    assert!(c.state()["promotionCorrection"].is_object());
+    // The fake engine does not know this position: it never answers; take the reply by hand.
+    let token = c.game.pending_reply().unwrap();
+    c.game.engine_move_uci(token, "h7g6").unwrap();
+    c.changed();
+    assert_eq!(c.state()["promotionCorrection"], Value::Null);
+    // Too late to correct.
+    cmd(&mut c, json!({"cmd": "promote", "piece": "n"}));
+    assert_eq!(c.game().moves()[0], "a8=Q");
+}
+
+#[test]
+fn a_move_the_game_refuses_changes_nothing() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    let before = c.state();
+    assert!(!c.board_move(&board_move("e2e5", false)));
+    assert!(!c.board_move(&board_move("zz", false)));
+    assert_eq!(c.state(), before);
+}
+
+// ---- review N2: board moves are refused when the game does not want them ----
+
+#[test]
+fn a_board_move_while_the_engine_is_thinking_is_refused() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    mv(&mut c, "e2", "e4");
+    assert_eq!(c.state()["engine"], "thinking");
+    let before = c.state();
+    // Black's move: it is the engine's turn.
+    assert!(!c.board_move(&board_move("d7d5", false)));
+    assert!(!c.board_move(&board_move("e4e5", false)));
+    assert_eq!(c.state(), before);
+}
+
+#[test]
+fn a_board_move_after_the_game_is_over_is_refused() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    c.game = Game::from_fen(Color::White, 11, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
+    assert!(c.board_move(&board_move("a1a8", false)));
+    assert_eq!(c.state()["status"], texts::CHECKMATE_USER_WINS);
+    let before = c.state();
+    assert!(!c.board_move(&board_move("g6g7", false)));
+    assert_eq!(c.state(), before);
+}
+
+// ---- the board connection (tasks 8.1–8.3) ----
+
+mod board_link {
+    use super::*;
+    use crate::board::device::{FakeDevice, FakeOpener, FakeState, Step};
+    use std::sync::{Arc, Mutex};
+
+    fn started(dir: &Dir, opener: FakeOpener) -> Controller {
+        fs::create_dir_all(&dir.0).unwrap();
+        fs::write(dir.0.join("role"), "host").unwrap();
+        Controller::with_opener(settings(dir), Box::new(opener))
+    }
+
+    fn role(dir: &Dir) -> String {
+        fs::read_to_string(dir.0.join("role")).unwrap()
+    }
+
+    fn opener_with_board() -> (FakeOpener, Arc<Mutex<FakeState>>) {
+        let (device, state) = FakeDevice::new();
+        let mut opener = FakeOpener::new();
+        opener.devices.push_back(device);
+        (opener, state)
+    }
+
+    // Spec scenario "Start after a crash"
+    #[test]
+    fn the_port_is_gadget_before_the_first_command() {
+        let dir = Dir::new();
+        let c = started(&dir, FakeOpener::new());
+        assert_eq!(role(&dir), "gadget");
+        assert_eq!(c.state()["board"], "disconnected");
+        assert_eq!(c.status_text(), texts::BOARD_DISCONNECTED);
+    }
+
+    // Spec scenario "User connects the board" (the status text)
+    #[test]
+    fn connect_board_writes_host_and_shows_connecting_until_positions_arrive() {
+        let dir = Dir::new();
+        let (opener, state) = opener_with_board();
+        let mut c = started(&dir, opener);
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        assert_eq!(role(&dir), "host");
+        assert_eq!(c.state()["board"], "connecting");
+        assert_eq!(c.status_text(), "Connecting to the board…");
+        assert!(!c.poll_board(), "opened, no position yet");
+        assert_eq!(c.status_text(), "Connecting to the board…");
+        state.lock().unwrap().reports.push_back(a_report());
+        assert!(c.poll_board());
+        assert_eq!(c.state()["board"], "connected");
+        assert_ne!(c.status_text(), texts::BOARD_CONNECTING);
+    }
+
+    #[test]
+    fn disconnect_board_releases_the_device_and_writes_gadget() {
+        let dir = Dir::new();
+        let (opener, state) = opener_with_board();
+        let mut c = started(&dir, opener);
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        c.poll_board();
+        cmd(&mut c, json!({"cmd": "disconnectBoard"}));
+        assert_eq!(role(&dir), "gadget");
+        assert!(state.lock().unwrap().closed);
+        assert_eq!(c.state()["board"], "disconnected");
+        assert_eq!(c.status_text(), texts::BOARD_DISCONNECTED);
+    }
+
+    // Spec scenario "Board unplugged": the game goes on by touch.
+    #[test]
+    fn a_board_unplugged_mid_game_leaves_gadget_the_text_and_a_playable_game() {
+        let dir = Dir::new();
+        let (opener, state) = opener_with_board();
+        let mut c = started(&dir, opener);
+        new_game(&mut c, "white", 11);
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        state.lock().unwrap().reports.push_back(a_report());
+        c.poll_board();
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() >= 2);
+        let before = c.game().fen();
+        state.lock().unwrap().fail_next_read = Some(Step::Reap);
+        assert!(c.poll_board());
+        assert_eq!(role(&dir), "gadget");
+        assert_eq!(c.status_text(), "Board is not connected. Touch play works.");
+        assert_eq!(c.game().fen(), before, "the game is untouched");
+        mv(&mut c, "g1", "f3");
+        assert_eq!(c.game().moves().len(), 3, "still playable by touch");
+    }
+
+    #[test]
+    fn a_board_that_does_not_appear_in_time_ends_in_gadget_and_the_text() {
+        let dir = Dir::new();
+        fs::create_dir_all(&dir.0).unwrap();
+        fs::write(dir.0.join("role"), "host").unwrap();
+        let mut s = settings(&dir);
+        s.board_wait = Duration::from_millis(50);
+        let mut c = Controller::with_opener(s, Box::new(FakeOpener::new()));
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        assert_eq!(role(&dir), "host");
+        std::thread::sleep(Duration::from_millis(80));
+        assert!(c.poll_board());
+        assert_eq!(role(&dir), "gadget");
+        assert_eq!(c.status_text(), texts::BOARD_DISCONNECTED);
+    }
+
+    #[test]
+    fn a_role_file_that_cannot_be_written_does_not_stop_the_app() {
+        let dir = Dir::new();
+        fs::create_dir_all(&dir.0).unwrap();
+        // No role file at all.
+        let s = settings(&dir);
+        fs::remove_file(dir.0.join("role")).unwrap();
+        let mut c = Controller::with_opener(s, Box::new(FakeOpener::new()));
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        assert_eq!(c.status_text(), texts::USB_NOT_SWITCHED);
+        assert_eq!(
+            c.state()["notice"],
+            texts::USB_NOT_SWITCHED,
+            "the start write failed too"
+        );
+        assert_eq!(c.state()["board"], "disconnected");
+        mv(&mut c, "e2", "e4");
+        assert_eq!(c.game().moves().len(), 1);
+    }
+
+    #[test]
+    fn both_notices_are_shown_joined() {
+        let dir = Dir::new();
+        fs::create_dir_all(&dir.0).unwrap();
+        // No role file (the port cannot be written), and a data folder that is a file.
+        let mut s = settings(&dir);
+        fs::remove_file(dir.0.join("role")).unwrap();
+        s.data_dir = dir.0.join("role-is-not-a-dir");
+        fs::write(&s.data_dir, "x").unwrap();
+        let mut c = Controller::with_opener(s, Box::new(FakeOpener::new()));
+        mv(&mut c, "e2", "e4");
+        assert_eq!(
+            c.state()["notice"],
+            format!("{}  ·  {}", texts::SAVE_FAILED, texts::USB_NOT_SWITCHED)
+        );
+    }
+
+    #[test]
+    fn thinking_wins_over_connecting_in_the_status() {
+        let dir = Dir::new();
+        let mut c = started(&dir, FakeOpener::new());
+        new_game(&mut c, "white", 11);
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        mv(&mut c, "e2", "e4");
+        assert_eq!(c.status_text(), texts::THINKING);
+    }
+
+    // The one exit path: gadget, the device released, the engine killed, the game saved.
+    #[test]
+    fn shutdown_writes_gadget_releases_the_board_kills_the_engine_and_saves() {
+        let dir = Dir::new();
+        let (opener, state) = opener_with_board();
+        let mut c = started(&dir, opener);
+        new_game(&mut c, "white", 11);
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        c.poll_board();
+        mv(&mut c, "e2", "e4");
+        c.shutdown();
+        assert_eq!(role(&dir), "gadget");
+        assert!(state.lock().unwrap().closed);
+        assert!(c.engine.is_none());
+        c.shutdown(); // again: nothing breaks
+        let saved = crate::save::load(&dir.0);
+        assert!(matches!(saved, Loaded::Restored { .. }));
+    }
+}
+
+/// A report that decodes as a position.
+fn a_report() -> Vec<u8> {
+    use crate::board::position::{board_from_placement, encode_report};
+    encode_report(&board_from_placement("8/8/8/8/8/8/8/K6k").unwrap()).to_vec()
+}
+
+// ---- the board plays: tasks 8.4 and 8.6 (a fake device, recorded positions) ----
+
+mod board_play {
+    use super::*;
+    use crate::board::device::{FakeDevice, FakeOpener, FakeState, Step};
+    use crate::board::position::{board_from_placement, encode_leds, encode_report, START_SENDING};
+    use std::sync::{Arc, Mutex};
+
+    const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+    const AFTER_E4: &str = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR";
+    const AFTER_E5: &str = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR";
+
+    struct Play {
+        c: Controller,
+        device: Arc<Mutex<FakeState>>,
+        dir: Dir,
+    }
+
+    impl Play {
+        /// A new game as white, the board connected and showing the start position.
+        fn new() -> Play {
+            let dir = Dir::new();
+            let (device, state) = FakeDevice::new();
+            let mut opener = FakeOpener::new();
+            opener.devices.push_back(device);
+            fs::create_dir_all(&dir.0).unwrap();
+            let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
+            new_game(&mut c, "white", 11);
+            cmd(&mut c, json!({"cmd": "connectBoard"}));
+            let mut p = Play {
+                c,
+                device: state,
+                dir,
+            };
+            p.show(START, 3);
+            assert_eq!(p.c.state()["board"], "connected");
+            p
+        }
+
+        /// The board reports `placement` `n` times.
+        fn show(&mut self, placement: &str, n: usize) {
+            let report = encode_report(&board_from_placement(placement).unwrap()).to_vec();
+            for _ in 0..n {
+                self.device
+                    .lock()
+                    .unwrap()
+                    .reports
+                    .push_back(report.clone());
+                self.c.poll_board();
+            }
+        }
+
+        fn written(&self) -> Vec<Vec<u8>> {
+            self.device.lock().unwrap().written.clone()
+        }
+
+        fn last_written(&self) -> Vec<u8> {
+            self.written().last().cloned().unwrap()
+        }
+
+        fn state(&self) -> Value {
+            self.c.state()
+        }
+
+        fn engine_replied(&mut self) {
+            wait_until(&mut self.c, |c| c.game().moves().len() >= 2);
+        }
+    }
+
+    fn leds(squares: &[&str]) -> Vec<u8> {
+        let squares: Vec<shakmaty::Square> = squares.iter().map(|s| s.parse().unwrap()).collect();
+        encode_leds(&squares).to_vec()
+    }
+
+    // Spec scenario "Simple move on the board", end to end, and the lights
+    #[test]
+    fn a_board_move_is_played_the_engine_replies_and_the_lights_follow_it() {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        assert_eq!(p.c.game().moves(), ["e4"]);
+        assert_eq!(p.state()["engine"], "thinking");
+        // The save has the move: the game is never lost.
+        assert!(matches!(
+            crate::save::load(&p.dir.0),
+            Loaded::Restored { .. }
+        ));
+        p.engine_replied();
+        // Spec scenario "Lights stay until the reply is played"
+        assert_eq!(p.last_written(), leds(&["e7", "e5"]));
+        assert_eq!(p.state()["boardWait"], "makeMove");
+        // Spec scenario "Old position with lights is not a mismatch"
+        p.show(AFTER_E4, 40);
+        assert_eq!(p.state()["status"], "Make Stockfish's move on the board");
+        assert_eq!(p.state()["boardWait"], "makeMove");
+        assert_eq!(p.state()["mismatchSquares"], json!([]));
+        assert_eq!(p.last_written(), leds(&["e7", "e5"]), "still lit");
+        // Spec scenario "Lights cleared on board change"
+        p.show(AFTER_E5, 3);
+        assert_eq!(p.last_written(), leds(&[]));
+        assert_eq!(p.state()["boardWait"], "none");
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE);
+        // And the next move of the user is read from the new position.
+        p.show("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R", 3);
+        assert_eq!(p.c.game().moves(), ["e4", "e5", "Nf3"]);
+    }
+
+    #[test]
+    fn the_events_go_to_the_frontend() {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        p.engine_replied();
+        let events = p.c.take_events();
+        assert_eq!(events[0], json!({"event": "boardMoved", "move": "e4"}));
+        assert_eq!(events[1], json!({"event": "engineMoved", "move": "e5"}));
+        assert!(p.c.take_events().is_empty(), "taken once");
+        cmd(&mut p.c, json!({"cmd": "resign"}));
+        assert_eq!(
+            p.c.take_events(),
+            [json!({"event": "gameOver", "text": "You resigned — Stockfish wins."})]
+        );
+    }
+
+    // Spec scenario "Board move while the engine thinks"
+    #[test]
+    fn a_board_move_while_the_engine_thinks_is_not_played() {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        assert_eq!(
+            p.state()["engine"],
+            "thinking",
+            "the reply is not collected yet"
+        );
+        // The user moves again on the board before the reply.
+        p.show("rnbqkbnr/pppppppp/8/8/4P3/5N2/PPPP1PPP/RNBQKB1R", 12);
+        assert_eq!(p.c.game().moves(), ["e4"], "not played from the board");
+        p.engine_replied();
+        assert_eq!(p.c.game().moves().len(), 2);
+    }
+
+    // Spec scenario "Illegal position on the board" and "User fixes the board by hand"
+    #[test]
+    fn a_position_no_move_explains_is_a_mismatch_and_fixing_it_clears_the_text() {
+        let mut p = Play::new();
+        p.show("rnbqkbnr/pppppppp/8/8/8/4P3/PPPP1P1P/RNBQKBNR", 10); // e2 and g2 pawns moved
+        let s = p.state();
+        assert_eq!(s["boardWait"], "mismatch");
+        assert_eq!(s["mismatchSquares"], json!(["e2", "g2", "e3"]));
+        assert_eq!(
+            s["status"],
+            "Board and game do not match: e2, g2, e3. Move the pieces to match, or play on the screen."
+        );
+        assert!(p.c.game().moves().is_empty(), "the game is unchanged");
+        p.show(START, 3);
+        assert_eq!(p.state()["boardWait"], "none");
+    }
+
+    // Spec scenario "Connect mid-game with a different position"
+    #[test]
+    fn a_board_connected_mid_game_with_another_position_shows_the_mismatch_only() {
+        let dir = Dir::new();
+        let (device, state) = FakeDevice::new();
+        let mut opener = FakeOpener::new();
+        opener.devices.push_back(device);
+        fs::create_dir_all(&dir.0).unwrap();
+        let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
+        new_game(&mut c, "white", 11);
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() >= 2);
+        let fen = c.game().fen();
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        // The board shows the start position, which a legal move of the game does not explain
+        // from here... and which would explain "e4" if it were read: it must not be.
+        let report = encode_report(&board_from_placement(START).unwrap()).to_vec();
+        for _ in 0..12 {
+            state.lock().unwrap().reports.push_back(report.clone());
+            c.poll_board();
+        }
+        assert_eq!(c.state()["boardWait"], "mismatch");
+        assert_eq!(c.game().fen(), fen, "the game is unchanged");
+        assert_eq!(c.game().moves().len(), 2);
+    }
+
+    // Spec scenario "Take back with the board connected" (the lights half, and no replay)
+    #[test]
+    fn a_take_back_clears_the_lights_and_the_old_board_is_a_mismatch_never_replayed() {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        p.engine_replied();
+        assert_eq!(p.last_written(), leds(&["e7", "e5"]));
+        cmd(&mut p.c, json!({"cmd": "takeBack"}));
+        assert_eq!(p.last_written(), leds(&[]), "the lights are out");
+        assert!(p.c.game().moves().is_empty());
+        // The board still shows the position after e4.
+        p.show(AFTER_E4, 12);
+        assert_eq!(p.state()["boardWait"], "mismatch");
+        assert!(p.c.game().moves().is_empty(), "never replayed");
+        p.show(START, 3);
+        assert_eq!(p.state()["boardWait"], "none");
+    }
+
+    #[test]
+    fn a_new_game_a_resignation_and_a_disconnect_put_the_lights_out() {
+        for how in ["newGame", "resign", "disconnectBoard"] {
+            let mut p = Play::new();
+            p.show(AFTER_E4, 3);
+            p.engine_replied();
+            assert_eq!(p.last_written(), leds(&["e7", "e5"]), "{how}");
+            let command = match how {
+                "newGame" => json!({"cmd": "newGame", "colour": "white", "strength": 11}),
+                other => json!({ "cmd": other }),
+            };
+            cmd(&mut p.c, command);
+            assert_eq!(p.last_written(), leds(&[]), "{how}");
+            assert_eq!(p.state()["boardWait"], "none", "{how}");
+        }
+    }
+
+    #[test]
+    fn a_disconnect_closes_the_device_and_writes_gadget() {
+        let mut p = Play::new();
+        cmd(&mut p.c, json!({"cmd": "disconnectBoard"}));
+        assert!(p.device.lock().unwrap().closed);
+        assert_eq!(fs::read_to_string(p.dir.0.join("role")).unwrap(), "gadget");
+        assert_eq!(p.state()["board"], "disconnected");
+        assert_eq!(
+            p.state()["status"],
+            "Board is not connected. Touch play works."
+        );
+    }
+
+    // Touch play at every moment
+    #[test]
+    fn a_touch_move_with_the_board_connected_works_and_the_board_then_differs() {
+        let mut p = Play::new();
+        mv(&mut p.c, "e2", "e4");
+        assert_eq!(p.c.game().moves(), ["e4"]);
+        wait_until(&mut p.c, |c| c.game().moves().len() >= 2);
+        // The board still shows the start position.
+        p.show(START, 12);
+        assert_eq!(p.state()["boardWait"], "mismatch");
+        // Moving the pieces to the game's position clears it.
+        p.show(AFTER_E5, 3);
+        assert_eq!(p.state()["boardWait"], "none");
+        assert_eq!(p.c.game().moves().len(), 2);
+    }
+
+    // Spec scenario "Board unplugged", mid-game: the device fails, touch play goes on
+    #[test]
+    fn the_cable_pulled_mid_game_leaves_gadget_the_text_and_touch_play() {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        p.engine_replied();
+        assert_eq!(p.state()["boardWait"], "makeMove");
+        p.device.lock().unwrap().fail_next_read = Some(Step::Reap);
+        assert!(p.c.poll_board());
+        let s = p.state();
+        assert_eq!(s["board"], "disconnected");
+        assert_eq!(s["boardWait"], "none");
+        assert_eq!(s["status"], "Board is not connected. Touch play works.");
+        assert_eq!(fs::read_to_string(p.dir.0.join("role")).unwrap(), "gadget");
+        mv(&mut p.c, "g1", "f3");
+        assert_eq!(p.c.game().moves().len(), 3, "the touch move still works");
+    }
+
+    #[test]
+    fn a_failing_light_write_is_a_disconnect_and_the_game_goes_on() {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        p.device.lock().unwrap().fail_next_write = Some(Step::Write);
+        p.engine_replied();
+        assert_eq!(p.state()["board"], "disconnected");
+        assert_eq!(fs::read_to_string(p.dir.0.join("role")).unwrap(), "gadget");
+        assert_eq!(p.c.game().moves().len(), 2);
+        mv(&mut p.c, "g1", "f3");
+        assert_eq!(p.c.game().moves().len(), 3);
+    }
+
+    #[test]
+    fn the_start_message_was_sent_and_the_battery_is_in_the_state() {
+        let mut p = Play::new();
+        assert_eq!(p.written()[0], START_SENDING.to_vec());
+        assert_eq!(p.state()["battery"], Value::Null);
+        p.device
+            .lock()
+            .unwrap()
+            .reports
+            .push_back(vec![0x2a, 0x02, 0x80 | 90, 0]);
+        p.c.poll_board();
+        assert_eq!(
+            p.state()["battery"],
+            json!({"percent": 90, "charging": true})
+        );
+    }
+
+    // Spec scenario "Pawn left on the last rank" through the controller
+    #[test]
+    fn a_pawn_left_on_the_last_rank_is_a_queen_and_the_status_says_so() {
+        let dir = Dir::new();
+        let (device, state) = FakeDevice::new();
+        let mut opener = FakeOpener::new();
+        opener.devices.push_back(device);
+        fs::create_dir_all(&dir.0).unwrap();
+        let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
+        c.game = Game::from_fen(Color::White, 11, "1n2k3/P6p/8/8/8/8/8/4K3 w - - 0 1").unwrap();
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        let report = |p: &str| encode_report(&board_from_placement(p).unwrap()).to_vec();
+        for _ in 0..3 {
+            state
+                .lock()
+                .unwrap()
+                .reports
+                .push_back(report("1n2k3/P6p/8/8/8/8/8/4K3"));
+            c.poll_board();
+        }
+        for _ in 0..3 {
+            state
+                .lock()
+                .unwrap()
+                .reports
+                .push_back(report("Pn2k3/7p/8/8/8/8/8/4K3"));
+            c.poll_board();
+        }
+        assert_eq!(c.game().moves(), ["a8=Q"]);
+        assert_eq!(c.state()["status"], texts::PROMOTED_TO_QUEEN);
+        assert_eq!(c.state()["promotionCorrection"]["piece"], "q");
+    }
+
+    // Spec scenario "Board connected, the user's turn"
+    #[test]
+    fn a_connected_board_in_sync_on_the_users_turn_says_so() {
+        let mut p = Play::new();
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE);
+        // Not while the engine thinks, nor on a mismatch, nor when the game is over.
+        p.show(AFTER_E4, 3);
+        assert_eq!(p.state()["status"], texts::THINKING);
+        p.engine_replied();
+        assert_eq!(p.state()["status"], texts::MAKE_ENGINE_MOVE);
+        p.show(START, 12);
+        assert!(p.state()["status"]
+            .as_str()
+            .unwrap()
+            .starts_with("Board and game do not match"));
+        cmd(&mut p.c, json!({"cmd": "resign"}));
+        assert_eq!(p.state()["status"], texts::RESIGNED);
+    }
+
+    // The order of the events: the move, then the end of the game it caused, once.
+    #[test]
+    fn the_game_over_event_comes_after_the_move_and_only_once() {
+        let dir = Dir::new();
+        let (device, state) = FakeDevice::new();
+        let mut opener = FakeOpener::new();
+        opener.devices.push_back(device);
+        fs::create_dir_all(&dir.0).unwrap();
+        let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
+        c.game = Game::from_fen(Color::White, 11, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        let report = |p: &str| encode_report(&board_from_placement(p).unwrap()).to_vec();
+        for p in ["7k/8/6K1/8/8/8/8/R7", "R6k/8/6K1/8/8/8/8/8"] {
+            for _ in 0..3 {
+                state.lock().unwrap().reports.push_back(report(p));
+                c.poll_board();
+            }
+        }
+        let events = c.take_events();
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert_eq!(events[0], json!({"event": "boardMoved", "move": "Ra8#"}));
+        assert_eq!(events[1]["event"], "gameOver");
+        c.changed();
+        assert!(c.take_events().is_empty(), "once per game");
+        new_game(&mut c, "white", 11);
+        c.game = Game::from_fen(Color::White, 11, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
+        mv(&mut c, "a1", "a8");
+        assert_eq!(c.take_events().len(), 1, "a new game can end again");
+    }
+
+    // Spec scenario "Piece held above the board": the screen does not change at all.
+    #[test]
+    fn a_piece_in_the_air_changes_nothing_in_the_state() {
+        let mut p = Play::new();
+        let before = p.state();
+        assert_eq!(before["status"], texts::YOUR_MOVE);
+        for n in 0..30 {
+            p.show("rnbqkbnr/pppppppp/8/8/8/8/PPPP1PPP/RNBQKBNR", 1);
+            assert_eq!(p.state(), before, "report {n} of the lifted piece");
+        }
+        // Two pieces lifted, too.
+        for n in 0..30 {
+            p.show("rnbqkbnr/pppppppp/8/8/8/8/PPPP1P1P/RNBQKBNR", 1);
+            assert_eq!(p.state(), before, "report {n} of two lifted pieces");
+        }
+        p.show(AFTER_E4, 3);
+        assert_eq!(p.c.game().moves(), ["e4"], "and the move is still read");
+    }
+
+    // The your-move text needs a board that has matched the game.
+    #[test]
+    fn the_your_move_text_waits_for_the_board_to_match_the_game() {
+        let dir = Dir::new();
+        let (device, state) = FakeDevice::new();
+        let mut opener = FakeOpener::new();
+        opener.devices.push_back(device);
+        fs::create_dir_all(&dir.0).unwrap();
+        let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
+        new_game(&mut c, "white", 11);
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        let mut p = Play {
+            c,
+            device: state,
+            dir,
+        };
+        // Connected, no position read yet.
+        assert_ne!(p.state()["status"], texts::YOUR_MOVE);
+        p.show(START, 1);
+        assert_ne!(
+            p.state()["status"],
+            texts::YOUR_MOVE,
+            "one report is not a match"
+        );
+        p.show(START, 3);
+        assert_eq!(p.state()["board"], "connected");
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE);
+        for _ in 0..30 {
+            p.show("rnbqkbnr/pppppppp/8/8/8/8/PPPP1PPP/RNBQKBNR", 1);
+            assert_eq!(p.state()["status"], texts::YOUR_MOVE, "a piece in the air");
+        }
+    }
+
+    #[test]
+    fn after_a_take_back_with_the_board_in_the_old_position_the_text_does_not_show() {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        p.engine_replied();
+        p.show(AFTER_E5, 3);
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE);
+        cmd(&mut p.c, json!({"cmd": "takeBack"}));
+        // The board still shows the old position: no your-move text, a few reports or many.
+        assert_ne!(p.state()["status"], texts::YOUR_MOVE);
+        p.show(AFTER_E5, 1);
+        assert_ne!(p.state()["status"], texts::YOUR_MOVE);
+        // The user puts the pieces back: the text returns.
+        p.show(START, 3);
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE);
+    }
+}
+
+#[test]
+fn the_engine_of_the_package_is_found_next_to_the_backend_folder() {
+    let dir = Dir::new();
+    let backend = dir.0.join("backend");
+    fs::create_dir_all(&backend).unwrap();
+    assert_eq!(packaged_engine(&backend), None, "no engine in the package");
+    fs::create_dir_all(dir.0.join("stockfish")).unwrap();
+    fs::write(dir.0.join("stockfish/stockfish"), "x").unwrap();
+    assert_eq!(
+        packaged_engine(&backend),
+        Some(dir.0.join("stockfish/stockfish"))
+    );
+}

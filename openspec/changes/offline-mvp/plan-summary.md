@@ -65,9 +65,9 @@ decision write-ups; this is the index. Revised after review rounds 1 and 2 (PAPE
     stops the process is **(unverified)** → Manual 10.10. Source: review findings N1/N2 and
     round-4 fixes; `docs/chessnut-air.md`.
 12. **Board move recognition = stable-position diff state machine with two safety rules** —
-    stable = identical position in 3 consecutive reports (~10/s); only positions whose piece
-    count is unchanged or one lower (capture) are judged, so a held piece never triggers
-    anything; the mismatch text waits one full second of unexplained reports, so no screen
+    stable = identical position in 3 consecutive reports (~10/s); a position with one or two
+    pieces removed and nothing else changed is a piece in the air and is never judged, so a
+    held piece never triggers anything; the mismatch text waits one full second of unexplained reports, so no screen
     update happens mid-move. Cumulative diff vs the last accepted position matches a legal
     move (simple, capture either order, castle either piece first, en passant); board moves
     are not accepted while the engine thinks; the pending-lights state is expected, not a
@@ -96,8 +96,8 @@ decision write-ups; this is the index. Revised after review rounds 1 and 2 (PAPE
     disconnected"; lookup and error mapping unit-tested over a fake filesystem tree, real
     claim/read/release/reattach in 10.13. Source: `docs/chessnut-air-probe.sh`; review
     finding 3.
-17. **Screen at 1404×1872 portrait**: ~90 px status line, 1404×1404 board (175.5 px squares),
-    ≥120×100 px button row, scrollable ~230 px move list; the QML tests assert the app's
+17. **Screen at 1404×1872 portrait**: ~130 px status area (two status lines and a 44 px notice strip), 1404×1404 board (175.5 px squares),
+    ≥120×100 px button row, scrollable ~188 px move list; the QML tests assert the app's
     dirty set (a model), real refresh/ghosting stays `Manual:` (10.12). Source: `AGENTS.md`
     resolution; refresh mechanism unverified.
 18. **Exact user-facing texts fixed in the specs** (waiting, `Stockfish stopped.` + `Restart
@@ -131,7 +131,7 @@ decision write-ups; this is the index. Revised after review rounds 1 and 2 (PAPE
 3. **Promotion default** — pawn left on the last rank becomes a queen, changeable on screen by
    replacing the last move and restarting the search, instead of blocking? Recommendation:
    queen default.
-4. **Piece-in-the-air rule** — judge only positions with unchanged or one-lower piece count,
+4. **Piece-in-the-air rule** — do not judge one or two pieces removed with nothing else changed,
    and delay the mismatch text one second (design decision 5)? Recommendation: yes; trades a
    slower mismatch report for a screen that never updates mid-move. If the answer is **no**:
    task 7.2 (drop the piece-count rule from the state machine) and task 7.3 (drop the

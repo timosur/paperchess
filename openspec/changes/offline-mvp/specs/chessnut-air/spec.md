@@ -46,6 +46,16 @@ backend dies with its parent; every start restores `gadget` in any case.
 - **THEN** the port switches to `host`, the app waits for the board, and the status line
   reads `Connecting to the board…`
 
+#### Scenario: The USB port cannot be switched
+
+- **WHEN** writing `host` to the role file fails after the user taps `Connect board`
+- **THEN** the port stays as it was, the status line reads `The USB port could not be switched.`
+  and the game continues by touch
+- **WHEN** writing `gadget` fails (at start, on a disconnect, on a device error or at exit)
+- **THEN** the app writes it again at most once a second until it works, and shows
+  `The USB port could not be switched.` as the notice meanwhile (joined with a failed-save
+  notice by `  ·  `)
+
 ### Requirement: The user's move is read from stable positions
 
 The app SHALL accept a board position as the user's move only after it has been reported
@@ -70,6 +80,24 @@ is not played.
 - **WHEN** the user castles and moves the rook before the king, in separate reports
 - **THEN** the castle is played in the game
 
+#### Scenario: Rook set down on its castling square
+
+- **WHEN** the user moves a rook to the square it would land on when castling, and the king has
+  not moved
+- **THEN** the move is not played for about three seconds, so that the king can follow; if the king does,
+  the castle is played, and if not, the rook move is played
+
+#### Scenario: King set down on its castling square
+
+- **WHEN** the user moves the king to its castling square first and the rook is still in its
+  corner
+- **THEN** no mismatch text is shown for about three seconds, so that the rook can follow; if it
+  does, the castle is played, and if it does not, the mismatch text appears
+- **WHEN** the rook is set down on its castling square while the king is still in the hand, or
+  the king stands on its castling square while the rook is in the hand
+- **THEN** no mismatch text is shown for about three seconds either, and the castle is played
+  when it is whole
+
 #### Scenario: Piece placed on a wrong square and corrected
 
 - **WHEN** the user sets a piece down on an illegal square and then moves it to the legal
@@ -79,11 +107,22 @@ is not played.
 
 ### Requirement: A piece in the air is not judged
 
-A position is judged for a move or a mismatch only when its piece count equals the last
-accepted position's count, or is exactly one lower (a capture in progress). While a piece is
-in the air the app SHALL NOT play a move and SHALL NOT show the mismatch text, and it SHALL
-show the mismatch text for an unexplained position only after it has been reported
-continuously for one second — no screen update happens mid-move.
+A position that lacks one or two pieces of the last accepted position, and differs in nothing
+else, is pieces in the air: the app SHALL NOT play a move or show the mismatch text for it,
+however long it lasts. Any other unexplained position SHALL show the mismatch text after one
+second of identical reports.
+
+#### Scenario: Two pieces held above the board
+
+- **WHEN** the reported position lacks two pieces compared with the last accepted position
+  (the captured piece and the capturing piece, say) and stays that way for many reports
+- **THEN** no move is played, no mismatch text is shown, and the screen does not change
+
+#### Scenario: Three pieces missing
+
+- **WHEN** the reported position lacks three pieces, or one piece is missing and another has
+  moved, and it is reported continuously for one second
+- **THEN** the mismatch text appears
 
 #### Scenario: Piece held above the board
 
@@ -113,7 +152,11 @@ position.
 
 - **WHEN** the position is stable with a pawn still on the last rank
 - **THEN** the game plays a queen promotion and the status line reads
-  `Promoted to a queen — change it on the screen`, where the promotion picker can correct it
+  `Promoted to a queen — change it on the screen`, where the promotion picker can correct it.
+  On that square a pawn of the same colour counts as matching the game's queen, so the pawn
+  left there is not a mismatch afterwards (after the engine's reply, for example); a pawn
+  anywhere else that is not the game's piece is a mismatch, and the square is forgotten when
+  the promotion is corrected, on a new game and on a take back
 
 #### Scenario: Correcting the promotion on screen
 
@@ -183,6 +226,12 @@ applies.
 - **WHEN** the user moves a piece on the board while Stockfish is computing its reply
 - **THEN** the move is not played from the board and the game is unchanged until the engine's
   reply is played
+
+#### Scenario: Board connected, the user's turn
+
+- **WHEN** a board is connected and shows the game, it is the user's turn, and no other text
+  applies (no mismatch, no waiting for the engine's move, the engine is not thinking)
+- **THEN** the status line reads `Your move — on the board or on the screen.`
 
 #### Scenario: Take back with the board connected
 

@@ -1,0 +1,24 @@
+# Runs every gate in the Dark Factory sandbox image, built from .dark-factory/Containerfile
+# (the same tools: Rust, arm-linux-gnueabihf-gcc, Qt 6 tools, Stockfish, openspec).
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the sandbox image
+        run: docker build --platform linux/amd64 -t sandbox -f .dark-factory/Containerfile .dark-factory
+      - name: make check
+        run: docker run --rm --user root -v "$PWD:/work" -w /work sandbox make check
+      - name: make test-gates
+        run: docker run --rm --user root -v "$PWD:/work" -w /work sandbox make test-gates

@@ -165,6 +165,31 @@ MIT/Apache-2.0) for `socket`/`connect`/`send`/`recv`, about 80 lines. A crates.i
 `tokio-seqpacket`) exist but the framing here is AppLoad's own and small — the project rule
 "no new dependency for a few lines of code" wins.
 
+**Dependency version:** `libc = "0.2"`. crates.io has only `1.0.0-alpha.*` releases of libc, so
+`"1"` does not resolve; 0.2 is the stable line.
+
+**Empty and large messages** (rm-appload master, read 2026-12-29 as a reference only; no code
+copied):
+
+- AppLoad always sends the contents packet, also when it is empty: `sendMessageTo` sends the
+  header, then `send(sock, bytes.constData(), bytes.length(), 0)` with length 0, an empty
+  datagram (`src/management.cpp` lines 41–53).
+- AppLoad does **not** expect a second packet for a length-0 message from the backend: its
+  reader reads the header (`management.cpp` 184–187; a read of 0 ends the connection), and only
+  reads contents `if(header.messageLength > 0)` (192–197). So our `send` sends no empty second
+  packet, as the rust example client does (`backends/appload-clients/rust-backend/src/lib.rs`
+  193–203); an empty packet from us would be read as a header and drop the connection.
+- On `SOCK_SEQPACKET` `recv` returns 0 both for an empty packet and for end of stream. Our
+  `recv` skips empty packets where a header is expected and tells a close apart with `poll`
+  (`POLLHUP`).
+- Large messages: AppLoad reads with one `read` into a 10 MiB buffer (`management.cpp` 169,
+  193) and sends with one `send` per packet, ignoring a short or failed contents `send` after
+  the header went out (50–53). A seqpacket packet cannot exceed the socket send buffer (about
+  200 KiB by default), so a larger message fails with `EMSGSIZE` and leaves the peer out of
+  sync. Our `send` therefore refuses a message over the limit or over the send buffer up front
+  (`Error::TooLong`, nothing sent), and the 10 MiB limit applies to sending as well. App
+  messages are a few KiB (state JSON), far below this.
+
 The endpoint owns the connection: it enforces the 10 MiB limit on inbound frames, drops
 malformed ones (bad header, wrong packet count, non-UTF-8 contents) without panicking,
 handles the system types (`-1` → save and exit; `-2`/`-3` → log and continue), and reports
@@ -203,8 +228,9 @@ not rely on the wrapper alone:
 3. **`backend/entry`** is a `/bin/sh` wrapper (AppLoad execs it via QProcess, so a shebang
    script works) that writes `gadget` to the role file at **every start** (covers "next start
    after a crash" whatever happened before; the path and the reset-on-restart fact are from
-   `docs/chessnut-air.md`), runs the real binary `backend/paperchess-backend "$@"`, forwards
-   SIGTERM to it, waits, and writes `gadget` again when the backend exits (covers a backend
+   `docs/chessnut-air.md`), runs the real binary `backend/paperchess "$@"`, forwards
+   SIGTERM to it (the trap is installed before the backend starts, so a SIGTERM that comes first
+   still ends at `gadget`), waits, and writes `gadget` again when the backend exits (covers a backend
    panic or a kill of the backend). It is the fallback, not the primary path.
 
 Coverage: panic ✔ (wrapper exit path), backend killed ✔ (wrapper exit path), app close ✔ —
@@ -222,10 +248,13 @@ h8…a1, values 0–12 (`docs/chessnut-air.md`). One reading can briefly miss a 
 briefly missed a rook"), so:
 
 - **Stable** = the same decoded position in **3 consecutive reports** (≈300 ms at 10/s).
-- **A piece in the air is not judged.** A candidate position is only judged when its piece
-  count equals the last accepted position's count, or is exactly one lower (a capture in
-  progress). While a piece is held above the board longer than the stability window, no move
-  is played and no mismatch text is shown — no screen update mid-move.
+- **A piece in the air is not judged.** A position that is the last accepted position with one
+  or two pieces removed and nothing else changed (nothing added, moved or replaced) is a piece,
+  or two, in the hand (a capture with both pieces lifted, en passant, a castle with king and
+  rook in hand): it is never judged, however long it lasts, and no mismatch text is shown, so
+  there is no screen update mid-move. Every other position that no legal move explains (also
+  one with other piece counts, as after a take back or when the board is connected mid-game)
+  is a mismatch after the delay below: one second.
 - The machine diffs each judged position against the **last accepted position** (not the
   previous report), so intermediate reports never lose information:
   - **Simple move**: one piece changed square → one legal move → play it.
@@ -242,6 +271,14 @@ briefly missed a rook"), so:
     promotion picker on screen replaces the last move with the chosen promotion and restarts
     the engine's search from the corrected position. (Decision; reversible; kept as an open
     question for the board member.)
+  - **A castle half made.** A rook set down on its castling square (f1 or d1, the king still home,
+    the castle legal) is also a legal rook move, so it is held for 30 reports (about three
+    seconds) and then played as a rook move. A castle in progress is also held for 30 reports
+    without a mismatch when, for some legal castle, each of its four squares (king from and to,
+    rook from and to) is empty, holds its original piece or holds its post-castle piece, and
+    everything else is as in the game: a king or a rook may be in the hand while the other is
+    set down. Then the castle is played when it is whole, or the position becomes a mismatch
+    after the hold.
   - **Wrong square first, then corrected**: only the cumulative diff is judged, so a piece set
     down illegally and then moved on produces one legal move from the accepted position.
   - **Illegal / unexplainable position** (several pieces moved, no legal move explains the
@@ -260,6 +297,30 @@ briefly missed a rook"), so:
   symmetric); the decode/encode unit test (task 7.1) fixes the encoding and Manual check 10.5
   lights **a2 only** to confirm it.
 
+As built (tasks 8.4–8.6): when the engine's move is played and a board is connected, the
+recognizer is told to expect it (`expect_engine_move`): the board showing the position before
+it is expected (status `Make Stockfish's move on the board`, `boardWait` `"makeMove"`), no board
+move is read, the position after it ends the wait and the lights go out, any other position is a
+mismatch against the position to reach (a castle with a piece in the hand is held, as for the
+user). A move played on the screen, a take back, a new game, a resignation or a corrected
+promotion puts the lights out and re-anchors the recognizer on the game; the board then shows a
+mismatch until it is moved to match. A device error, also when writing the lights, is a
+disconnect. The positions the board reports are read in the controller's loop on the same
+thread, at most 64 per look.
+
+Re-anchoring (`Recognizer::reanchor`): after a take back, the engine's reply or a new game, and
+at the start (board just connected), the accepted position is the game's and the board must match
+it once before any board move is read; until then a board that shows another position is a
+mismatch, even one a legal move would explain. This is what keeps the old position from being
+replayed after a take back. A pawn left on the last rank is accepted as it stands (the pawn), so
+it does not become a mismatch: for the comparison with the game, a pawn on the last rank of
+its colour (white on the eighth, black on the first) matches the game's queen on the squares
+where the recognizer played a queen by default, also after `reanchor`. Nowhere else does a pawn
+match another piece: a white pawn on c1 where the game has a bishop is a difference. The squares
+are forgotten on a new game, a take back and a promotion correction. They are not saved: after a
+restart the recognizer is anchored on the game again and a pawn left on the last rank is a
+mismatch until it is corrected, which is acceptable.
+
 Connection handling from the doc: send `21 01 00` (start positions) and repeat it until
 positions arrive; parse battery `2a` when it arrives; on disconnect, close the device, write
 `gadget`, and keep touch play working. Connecting mid-game adopts the board's position only
@@ -274,14 +335,14 @@ Portrait, full screen:
 
 ```text
 ┌────────────────────────────┐  y=0
-│ status line (~90 px)       │  one line of text, exact texts below
+│ status line (~130 px)      │  two lines of text and a notice strip
 ├────────────────────────────┤
 │ board 1404×1404            │  8×8 squares of ~175 px
 │ (square = 1404/8)          │
 ├────────────────────────────┤
 │ buttons row (~150 px)      │  New game · Take back · Resign · Flip · Connect board
 ├────────────────────────────┤
-│ move list (~230 px, scroll)│  two columns of move pairs, auto-scrolls
+│ move list (~190 px, scroll)│  two columns of move pairs, auto-scrolls
 └────────────────────────────┘  y=1872
 ```
 
@@ -337,9 +398,16 @@ in tests):
   "colour": "white",
   "strength": 11,
   "startFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-  "moves": ["e4", "e5", "Nf3"]
+  "moves": ["e4", "e5", "Nf3"],
+  "resigned": false
 }
 ```
+
+`resigned` is optional (default `false`; written by the app, absent in files without it): resigning
+is not a move, so without the field a resigned game would come back playable after a restart.
+A file that says `resigned` for a game that is over already is inconsistent and damaged. Unknown
+other fields are damage as well. `moves` are in SAN, as the move list shows them, and `strength`
+must be one of the five levels (2, 6, 11, 16, 20).
 
 The position is **not stored**: it is rebuilt by replaying `moves` from `startFen` with
 `shakmaty`, and the replay doubles as validation — an illegal move, an unknown version,
@@ -350,29 +418,28 @@ to `save.prev` before the new `save` is written (temp file → `fsync(file)` →
 to. Rotation on every save is deliberate: it costs one rename and guarantees the "previous
 save" is exactly one save older, with no separate policy.
 
+Implementation note: `save.tmp` is written and synced before the rotation, so a failing write
+leaves `save` in place and the window with no `save` is one rename long; the effects are the
+same as in the order above.
+
 Three edge cases of the rotation are specified and tested (task 4.2):
 
 - **A damaged `save` is never rotated into `save.prev`.** After a fallback to `save.prev`,
-  the damaged `save` is deleted (or overwritten by the new game's first save), so the good
-  older save survives the fallback.
+  the damaged `save` is moved to `save.damaged` (one slot, overwritten by the next damaged
+  file; nothing is ever deleted: "a saved game is never lost", and a file of a newer version
+  is also kept), so the good older save survives the fallback and the next save cannot rotate
+  it over `save.prev`. A `save` that is only **unreadable** (permissions, I/O error, a
+  directory) is not touched; the next save does not rotate it either and, when it cannot be
+  set aside, fails with an error that keeps `save.prev`. When `save` is missing, a complete
+  `save.tmp` (a save that was synced but not renamed) is the newest state and wins over
+  `save.prev`.
 - **A crash between the rotation and the new rename** leaves `save.prev` and no `save`. The
   app continues **silently from `save.prev`** — no message; the user loses at most the move
   since the last rotation, which is exactly the "crash during saving" guarantee.
 - **Neither file exists** (first start) — the app starts a new game **silently**, with no
   message.
 
-**Message payloads** (types from decision 3, contents JSON):
-
-- `1` command: `{"cmd": "new", "colour": "white", "strength": 11}` ·
-  `{"cmd": "move", "from": "e2", "to": "e4", "promotion": "q"}` ·
-  `{"cmd": "takeback"}` · `{"cmd": "resign"}` · `{"cmd": "flip"}` ·
-  `{"cmd": "connectBoard"}` · `{"cmd": "disconnectBoard"}` ·
-  `{"cmd": "state"}` · `{"cmd": "restartEngine"}` · `{"cmd": "promote", "piece": "q"}`
-- `2` state: `{"state": {"fen": "…", "moves": ["e4","e5"], "turn": "white", "orientation": "white",
-  "status": "…", "engine": "thinking"|"stopped"|"idle", "board": "connected"|"disconnected"|"connecting",
-  "mismatchSquares": ["e4","d5"], "dirty": ["e2","e4","status","moves"]}}`
-- `3` event: `{"event": "engineMoved", "move": "e5"}` · `{"event": "boardMoved", "move": "e4"}` ·
-  `{"event": "gameOver", "text": "Checkmate — you win."}`
+**Message payloads**: the schema is in decision 9. Contents are JSON.
 
 Inbound frames over 10 MiB, malformed JSON or unknown commands are logged and ignored — the
 endpoint never panics on untrusted input (AGENTS.md).
@@ -395,6 +462,11 @@ reconnect (spec `chessnut-air`). Unit tests cover what works without hardware: d
 over a fake devfs/sysfs tree, and the error→disconnect mapping for each failing step
 (task 8.1). Claim, read, release and reattach on real hardware are Manual check 10.13.
 
+As built: the trait is `poll_fd`, `write`, `read_report`, `close` (the controller owns the game
+logic, the device only moves bytes). Reads and writes are both URBs, reaped with
+`REAPURBNDELAY`, so the loop never blocks; `POLLOUT` on the usbfs descriptor means a transfer
+completed. `USBDEVFS_BULK` is not used because it blocks.
+
 ### 9. Controller: one loop wiring game, engine, save and UI
 
 The backend runs a single controller loop: it owns the game state, asks the engine (whose
@@ -408,6 +480,72 @@ integration test drives the whole backend through the endpoint with the real
 `/usr/games/stockfish` (skip-with-message when missing): new game, move, engine reply, take
 back, resign, restore (task 6.1); the board is wired and tested with a fake device in task
 8.6.
+
+**Message schema** (frontend ↔ backend; contents JSON, types from decision 3). The frontend
+holds no chess rules and no status texts: it draws what the state message says.
+
+- Type `1`, command (frontend → backend), one object with a `cmd` field:
+  `{"cmd":"state"}` (send the state now; sent once at start) ·
+  `{"cmd":"move","from":"e2","to":"e4","promotion":"q"}` (`promotion` only for a promotion) ·
+  `{"cmd":"promote","piece":"n"}` (replace the promotion of the last move; `q r b n`) ·
+  `{"cmd":"newGame","colour":"white"|"black","strength":2|6|11|16|20}` ·
+  `{"cmd":"takeBack"}` · `{"cmd":"resign"}` · `{"cmd":"flip"}` · `{"cmd":"restartEngine"}` ·
+  `{"cmd":"connectBoard"}` · `{"cmd":"disconnectBoard"}`.
+- Type `2`, state (backend → frontend), one flat object, always complete. The frontend
+  cleans it on arrival (`frontend/State.js`: right types, known enum values only, bounded
+  lists, anything else replaced by a safe default):
+  `fen` (string) · `orientation` (`"white"|"black"`, the side at the bottom) ·
+  `turn` (`"white"|"black"`, who is to move; **reserved**, the frontend does not use it) ·
+  `userColour` (the colour of the picker pieces) ·
+  `legalMoves` (UCI, **castling as the king's two-square move** such as `e1g1`, **promotion with a
+  lower-case letter, one entry per promotion piece** such as `e7e8q`, `e7e8r`, `e7e8b`, `e7e8n`;
+  only the user's moves, only on the user's turn while the game is playing, otherwise `[]`) ·
+  `moves` (SAN list) ·
+  `lastMove` (`{"from","to"}` or `null`; **not drawn**: a last-move highlight would redraw four
+  squares after a quiet move instead of the two that changed. This is a deliberate e-ink
+  trade-off (2 redraws, not 4), and the spec does not ask for a highlight; it can be added
+  later with its own dirty-set rule) ·
+  `status` (the whole status-line text, shown as is) ·
+  `notice` (string, may be empty: the save-failure text while saves fail. It is **not** part of
+  `status`: the frontend shows it on a second line under the status, in the 130 px status area
+  (the status keeps its two lines; the notice takes a 44 px strip under them), so a failed save
+  is visible together with any status such as a game-over text; a USB-port failure is a notice
+  too, and both are joined as `<save>  ·  <usb>`) ·
+  `engine` (`"idle"|"thinking"|"stopped"`) · `board` (`"disconnected"|"connecting"|"connected"`) ·
+  `boardWait` (`"none"|"makeMove"|"mismatch"`: the engine's move waits to be made on the board, or
+  the board shows what the game does not) and `mismatchSquares` (square names, at most 8 as
+  the recognizer lists them; `[]` unless `boardWait` is `"mismatch"`) — used since task 8.6; the
+  frontend does not draw them, the status text says it ·
+  `battery` (`{"percent","charging"}` of the board, or `null`; **reserved**, the frontend does not
+  use it) ·
+  `gameInProgress` (bool: true when the game's status is `Playing` **and** either at least one
+  ply was played or the engine is thinking or starting — a fresh game as Black, with the engine
+  about to move, is in progress; a fresh game as White is not) ·
+  `promotionCorrection` (`{"square","piece"}` or `null`; set while the board's promotion to a
+  queen can still be changed on the screen).
+- **After every command the backend sends a full state, refused commands included** (an illegal
+  or stale move, a malformed command, a command in the wrong state). A refused command changes
+  nothing and may set a short `notice`, or none. The frontend never moves a piece on its own:
+  it waits for the state. A move computed from stale `legalMoves` is refused by the backend,
+  which checks every move against the game.
+- **The dirty set** (decision 6, task 6.2) is **computed by the frontend** from two consecutive
+  state messages: the squares whose piece changed (a diff of the two FENs; all 64 when the
+  board is flipped), and whether the move list and the status line changed. The backend sends no
+  dirty field.
+- Status priority, chosen by the backend (task 6.1): game-over text, engine stopped, the
+  damaged-save text, promotion default text, board mismatch, "Make Stockfish's move on the
+  board", thinking, "The USB port could not be switched." (a failed `host` write),
+  connecting, "Your move — on the board or on the screen." (a board connected and in sync, the
+  user's turn), empty (a board connected, nothing to say), not connected. Every text is a
+  constant of the backend's `texts` module, which tests compare with the spec strings.
+- Type `3`, event: sent since task 8.6, after the state they belong to, the move before the
+  `gameOver` it ends, `gameOver` once per game; the state carries
+  everything and the frontend ignores them. `boardMoved` (a move read from the board),
+  `engineMoved` (the engine's move played), `gameOver` (the game ended). The shapes: `{"event":"engineMoved","move":"e5"}` ·
+  `{"event":"boardMoved","move":"e4"}` · `{"event":"gameOver","text":"Checkmate — you win."}`.
+
+The frontend ignores messages of other types and bodies that are not a JSON object. The
+backend logs and ignores malformed or unknown commands (decision 3).
 
 ## Risks / Trade-offs
 
@@ -440,11 +578,17 @@ For the board member (with recommendations; none blocks the plan):
 2. **Release build path**: if the sandbox-built Stockfish binary does not start on the tablet
    (Manual check 10.3), rebuild it in `ghcr.io/toltec-dev/rust:v4.0` for releases —
    recommended; task 9.1 checks whether that image carries a C++ cross-compiler.
+   Result of 9.1 (`docs/packaging.md`): the image cannot be run in the sandbox and its
+   Dockerfile could not be read, so whether it has a C++ cross-compiler is **(unverified)**. The
+   Stockfish binary and the backend are both linked statically (`EXTRALDFLAGS=-static`; `crt-static` in
+   the package build only) so that neither depends on the tablet's libc (they still have to start
+   there: Manual 10.2 and 10.3). The package carries the licence notices that static linking
+   requires (`THIRD_PARTY.md`).
 3. **Promotion default**: pawn left on the last rank becomes a queen, changeable on screen by
    replacing the last move and restarting the engine's search (decision 5) — recommended over
    blocking until the user places a piece.
-4. **Piece-in-the-air rule**: positions are judged only when the piece count is unchanged or
-   one lower (a capture), and the mismatch text waits one second (decision 5) — recommended;
+4. **Piece-in-the-air rule**: one or two pieces removed and nothing else changed are not
+   judged; every other unexplained position is a mismatch after one second (decision 5) — recommended;
    it trades a slower mismatch report for a screen that never updates mid-move.
 5. **Save rotation**: `save.prev` is rotated on every save (decision 7) — recommended; it
    guarantees the fallback is exactly one save older at the cost of one rename per move.

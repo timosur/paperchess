@@ -1,0 +1,58 @@
+//! Every text the backend shows the user, in one place. The frontend shows the status line as the
+//! backend sends it, so these strings are what the user reads. The tests compare each with the
+//! spec text, and the controller and the board code use only these constants.
+
+// ---- the engine ----
+
+/// The status line while the engine is thinking.
+pub const THINKING: &str = "Stockfish is thinking…";
+/// The status line while the engine is stopped (crashed, hung or refused).
+pub const ENGINE_STOPPED: &str = "Stockfish stopped.";
+/// The label of the button that restarts it (shown by the frontend).
+pub const RESTART_ENGINE: &str = "Restart engine";
+
+// ---- the end of a game ----
+
+pub const CHECKMATE_USER_WINS: &str = "Checkmate — you win.";
+pub const CHECKMATE_ENGINE_WINS: &str = "Checkmate — Stockfish wins.";
+pub const STALEMATE: &str = "Stalemate — draw.";
+pub const THREEFOLD_REPETITION: &str = "Draw — threefold repetition.";
+pub const FIFTY_MOVE_RULE: &str = "Draw — 50-move rule.";
+pub const INSUFFICIENT_MATERIAL: &str = "Draw — insufficient material.";
+pub const MOVE_LIMIT: &str = "Draw — move limit.";
+pub const RESIGNED: &str = "You resigned — Stockfish wins.";
+
+// ---- the saved game ----
+
+/// After a fallback to the previous save.
+pub const SAVE_DAMAGED_PREVIOUS: &str =
+    "The saved game could not be read. Started the previous save.";
+/// After a fallback to a new game.
+pub const SAVE_DAMAGED_NEW: &str = "The saved game could not be read. Started a new game.";
+/// When writing the save failed; play goes on.
+pub const SAVE_FAILED: &str = "The game could not be saved. Play continues.";
+
+// ---- the board (sections 7 and 8) ----
+
+pub const BOARD_DISCONNECTED: &str = "Board is not connected. Touch play works.";
+pub const BOARD_CONNECTING: &str = "Connecting to the board…";
+/// Writing the USB role failed (as the status when `host` failed, as a notice when `gadget` is
+/// still to be written).
+pub const USB_NOT_SWITCHED: &str = "The USB port could not be switched.";
+/// A board is connected and in sync, and it is the user's turn.
+pub const YOUR_MOVE: &str = "Your move — on the board or on the screen.";
+pub const MAKE_ENGINE_MOVE: &str = "Make Stockfish's move on the board";
+pub const PROMOTED_TO_QUEEN: &str = "Promoted to a queen — change it on the screen";
+const BOARD_DIFFERS_BEFORE: &str = "Board and game do not match: ";
+const BOARD_DIFFERS_AFTER: &str = ". Move the pieces to match, or play on the screen.";
+
+/// `Board and game do not match: e4, d5. Move the pieces to match, or play on the screen.`
+pub fn board_differs(squares: &[String]) -> String {
+    format!(
+        "{BOARD_DIFFERS_BEFORE}{}{BOARD_DIFFERS_AFTER}",
+        squares.join(", ")
+    )
+}
+
+#[cfg(test)]
+mod tests;

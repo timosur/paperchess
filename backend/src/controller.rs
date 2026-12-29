@@ -1,0 +1,911 @@
+//! The controller: one loop that owns the game and the engine, answers the frontend over the
+//! AppLoad endpoint, saves after every change and restores the game at start (design
+//! decision 9).
+//!
+//! It runs on one thread, the one that starts the engine (the engine's owner rule), and uses no
+//! async runtime: it waits on the socket with `poll`, for at most the time the engine is next
+//! due (or [`MAX_WAIT`]), then looks at the engine without waiting. A search therefore never
+//! blocks a command: the frontend's requests are answered within one wait.
+//!
+//! Everything from the frontend is untrusted: a bad command is logged and ignored, and the
+//! current state is sent anyway. After **every** command, refused ones too, a full state goes
+//! out (design decision 9).
+
+use std::borrow::Cow::{self, Borrowed, Owned};
+use std::ffi::OsString;
+use std::io;
+use std::os::fd::{AsRawFd, RawFd};
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use shakmaty::{Chess, Color, Position, Square};
+
+use crate::appload::{Endpoint, Error as AppError, Event};
+use crate::board::device::{DeviceOpener, UsbPaths, UsbfsOpener};
+use crate::board::link::{BoardLink, Phase, DEFAULT_BOARD_WAIT};
+use crate::board::position::encode_leds;
+use crate::board::recognition::{self, BoardStatus, Recognizer};
+use crate::engine::{
+    apply_event, available_engine, cleanup_if_over, request_pending, Applied, Engine, EngineConfig,
+    Level, DEFAULT_ENGINE_PATH,
+};
+use crate::game::{EngineState, Game, Status};
+use crate::save::{self, Loaded};
+use crate::signals::{self, Signals};
+use crate::texts;
+use crate::usb_role::UsbRole;
+
+#[cfg(test)]
+mod tests;
+
+/// Message type of a command (frontend → backend).
+pub const TYPE_COMMAND: i32 = 1;
+/// Message type of a state (backend → frontend).
+pub const TYPE_STATE: i32 = 2;
+/// Message type of an event (backend → frontend): `boardMoved`, `engineMoved`, `gameOver`. They
+/// follow the state they belong to; the move comes before the `gameOver` it ends, and `gameOver`
+/// is sent once per game.
+pub const TYPE_EVENT: i32 = 3;
+
+/// The longest the loop waits for the socket before it looks at the engine.
+const MAX_WAIT: Duration = Duration::from_millis(100);
+/// The range `PAPERCHESS_MOVETIME_MS` is clamped to.
+pub const MIN_MOVETIME_MS: u64 = 50;
+pub const MAX_MOVETIME_MS: u64 = 10_000;
+/// The range `PAPERCHESS_BOARD_WAIT_MS` is clamped to.
+pub const MIN_BOARD_WAIT_MS: u64 = 50;
+pub const MAX_BOARD_WAIT_MS: u64 = 60_000;
+
+/// Commands are short; anything longer is not one.
+const MAX_COMMAND_BYTES: usize = 4096;
+
+/// Where things are. The defaults are for the tablet. The environment variables only override
+/// those defaults (nothing else reads them) and stay in release builds: the tests use them, and a
+/// support person may need `PAPERCHESS_DATA_DIR` on the tablet:
+///
+/// - `PAPERCHESS_DATA_DIR`: the folder of the saved game (default
+///   [`save::DEFAULT_DATA_DIR`]);
+/// - `PAPERCHESS_ENGINE`: the engine program (default: `../stockfish/stockfish` from the backend's
+///   own folder when it exists, else [`DEFAULT_ENGINE_PATH`]);
+/// - `PAPERCHESS_ENGINE_ARG`: one argument for it, such as the script of a fake engine run by
+///   `bash`;
+/// - `PAPERCHESS_MOVETIME_MS`: the engine's time per move, in milliseconds (default 3000), clamped
+///   to 50–10000.
+///   to 50–10000;
+/// - `PAPERCHESS_USB_ROLE`: the role file of the USB port (default [`crate::usb_role::DEFAULT_ROLE_PATH`]);
+/// - `PAPERCHESS_USB_SYSFS`, `PAPERCHESS_USB_DEVFS`: where the board is looked for (defaults
+///   `/sys/bus/usb/devices` and `/dev/bus/usb`);
+/// - `PAPERCHESS_BOARD_WAIT_MS`: how long the board has to appear after `connectBoard` (default
+///   10000), clamped to 50–60000.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    pub data_dir: PathBuf,
+    pub engine_path: PathBuf,
+    pub engine_args: Vec<OsString>,
+    pub movetime_ms: Option<u64>,
+    pub role_path: PathBuf,
+    pub usb: UsbPaths,
+    pub board_wait: Duration,
+}
+
+impl Settings {
+    pub fn from_env() -> Settings {
+        let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+        Settings {
+            data_dir: var("PAPERCHESS_DATA_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(save::DEFAULT_DATA_DIR)),
+            engine_path: var("PAPERCHESS_ENGINE")
+                .map(PathBuf::from)
+                .unwrap_or_else(default_engine),
+            engine_args: var("PAPERCHESS_ENGINE_ARG").into_iter().collect(),
+            movetime_ms: var("PAPERCHESS_MOVETIME_MS")
+                .and_then(|v| v.to_str().and_then(|s| s.parse::<u64>().ok()))
+                .map(|ms| ms.clamp(MIN_MOVETIME_MS, MAX_MOVETIME_MS)),
+            role_path: UsbRole::from_env().path().to_path_buf(),
+            usb: UsbPaths::from_env(),
+            board_wait: var("PAPERCHESS_BOARD_WAIT_MS")
+                .and_then(|v| v.to_str().and_then(|s| s.parse::<u64>().ok()))
+                .map(|ms| Duration::from_millis(ms.clamp(MIN_BOARD_WAIT_MS, MAX_BOARD_WAIT_MS)))
+                .unwrap_or(DEFAULT_BOARD_WAIT),
+        }
+    }
+}
+
+/// The engine when `PAPERCHESS_ENGINE` is not set: the Stockfish of the package, which sits at
+/// `../stockfish/stockfish` from the folder of the backend binary (`backend/` of the AppLoad
+/// folder), else the system one.
+fn default_engine() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| packaged_engine(exe.parent()?))
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_ENGINE_PATH))
+}
+
+/// The package's Stockfish for a backend binary in `backend_dir`, when it is there.
+fn packaged_engine(backend_dir: &std::path::Path) -> Option<PathBuf> {
+    let engine = backend_dir.parent()?.join("stockfish").join("stockfish");
+    engine.is_file().then_some(engine)
+}
+
+pub struct Controller {
+    settings: Settings,
+    game: Game,
+    engine: Option<Engine>,
+    /// The text of the damaged-save fallback, until the game changes.
+    startup_notice: Option<&'static str>,
+    /// The last save failed; cleared by the next one that works.
+    save_failed: bool,
+    /// The user's last move came from the board as a queen promotion by default: the square of
+    /// the queen and its piece, until the game changes (or the screen corrects it).
+    correction: Option<(String, char)>,
+    /// The USB role, the board device and where the connection stands.
+    board: BoardLink,
+    /// Reads the board's positions; there while a board is connected.
+    recognizer: Option<Recognizer>,
+    /// The engine's move is lit on the board, waiting to be made.
+    lights_on: bool,
+    /// Events for the frontend (type 3), sent after the next state.
+    events: Vec<Value>,
+    /// `gameOver` went out for the game as it stands.
+    game_over_sent: bool,
+}
+
+/// Why the board has to follow the game.
+enum Cause {
+    /// A new game, a take back, a corrected promotion, a resignation.
+    Reset,
+    /// A move played on the screen.
+    Screen,
+    /// The engine played its move; this is the game before it.
+    Engine(Chess),
+}
+
+impl Controller {
+    /// Restore the saved game (or start a new one) and start the engine when the game needs it.
+    /// Call it on the thread that will run the loop.
+    pub fn new(settings: Settings) -> Controller {
+        let opener: Box<dyn DeviceOpener> = match crate::board::device::FileOpener::from_env() {
+            Some(file) => Box::new(file),
+            None => Box::new(UsbfsOpener {
+                paths: settings.usb.clone(),
+            }),
+        };
+        Controller::with_opener(settings, opener)
+    }
+
+    /// [`Controller::new`] with another way to open the board (tests). The port is put in
+    /// `gadget` before anything else.
+    pub fn with_opener(settings: Settings, opener: Box<dyn DeviceOpener>) -> Controller {
+        let board = BoardLink::new(
+            UsbRole::new(&settings.role_path),
+            opener,
+            settings.board_wait,
+        );
+        let (game, notice) = match save::load(&settings.data_dir) {
+            Loaded::Restored { game, message } => (game, message),
+            Loaded::NewGame { message } => (save::default_game(), message),
+        };
+        let mut c = Controller {
+            settings,
+            game,
+            engine: None,
+            startup_notice: notice,
+            save_failed: false,
+            correction: None,
+            board,
+            recognizer: None,
+            lights_on: false,
+            events: Vec::new(),
+            game_over_sent: false,
+        };
+        // The crash-after-the-user's-move case: the engine's turn after a restore.
+        c.settle();
+        c
+    }
+
+    pub fn game(&self) -> &Game {
+        &self.game
+    }
+
+    fn engine_config(&self) -> EngineConfig {
+        let mut cfg = EngineConfig::new(self.settings.engine_path.clone(), self.game.strength());
+        cfg.args = self.settings.engine_args.clone();
+        if let Some(ms) = self.settings.movetime_ms {
+            cfg.movetime_ms = ms;
+        }
+        cfg
+    }
+
+    /// Make sure a running engine exists; `false` when it cannot be started.
+    fn ensure_engine(&mut self) -> bool {
+        if self.engine.as_ref().is_some_and(|e| e.is_alive()) {
+            return true;
+        }
+        if available_engine(&self.settings.engine_path.to_string_lossy()).is_none()
+            && self.settings.engine_args.is_empty()
+        {
+            self.engine = None;
+            return false;
+        }
+        self.engine = Engine::start(self.engine_config()).ok();
+        self.engine.as_ref().is_some_and(|e| e.is_alive())
+    }
+
+    /// After a change of the game: end the engine when the game is over, and ask it for its move
+    /// when a reply is pending. An engine that cannot be reached stops the game's engine.
+    fn settle(&mut self) {
+        if self.game.status() != Status::Playing {
+            if let Some(engine) = self.engine.as_mut() {
+                cleanup_if_over(&self.game, engine);
+            }
+            return;
+        }
+        if self.game.engine() == EngineState::Stopped {
+            return;
+        }
+        if !self.ensure_engine() {
+            self.game.engine_stopped();
+            return;
+        }
+        let asked = match self.engine.as_mut() {
+            Some(engine) => request_pending(&self.game, engine).is_ok(),
+            None => false,
+        };
+        if !asked {
+            self.game.engine_stopped();
+        }
+    }
+
+    /// Save after a change of the game. A failure does not stop play: it is shown.
+    fn changed(&mut self) {
+        self.correction = None;
+        self.startup_notice = None;
+        // Once per game, after the move that ended it.
+        match self.game.status_text() {
+            Some(text) if !self.game_over_sent => {
+                self.game_over_sent = true;
+                self.events
+                    .push(json!({ "event": "gameOver", "text": text }));
+            }
+            Some(_) => {}
+            None => self.game_over_sent = false,
+        }
+        match save::save(&self.settings.data_dir, &self.game) {
+            Ok(()) => self.save_failed = false,
+            Err(e) => {
+                eprintln!("paperchess: saving failed: {}", e.kind());
+                self.save_failed = true;
+            }
+        }
+        self.settle();
+    }
+
+    /// Save once more at the end; the same rules as after a change.
+    pub fn save_now(&mut self) {
+        if let Err(e) = save::save(&self.settings.data_dir, &self.game) {
+            eprintln!("paperchess: saving failed: {}", e.kind());
+        }
+    }
+
+    /// The user's move as the board recognised it (`board::recognition`). Plays it, saves, and
+    /// asks the engine, like a move from the screen. A pawn left on the last rank is a queen by
+    /// default: then `promotionCorrection` is set and the status line says so, until the game
+    /// changes or the screen corrects it. Returns whether the game accepted the move (the board
+    /// code only offers legal ones; a refusal changes nothing).
+    pub fn board_move(&mut self, found: &crate::board::recognition::BoardMove) -> bool {
+        if self.game.user_move_uci(&found.uci).is_err() {
+            return false;
+        }
+        if let Some(san) = self.game.moves().last() {
+            self.events
+                .push(json!({ "event": "boardMoved", "move": san }));
+        }
+        self.changed();
+        if found.queen_by_default {
+            if let Some(square) = found.uci.get(2..4) {
+                self.correction = Some((square.to_string(), 'q'));
+            }
+        }
+        true
+    }
+
+    /// Handle one command message. Bad input is logged and changes nothing.
+    pub fn handle_command(&mut self, contents: &str) {
+        if contents.len() > MAX_COMMAND_BYTES {
+            eprintln!("paperchess: ignored a command of {} bytes", contents.len());
+            return;
+        }
+        let Ok(Value::Object(command)) = serde_json::from_str::<Value>(contents) else {
+            eprintln!("paperchess: ignored a command that is not a JSON object");
+            return;
+        };
+        let text = |key: &str| command.get(key).and_then(Value::as_str);
+        let Some(cmd) = text("cmd") else {
+            eprintln!("paperchess: ignored a command without `cmd`");
+            return;
+        };
+        match cmd {
+            "state" => {}
+            "move" => self.user_move(text("from"), text("to"), text("promotion")),
+            "promote" => self.promote(text("piece")),
+            "newGame" => self.new_game(text("colour"), command.get("strength")),
+            "takeBack" => self.take_back(),
+            "resign" => {
+                if self.game.resign().is_ok() {
+                    self.changed();
+                    self.follow_with_board(Cause::Reset);
+                }
+            }
+            "flip" => self.game.flip(),
+            "restartEngine" => self.restart_engine(),
+            "connectBoard" => self.board.connect(),
+            "disconnectBoard" => self.disconnect_board(),
+            other => eprintln!("paperchess: ignored the unknown command {:?}", short(other)),
+        }
+    }
+
+    fn user_move(&mut self, from: Option<&str>, to: Option<&str>, promotion: Option<&str>) {
+        let (Some(from), Some(to)) = (from, to) else {
+            eprintln!("paperchess: ignored a move without `from` and `to`");
+            return;
+        };
+        if from.len() != 2 || to.len() != 2 || promotion.is_some_and(|p| p.len() != 1) {
+            eprintln!("paperchess: ignored a malformed move");
+            return;
+        }
+        let uci = format!("{from}{to}{}", promotion.unwrap_or(""));
+        match self.game.user_move_uci(&uci) {
+            Ok(()) => {
+                self.changed();
+                self.follow_with_board(Cause::Screen);
+            }
+            Err(e) => eprintln!("paperchess: refused the move: {e:?}"),
+        }
+    }
+
+    fn promote(&mut self, piece: Option<&str>) {
+        let Some(piece) = piece.and_then(|p| p.chars().next().filter(|_| p.len() == 1)) else {
+            eprintln!("paperchess: ignored `promote` without a piece");
+            return;
+        };
+        // The search for the old move is dropped before the game changes.
+        let was_thinking = self.game.engine() == EngineState::Thinking;
+        match self.game.change_last_promotion(piece) {
+            Ok(()) => {
+                if was_thinking {
+                    if let Some(engine) = self.engine.as_mut() {
+                        let _ = engine.abort_search();
+                    }
+                }
+                self.changed();
+                self.follow_with_board(Cause::Reset);
+            }
+            Err(e) => eprintln!("paperchess: refused the promotion: {e:?}"),
+        }
+    }
+
+    fn new_game(&mut self, colour: Option<&str>, strength: Option<&Value>) {
+        let colour = match colour {
+            Some("white") => Color::White,
+            Some("black") => Color::Black,
+            _ => {
+                eprintln!("paperchess: ignored `newGame` with a bad colour");
+                return;
+            }
+        };
+        let level = strength
+            .and_then(Value::as_u64)
+            .and_then(|s| u8::try_from(s).ok())
+            .and_then(Level::from_skill);
+        let Some(level) = level else {
+            eprintln!("paperchess: ignored `newGame` with a bad strength");
+            return;
+        };
+        self.game = Game::new(colour, level.skill());
+        // A running engine starts the game over; a stopped or ended one is started fresh.
+        let reused = match self.engine.as_mut() {
+            Some(engine) if engine.is_alive() => engine.new_game(level).is_ok(),
+            _ => false,
+        };
+        if !reused {
+            self.engine = None;
+        }
+        self.changed();
+        self.follow_with_board(Cause::Reset);
+    }
+
+    fn take_back(&mut self) {
+        if self.game.take_back().is_ok() {
+            if let Some(engine) = self.engine.as_mut() {
+                let _ = engine.abort_search();
+            }
+            self.changed();
+            self.follow_with_board(Cause::Reset);
+        }
+    }
+
+    fn restart_engine(&mut self) {
+        if self.game.engine() != EngineState::Stopped {
+            return;
+        }
+        self.engine = None;
+        if self.ensure_engine() {
+            self.game.engine_restarted();
+            self.settle();
+        }
+    }
+
+    /// Hand every engine event that is ready to the game; `true` when the state changed.
+    pub fn poll_engine(&mut self) -> bool {
+        let mut changed = false;
+        loop {
+            let Some(engine) = self.engine.as_mut() else {
+                return changed;
+            };
+            let Some(event) = engine.next_event(Duration::ZERO) else {
+                return changed;
+            };
+            changed = true;
+            let before = self.game.position().clone();
+            match apply_event(&mut self.game, engine, event) {
+                Applied::Played => {
+                    if let Some(san) = self.game.moves().last() {
+                        self.events
+                            .push(json!({ "event": "engineMoved", "move": san }));
+                    }
+                    self.changed();
+                    self.follow_with_board(Cause::Engine(before));
+                }
+                Applied::Stopped(_) | Applied::Dropped => {}
+            }
+        }
+    }
+
+    /// Look at the board: its connection, and the positions it reported, which the recognizer
+    /// reads. `true` when something changed that the screen shows.
+    pub fn poll_board(&mut self) -> bool {
+        let mut changed = self.board.poll();
+        if self.board.phase() == Phase::Disconnected {
+            // Unplugged, timed out or failed: touch play goes on, nothing is lit any more.
+            changed |= self.recognizer.take().is_some();
+            self.lights_on = false;
+            return changed;
+        }
+        let positions = self.board.take_positions();
+        if self.board.phase() == Phase::Connected && self.recognizer.is_none() {
+            self.recognizer = Some(Recognizer::new(self.game.position().board().clone()));
+        }
+        for position in positions {
+            changed |= self.read_position(position);
+        }
+        changed
+    }
+
+    /// One position from the board: a move of the user, the engine's move made, or a change of
+    /// what the board shows compared with the game.
+    fn read_position(&mut self, report: shakmaty::Board) -> bool {
+        let Some(mut recognizer) = self.recognizer.take() else {
+            return false;
+        };
+        let before = (
+            recognizer.status().clone(),
+            recognizer.awaiting_engine_move(),
+        );
+        let wanted = self.game.status() == Status::Playing
+            && self.game.turn() == self.game.user()
+            && self.game.engine() == EngineState::Idle;
+        let game = self.game.position().clone();
+        let found = recognizer.feed(report, wanted.then_some(&game));
+        let mut changed = false;
+        if let Some(found) = found {
+            if self.board_move(&found) {
+                changed = true;
+            } else {
+                // The game refused it (it cannot happen for a move found in its position).
+                recognizer.reanchor(self.game.position().board().clone());
+            }
+        }
+        if recognizer.take_engine_move_made() {
+            self.clear_lights();
+            changed = true;
+        }
+        changed |= before
+            != (
+                recognizer.status().clone(),
+                recognizer.awaiting_engine_move(),
+            );
+        self.recognizer = Some(recognizer);
+        changed
+    }
+
+    /// The game changed by something other than a board move: the board follows it. A board that
+    /// shows another position is a mismatch until the pieces are moved (a move made by touch
+    /// never changes the board). The engine's move is lit and waits to be made.
+    fn follow_with_board(&mut self, cause: Cause) {
+        let over = self.game.status() != Status::Playing;
+        let Some(mut recognizer) = self.recognizer.take() else {
+            return;
+        };
+        match cause {
+            Cause::Engine(before) => {
+                if over {
+                    self.clear_lights();
+                    recognizer.reanchor(self.game.position().board().clone());
+                } else {
+                    recognizer.expect_engine_move(before, self.game.position().board().clone());
+                    self.light_last_move();
+                }
+            }
+            Cause::Screen => {
+                self.clear_lights();
+                recognizer.reanchor(self.game.position().board().clone());
+            }
+            Cause::Reset => {
+                self.clear_lights();
+                recognizer.forget_default_queens();
+                recognizer.reanchor(self.game.position().board().clone());
+            }
+        }
+        self.recognizer = Some(recognizer);
+    }
+
+    /// Light the from and to squares of the game's last move.
+    fn light_last_move(&mut self) {
+        let squares: Vec<Square> = self
+            .game
+            .uci_moves()
+            .last()
+            .map(|uci| [uci.get(0..2), uci.get(2..4)])
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|s| s.parse().ok())
+            .collect();
+        self.lights_on = self.board.write(&encode_leds(&squares));
+    }
+
+    /// Put the lights out, when they are on and a board is there.
+    fn clear_lights(&mut self) {
+        if self.lights_on {
+            self.lights_on = false;
+            self.board.write(&encode_leds(&[]));
+        }
+    }
+
+    fn disconnect_board(&mut self) {
+        self.clear_lights();
+        self.board.disconnect();
+        self.recognizer = None;
+    }
+
+    /// The events for the frontend since the last call (message type 3).
+    pub fn take_events(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.events)
+    }
+
+    /// The board device's descriptor for the loop's `poll`, when one is open.
+    pub fn board_fd(&self) -> Option<std::os::fd::RawFd> {
+        self.board.poll_fd()
+    }
+
+    /// The one exit path (signal, socket closed, terminate message, a failing socket), in this
+    /// order: the USB port to `gadget`, the board released, the engine killed, the game saved.
+    /// Safe to call again.
+    pub fn shutdown(&mut self) {
+        self.board.shutdown();
+        if let Some(mut engine) = self.engine.take() {
+            engine.kill();
+        }
+        self.save_now();
+    }
+
+    /// How long the loop may wait for the socket.
+    pub fn wait(&self) -> Duration {
+        match self.engine.as_ref().and_then(Engine::due_in) {
+            Some(due) => due.min(MAX_WAIT),
+            None => MAX_WAIT,
+        }
+    }
+
+    /// The status line: what the screen shows (design decision 9, "Status priority").
+    pub fn status_text(&self) -> String {
+        self.status_str().to_string()
+    }
+
+    fn status_str(&self) -> Cow<'static, str> {
+        if let Some(over) = self.game.status_text() {
+            return Borrowed(over);
+        }
+        if self.game.engine() == EngineState::Stopped {
+            return Borrowed(texts::ENGINE_STOPPED);
+        }
+        if let Some(notice) = self.startup_notice {
+            return Borrowed(notice);
+        }
+        if self.correction.is_some() {
+            return Borrowed(texts::PROMOTED_TO_QUEEN);
+        }
+        if let Some(text) = self
+            .recognizer
+            .as_ref()
+            .and_then(|r| recognition::status_text(r.status()))
+        {
+            return Owned(text);
+        }
+        if self
+            .recognizer
+            .as_ref()
+            .is_some_and(Recognizer::awaiting_engine_move)
+        {
+            return Borrowed(texts::MAKE_ENGINE_MOVE);
+        }
+        if self.game.engine() == EngineState::Thinking {
+            return Borrowed(texts::THINKING);
+        }
+        if self.board.host_failed() {
+            return Borrowed(texts::USB_NOT_SWITCHED);
+        }
+        Borrowed(match self.board.phase() {
+            Phase::Connecting { .. } => texts::BOARD_CONNECTING,
+            Phase::Connected if self.users_turn_on_the_board() => texts::YOUR_MOVE,
+            // Connected, nothing to say: the board follows the game.
+            Phase::Connected => "",
+            Phase::Disconnected => texts::BOARD_DISCONNECTED,
+        })
+    }
+
+    /// The user can move now, and the board has matched the game. Until it has (right after connect,
+    /// after a take back) the status stays empty: no text of the spec fits, and the mismatch text
+    /// comes by itself if the board does not match.
+    fn users_turn_on_the_board(&self) -> bool {
+        self.game.status() == Status::Playing
+            && self.game.turn() == self.game.user()
+            && self.game.engine() == EngineState::Idle
+            && self.recognizer.as_ref().is_some_and(|r| {
+                // Synced: the board has matched the game since the last re-anchor, so a move can
+                // be read. A piece in the air (settling) changes nothing after that.
+                r.is_synced()
+                    && !r.awaiting_engine_move()
+                    && !matches!(r.status(), BoardStatus::Mismatch(_))
+            })
+    }
+
+    /// `"mismatch"` when the board shows what the game does not, `"makeMove"` while the engine's
+    /// move waits to be made on it, else `"none"`.
+    fn board_wait(&self) -> &'static str {
+        match &self.recognizer {
+            Some(r) if matches!(r.status(), BoardStatus::Mismatch(_)) => "mismatch",
+            Some(r) if r.awaiting_engine_move() => "makeMove",
+            _ => "none",
+        }
+    }
+
+    fn mismatch_squares(&self) -> Vec<String> {
+        match self.recognizer.as_ref().map(Recognizer::status) {
+            Some(BoardStatus::Mismatch(squares)) => squares.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The state message (design decision 9).
+    pub fn state(&self) -> Value {
+        let g = &self.game;
+        let side = |c: Color| if c == Color::White { "white" } else { "black" };
+        let playing = g.status() == Status::Playing;
+        let thinking = g.engine() == EngineState::Thinking;
+        let in_progress = playing && (!g.moves().is_empty() || thinking);
+        let last_move = g
+            .uci_moves()
+            .last()
+            .map(|uci| json!({ "from": uci.get(0..2), "to": uci.get(2..4) }));
+        // Shown next to the status, so a failed save is visible with any status (game over,
+        // engine stopped...).
+        let notice = match (self.save_failed, self.board.gadget_pending()) {
+            (true, true) => format!("{}  ·  {}", texts::SAVE_FAILED, texts::USB_NOT_SWITCHED),
+            (true, false) => texts::SAVE_FAILED.to_string(),
+            (false, true) => texts::USB_NOT_SWITCHED.to_string(),
+            (false, false) => String::new(),
+        };
+        json!({
+            "fen": g.fen(),
+            "orientation": side(g.orientation()),
+            "turn": side(g.turn()),
+            "userColour": side(g.user()),
+            "legalMoves": g.legal_uci_moves(),
+            "moves": g.moves(),
+            "lastMove": last_move,
+            "status": self.status_text(),
+            "notice": notice,
+            "engine": match g.engine() {
+                EngineState::Idle => "idle",
+                EngineState::Thinking => "thinking",
+                EngineState::Stopped => "stopped",
+            },
+            "board": match self.board.phase() {
+                Phase::Disconnected => "disconnected",
+                Phase::Connecting { .. } => "connecting",
+                Phase::Connected => "connected",
+            },
+            "boardWait": self.board_wait(),
+            "mismatchSquares": self.mismatch_squares(),
+            "battery": self.board.battery().map(|b| json!({ "percent": b.percent, "charging": b.charging })),
+            "gameInProgress": in_progress,
+            "promotionCorrection": self
+                .correction
+                .as_ref()
+                .map(|(square, piece)| json!({ "square": square, "piece": piece.to_string() })),
+        })
+    }
+}
+
+fn short(text: &str) -> String {
+    text.chars().take(40).collect()
+}
+
+fn send_state(endpoint: &mut Endpoint, controller: &Controller) -> Result<(), AppError> {
+    endpoint.send(TYPE_STATE, &controller.state().to_string())
+}
+
+/// Entry point of the backend: `socket_path` is argv[1], given by AppLoad.
+///
+/// The order is the safety of the USB port: the signal handlers and the request to die with the
+/// parent come first (on the main thread, before any other thread), then `gadget` is written,
+/// before anything else that could fail.
+pub fn run(socket_path: Option<String>) -> ExitCode {
+    let signals = match Signals::install() {
+        Ok(s) => Some(s),
+        Err(e) => {
+            eprintln!("paperchess: signal handlers not installed: {e}");
+            None
+        }
+    };
+    let parent_gone = signals::die_with_parent();
+    let settings = Settings::from_env();
+    if let Err(e) = UsbRole::new(&settings.role_path).gadget() {
+        eprintln!(
+            "paperchess: could not write gadget to the USB role: {}",
+            e.kind()
+        );
+    }
+    // For the wrapper's test: a backend that panics at start. Set by hand it only makes the app
+    // stop at once, which the wrapper then covers.
+    if std::env::var_os("PAPERCHESS_TEST_PANIC").is_some() {
+        panic!("PAPERCHESS_TEST_PANIC is set");
+    }
+    if parent_gone {
+        // The wrapper is gone: nobody is there to talk to, and no game is loaded yet.
+        eprintln!("paperchess: the parent process is gone; exiting");
+        return ExitCode::SUCCESS;
+    }
+    let Some(path) = socket_path else {
+        eprintln!("usage: entry <socket path>");
+        return ExitCode::from(2);
+    };
+    let mut endpoint = match Endpoint::connect(&path) {
+        Ok(e) => e,
+        Err(e) => {
+            eprintln!("cannot connect to {path}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut controller = Controller::new(settings);
+    let code = serve(&mut endpoint, &mut controller, signals.as_ref());
+    controller.shutdown();
+    code
+}
+
+/// What one wait found.
+#[derive(Default)]
+struct Ready {
+    socket: bool,
+    signal: bool,
+}
+
+/// Wait for the socket, the signal pipe and the board device (a completed transfer makes a usbfs
+/// descriptor writable), at most `timeout`. The board needs no answer here: it only wakes the
+/// loop, which looks at the board every round.
+fn wait_for(
+    socket: RawFd,
+    signal: Option<RawFd>,
+    device: Option<RawFd>,
+    timeout: Duration,
+) -> io::Result<Ready> {
+    let mut fds = vec![libc::pollfd {
+        fd: socket,
+        events: libc::POLLIN,
+        revents: 0,
+    }];
+    if let Some(fd) = signal {
+        fds.push(libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        });
+    }
+    if let Some(fd) = device {
+        fds.push(libc::pollfd {
+            fd,
+            events: libc::POLLOUT,
+            revents: 0,
+        });
+    }
+    let ms = timeout.as_millis().min(i32::MAX as u128) as libc::c_int;
+    // SAFETY: `fds` is a valid array of `fds.len()` pollfds.
+    let r = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, ms) };
+    if r >= 0 {
+        return Ok(Ready {
+            socket: fds[0].revents != 0,
+            signal: signal.is_some() && fds[1].revents != 0,
+        });
+    }
+    let e = io::Error::last_os_error();
+    if e.kind() == io::ErrorKind::Interrupted {
+        // A signal came in: back to the loop, which looks at the signal pipe first.
+        return Ok(Ready::default());
+    }
+    Err(e)
+}
+
+/// The loop; returns when the socket closes, AppLoad says terminate, a signal arrives or the
+/// socket fails. The caller runs [`Controller::shutdown`] after it, so every way out is one
+/// path.
+pub fn serve(
+    endpoint: &mut Endpoint,
+    controller: &mut Controller,
+    signals: Option<&Signals>,
+) -> ExitCode {
+    loop {
+        let ready = match wait_for(
+            endpoint.as_raw_fd(),
+            signals.map(Signals::fd),
+            controller.board_fd(),
+            controller.wait(),
+        ) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("appload: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        if ready.signal && signals.is_some_and(Signals::take) {
+            return ExitCode::SUCCESS;
+        }
+        // Whatever the socket brings, the engine and the board get their look; one state
+        // goes out if anything changed or a command came.
+        let mut send = false;
+        if ready.socket {
+            match endpoint.try_recv() {
+                Ok(None) => {}
+                Ok(Some(Event::Message { kind, contents })) => {
+                    if kind == TYPE_COMMAND {
+                        controller.handle_command(&contents);
+                    } else {
+                        eprintln!("paperchess: ignored a message of type {kind}");
+                    }
+                    send = true;
+                }
+                Ok(Some(Event::Terminate)) | Ok(Some(Event::Closed)) => return ExitCode::SUCCESS,
+                Ok(Some(Event::Log { kind, .. })) => eprintln!("appload: system message {kind}"),
+                Err(AppError::Malformed(why)) => eprintln!("appload: ignored frame: {why}"),
+                Err(e) => {
+                    eprintln!("appload: {e}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        send |= controller.poll_engine();
+        send |= controller.poll_board();
+        if send && send_state(endpoint, controller).is_err() {
+            return ExitCode::SUCCESS;
+        }
+        // The events come after the state they belong to.
+        for event in controller.take_events() {
+            if endpoint.send(TYPE_EVENT, &event.to_string()).is_err() {
+                return ExitCode::SUCCESS;
+            }
+        }
+    }
+}

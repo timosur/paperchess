@@ -47,7 +47,8 @@ without changing the game.
 
 The game SHALL end and be reported when checkmate, stalemate, threefold repetition (the same
 position with the same side to move and the same possible moves occurring three times), the
-50-move rule (100 half-moves without capture or pawn move), or insufficient material occurs.
+50-move rule (100 half-moves without capture or pawn move), insufficient material, or the
+move limit of 1,000 plies (so that every game can be saved and restored) occurs.
 
 #### Scenario: Checkmate
 
@@ -78,6 +79,12 @@ position with the same side to move and the same possible moves occurring three 
   against king, or king and bishop against king)
 - **THEN** the game ends and the status line reads `Draw — insufficient material.`
 
+#### Scenario: Move limit reached
+
+- **WHEN** the game reaches 1,000 plies without another end condition
+- **THEN** the game ends, the status line reads `Draw — move limit.`, no move is accepted and
+  the engine is not asked for one; take back makes the game playable again
+
 ### Requirement: New game with colour and strength
 
 Starting a new game SHALL ask for the player's colour (white or black) and the engine strength,
@@ -99,7 +106,7 @@ and SHALL reset the board, the move list and the saved game.
 Take back SHALL undo the player's last move and Stockfish's reply to it, restoring the position
 to before the player's move. It SHALL also work after the game ended on the user's move, while
 the engine is thinking (the pending reply is then discarded), when only the engine's first move
-exists (the user plays Black), and after an engine crash.
+exists (the user plays Black), and after an engine crash. It SHALL be refused after a resignation.
 
 #### Scenario: Take back after the engine replied
 
@@ -137,6 +144,12 @@ exists (the user plays Black), and after an engine crash.
 - **WHEN** the engine crashed and the user taps `Take back` instead of restarting it
 - **THEN** the position is restored to before the user's last move and the engine stays stopped
   with the `Restart engine` button available
+
+#### Scenario: Take back after resigning is refused
+
+- **WHEN** the user resigned and taps `Take back`
+- **THEN** nothing changes: the resignation stands, the status line still reads
+  `You resigned — Stockfish wins.`, and no move is removed
 
 ### Requirement: Resign ends the game
 

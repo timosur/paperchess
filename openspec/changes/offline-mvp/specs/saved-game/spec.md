@@ -30,8 +30,9 @@ during saving SHALL leave either the old or the new save, never a half-written o
 
 Before every save the app SHALL rotate the current save file to a backup (`save.prev`), so a
 damaged current save can fall back to the state one save earlier. A damaged `save` SHALL
-never be rotated into `save.prev`: after a fallback the damaged file is deleted or
-overwritten, so the good older save survives.
+never be rotated into `save.prev`: after a fallback the damaged file is set aside
+(moved to `save.damaged`, never deleted), so the good older save survives. A file that is only
+unreadable (a permission or I/O error) is left where it is and is never rotated either.
 
 #### Scenario: Rotation happens on every save
 
@@ -42,8 +43,35 @@ overwritten, so the good older save survives.
 #### Scenario: Fallback does not destroy the backup
 
 - **WHEN** the app falls back to `save.prev` because `save` is damaged
-- **THEN** the damaged `save` is deleted or overwritten, and `save.prev` still holds the good
-  older game
+- **THEN** the damaged `save` is set aside as `save.damaged` (not deleted), and `save.prev` still
+  holds the good older game
+
+### Requirement: A failed save does not stop the game
+
+When writing the save fails (a full disk, a read-only folder), the game SHALL go on and the
+screen SHALL show `The game could not be saved. Play continues.` as a notice under the status
+line, together with whatever the status line says (a game-over text, for example). The notice
+goes away with the next successful save. A damaged `save.prev` SHALL be set aside as `save.damaged` before the
+rotation instead of being overwritten.
+
+#### Scenario: The save fails
+
+- **WHEN** the user plays a move and the save file cannot be written
+- **THEN** the move is played, the engine answers, and the notice
+  `The game could not be saved. Play continues.` shows under the status line until a later save
+  succeeds
+
+#### Scenario: The last move of a game cannot be saved
+
+- **WHEN** the move that ends the game cannot be saved
+- **THEN** the status line shows the game-over text and the notice shows
+  `The game could not be saved. Play continues.`
+
+#### Scenario: The backup is damaged at the next save
+
+- **WHEN** `save.prev` exists and is damaged, and the game is saved
+- **THEN** the damaged backup is kept as `save.damaged` and the previous good `save` becomes the
+  backup
 
 ### Requirement: Missing save files start cleanly
 
@@ -81,6 +109,12 @@ strength — so the game continues exactly where it stopped.
 - **WHEN** the app crashes after the user's move was saved and is started again
 - **THEN** the game is restored to the last saved state; at most the in-flight engine reply is
   lost
+
+#### Scenario: Resigned game stays over after restart
+
+- **WHEN** the user resigned and the app is closed and started again
+- **THEN** the game is shown as resigned with `You resigned — Stockfish wins.`, and no move is
+  accepted until a new game is started
 
 ### Requirement: A damaged save file never panics and loses no more than necessary
 

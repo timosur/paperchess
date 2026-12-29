@@ -1,0 +1,9 @@
+{
+    "id": "paperchess",
+    "name": "Paperchess",
+    "loadsBackend": true,
+    "entry": "/Main.qml",
+    "supportsScaling": false,
+    "canHaveMultipleFrontends": false,
+    "aspectRatio": "original"
+}
