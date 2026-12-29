@@ -58,6 +58,11 @@ impl Fake {
     /// `on_go` (bash) for each `go`. It never starts a child process, so killing it closes its
     /// pipes.
     fn new(on_go: &str) -> (Fake, EngineConfig) {
+        Fake::with_stop(on_go, "true")
+    }
+
+    /// Like [`Fake::new`], and `on_stop` (bash) runs for each `stop`.
+    fn with_stop(on_go: &str, on_stop: &str) -> (Fake, EngineConfig) {
         let dir = std::env::temp_dir().join(format!(
             "paperchess-fake-{}-{}",
             std::process::id(),
@@ -74,6 +79,7 @@ while IFS= read -r line; do
     uci) echo "id name Fake"; echo "info string noise"; echo uciok;;
     isready) echo readyok;;
     go*) {on_go};;
+    stop) {on_stop};;
     quit) exit 0;;
   esac
 done
@@ -282,7 +288,7 @@ fn an_aborted_search_is_dropped_and_the_next_one_answers() {
     let old = ask(&g, &mut engine);
     std::thread::sleep(Duration::from_millis(100));
     // Take back while thinking: the search is stopped, a new one asked for another position.
-    engine.abort_search();
+    engine.abort_search().unwrap();
     assert!(!engine.is_searching());
     assert!(engine.is_alive());
     let start = Game::new(White, 11);
@@ -342,6 +348,9 @@ fn poll_notices_the_hang_even_without_waiting() {
     let (_fake, mut cfg) = Fake::new("true");
     cfg.hang_timeout = Duration::from_millis(300);
     let mut engine = Engine::start(cfg).unwrap();
+    while !engine.ready() {
+        engine.next_event(Duration::from_millis(20));
+    }
     let g = pending_game();
     let token = ask(&g, &mut engine);
     assert_eq!(engine.next_event(Duration::ZERO), None);
@@ -414,7 +423,7 @@ fn an_illegal_or_garbage_bestmove_is_refused_and_the_engine_counts_as_failed() {
         let mut engine = Engine::start(cfg).unwrap();
         let mut g = pending_game();
         let (fen, moves) = (g.fen(), g.move_list());
-        let token = ask(&g, &mut engine);
+        ask(&g, &mut engine);
         let ev = engine.next_event(Duration::from_secs(5)).unwrap();
         assert_eq!(
             apply_event(&mut g, &mut engine, ev),
@@ -426,7 +435,6 @@ fn an_illegal_or_garbage_bestmove_is_refused_and_the_engine_counts_as_failed() {
         assert_eq!(g.engine(), EngineState::Stopped);
         assert_eq!(g.pending_reply(), None);
         assert!(!engine.is_alive());
-        let _ = token;
     }
 }
 
@@ -477,13 +485,25 @@ fn start_fails_cleanly() {
         Engine::start(EngineConfig::new("/nonexistent/stockfish", 11)),
         Err(StartError::Spawn(_))
     ));
-    // Starts, but never says uciok.
+    // Starts, but never says uciok: no blocking, the search fails after the startup timeout.
     let mut cfg = EngineConfig::new("/bin/cat", 11);
     cfg.startup_timeout = Duration::from_millis(300);
-    assert!(matches!(Engine::start(cfg), Err(StartError::Handshake(_))));
-    // Exits at once.
-    let cfg = EngineConfig::new("/bin/true", 11);
-    assert!(matches!(Engine::start(cfg), Err(StartError::Handshake(_))));
+    let mut engine = Engine::start(cfg).unwrap();
+    assert!(!engine.ready());
+    let g = pending_game();
+    let token = ask(&g, &mut engine);
+    assert_eq!(
+        engine.next_event(Duration::from_secs(5)),
+        Some(EngineEvent::Failed {
+            token,
+            failure: Failure::Hung
+        })
+    );
+    assert!(!engine.is_alive());
+    // Exits at once: without a search it is simply dead.
+    let mut engine = Engine::start(EngineConfig::new("/bin/true", 11)).unwrap();
+    assert_eq!(engine.next_event(Duration::from_secs(5)), None);
+    assert!(!engine.is_alive());
     // A FEN with a line break is refused.
     let (_fake, cfg) = Fake::new("true");
     let mut engine = Engine::start(cfg).unwrap();
@@ -518,20 +538,20 @@ fn game_over_while_thinking_discards_the_reply_and_kills_the_engine() {
 
 #[test]
 fn an_idle_engine_is_killed_when_the_game_ends() {
-    let (_fake, cfg2) = Fake::new(r#"echo "bestmove d8h4""#);
-    let mut engine2 = Engine::start(cfg2).unwrap();
+    let (_fake, cfg) = Fake::new(r#"echo "bestmove d8h4""#);
+    let mut engine = Engine::start(cfg).unwrap();
     // Fool's mate: the engine's reply mates the user.
-    let mut g2 = Game::new(White, 11);
-    g2.user_move_uci("f2f3").unwrap();
-    let t = g2.pending_reply().unwrap();
-    g2.engine_move_uci(t, "e7e5").unwrap();
-    g2.user_move_uci("g2g4").unwrap();
-    engine2.go(g2.pending_reply().unwrap(), &g2.fen()).unwrap();
-    let ev = engine2.next_event(Duration::from_secs(5)).unwrap();
-    assert_eq!(apply_event(&mut g2, &mut engine2, ev), Applied::Played);
-    assert_eq!(g2.status_text(), Some("Checkmate — Stockfish wins."));
-    let pid = engine2.pid().unwrap();
-    assert!(cleanup_if_over(&g2, &mut engine2));
+    let mut g = Game::new(White, 11);
+    g.user_move_uci("f2f3").unwrap();
+    let t = g.pending_reply().unwrap();
+    g.engine_move_uci(t, "e7e5").unwrap();
+    g.user_move_uci("g2g4").unwrap();
+    engine.go(g.pending_reply().unwrap(), &g.fen()).unwrap();
+    let ev = engine.next_event(Duration::from_secs(5)).unwrap();
+    assert_eq!(apply_event(&mut g, &mut engine, ev), Applied::Played);
+    assert_eq!(g.status_text(), Some("Checkmate — Stockfish wins."));
+    let pid = engine.pid().unwrap();
+    assert!(cleanup_if_over(&g, &mut engine));
     assert!(pid_gone(pid));
 }
 
@@ -599,8 +619,20 @@ fn helper_backend_with_engine() {
     std::thread::sleep(Duration::from_secs(120));
 }
 
+/// Kills and waits for the helper backend when dropped, so a failing test leaves nothing behind.
+struct HelperGuard(std::process::Child);
+
+impl Drop for HelperGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// Start the helper backend, read the engine pid it prints, SIGKILL the helper and report
-/// whether the engine is gone within a few seconds. `env` selects the fake engine.
+/// whether the engine is gone within a few seconds. `env` selects the fake engine. The
+/// helper's output is read on a thread, so a helper that says nothing fails the test after a
+/// timeout instead of hanging it.
 fn kill_backend_and_check(env: &[(&str, &std::ffi::OsStr)]) -> (u32, bool) {
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
@@ -617,25 +649,27 @@ fn kill_backend_and_check(env: &[(&str, &std::ffi::OsStr)]) -> (u32, bool) {
     for (k, v) in env {
         cmd.env(k, v);
     }
-    let mut helper = cmd.spawn().unwrap();
-    let mut out = BufReader::new(helper.stdout.take().unwrap());
-    let mut pid = None;
-    let mut line = String::new();
-    let end = Instant::now() + Duration::from_secs(20);
-    while pid.is_none() && Instant::now() < end {
-        line.clear();
-        if out.read_line(&mut line).unwrap() == 0 {
-            break;
+    let mut helper = HelperGuard(cmd.spawn().unwrap());
+    let stdout = helper.0.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if let Some(pid) = line
+                .trim()
+                .strip_prefix("ENGINE_PID=")
+                .and_then(|p| p.parse::<u32>().ok())
+            {
+                let _ = tx.send(pid);
+                return;
+            }
         }
-        pid = line
-            .trim()
-            .strip_prefix("ENGINE_PID=")
-            .and_then(|p| p.parse::<u32>().ok());
-    }
-    let pid = pid.expect("the helper did not report the engine pid");
+    });
+    let pid = rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the helper did not report the engine pid");
     assert!(!pid_gone(pid), "the engine should be running");
-    helper.kill().unwrap(); // SIGKILL: no cleanup of any kind runs in the backend
-    helper.wait().unwrap();
+    helper.0.kill().unwrap(); // SIGKILL: no cleanup of any kind runs in the backend
+    helper.0.wait().unwrap();
     let gone = wait_gone(pid, 5);
     if !gone {
         // SAFETY: do not leave the survivor behind.
@@ -644,6 +678,9 @@ fn kill_backend_and_check(env: &[(&str, &std::ffi::OsStr)]) -> (u32, bool) {
     (pid, gone)
 }
 
+// A smoke test: the real Stockfish also quits when its input closes, so this one passes even
+// without `PR_SET_PDEATHSIG`. The test below with an engine that ignores the end of its input
+// is the one that proves the kernel does the killing.
 #[test]
 fn backend_killed_kills_the_engine() {
     if real_engine().is_none() {
@@ -681,4 +718,277 @@ fn killed_engines_leave_no_zombie() {
     let pid = engine.pid().unwrap();
     drop(engine);
     assert!(std::fs::metadata(format!("/proc/{pid}")).is_err());
+}
+
+// ---- round-3 fixes ----
+
+#[test]
+fn queued_answers_win_over_a_late_poll() {
+    // The engine answers at once; the test polls only after the hang deadline has passed.
+    let (_fake, mut cfg) = Fake::new(r#"echo "bestmove e7e5""#);
+    cfg.hang_timeout = Duration::from_millis(300);
+    let mut engine = Engine::start(cfg).unwrap();
+    // Wait for the handshake, so the search is sent at once.
+    while !engine.ready() {
+        assert_eq!(engine.next_event(Duration::from_millis(50)), None);
+    }
+    let g = pending_game();
+    let token = ask(&g, &mut engine);
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(
+        engine.next_event(Duration::ZERO),
+        Some(EngineEvent::BestMove {
+            token,
+            uci: "e7e5".into()
+        })
+    );
+}
+
+#[test]
+fn start_does_not_wait_for_the_engine_and_a_queued_search_runs_after_the_handshake() {
+    // The fake takes about a second to say uciok.
+    let (fake, cfg) = Fake::new(r#"echo "bestmove e7e5""#);
+    let script = fake.dir.join("engine.sh");
+    let slow = std::fs::read_to_string(&script)
+        .unwrap()
+        .replace("uci) echo", "uci) read -t 1 -u 0 _; echo");
+    std::fs::write(&script, slow).unwrap();
+    let t = Instant::now();
+    let mut engine = Engine::start(cfg).unwrap();
+    let g = pending_game();
+    let token = ask(&g, &mut engine);
+    assert!(
+        t.elapsed() < Duration::from_millis(500),
+        "start/go blocked: {:?}",
+        t.elapsed()
+    );
+    assert!(!engine.ready());
+    // A poll returns at once with nothing, however slow the engine is.
+    let t = Instant::now();
+    assert_eq!(engine.next_event(Duration::ZERO), None);
+    assert!(t.elapsed() < Duration::from_millis(100));
+    // Later the handshake completes inside next_event and the queued search is answered.
+    assert_eq!(
+        engine.next_event(Duration::from_secs(10)),
+        Some(EngineEvent::BestMove {
+            token,
+            uci: "e7e5".into()
+        })
+    );
+    assert!(engine.ready());
+    let log = fake.log();
+    assert_eq!(log.last().map(String::as_str), Some("go movetime 3000"));
+}
+
+#[test]
+fn a_handshake_that_takes_too_long_is_a_hang() {
+    let (_fake, mut cfg) = Fake::new("true");
+    cfg.startup_timeout = Duration::from_millis(1);
+    // The fake needs more than a millisecond to start bash.
+    let mut engine = Engine::start(cfg).unwrap();
+    let g = pending_game();
+    let token = ask(&g, &mut engine);
+    assert_eq!(
+        engine.next_event(Duration::from_secs(5)),
+        Some(EngineEvent::Failed {
+            token,
+            failure: Failure::Hung
+        })
+    );
+    assert!(!engine.is_alive());
+}
+
+#[test]
+fn new_game_sends_ucinewgame_the_skill_level_and_isready_in_order() {
+    let (fake, cfg) = Fake::new(r#"echo "bestmove e7e5""#);
+    let mut engine = Engine::start(cfg).unwrap();
+    while !engine.ready() {
+        engine.next_event(Duration::from_millis(50));
+    }
+    engine.new_game(Level::Gentle).unwrap();
+    // A search asked for meanwhile waits for the readyok of the new game.
+    let g = pending_game();
+    let token = ask(&g, &mut engine);
+    assert_eq!(
+        engine.next_event(Duration::from_secs(5)),
+        Some(EngineEvent::BestMove {
+            token,
+            uci: "e7e5".into()
+        })
+    );
+    let log = fake.log();
+    let from = log
+        .iter()
+        .position(|l| l == "ucinewgame")
+        .expect("ucinewgame");
+    assert_eq!(
+        log[from..from + 4],
+        [
+            "ucinewgame",
+            "setoption name Skill Level value 2",
+            "isready",
+            &format!("position fen {}", g.fen()),
+        ]
+    );
+    assert_eq!(log[from + 4], "go movetime 3000");
+    assert_eq!(engine.config().skill, 2);
+}
+
+#[test]
+fn new_game_on_the_real_engine_keeps_working() {
+    let Some(path) = real_engine() else { return };
+    let mut engine = Engine::start(real_config(path, 20)).unwrap();
+    for level in [Level::Gentle, Level::Max] {
+        engine.new_game(level).unwrap();
+        let mut g = pending_game();
+        ask(&g, &mut engine);
+        let ev = engine.next_event(Duration::from_secs(10)).unwrap();
+        assert_eq!(apply_event(&mut g, &mut engine, ev), Applied::Played);
+    }
+}
+
+#[test]
+fn the_engine_refuses_commands_from_another_thread() {
+    let (_fake, cfg) = Fake::new("true");
+    let mut engine = Engine::start(cfg).unwrap();
+    let g = pending_game();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            assert!(engine.go(1, &g.fen()).is_err());
+            assert!(engine.new_game(Level::Easy).is_err());
+            assert!(engine.abort_search().is_err());
+            assert!(engine.restart().is_err());
+        })
+        .join()
+        .unwrap();
+    });
+    // Nothing happened to the engine, and the owner thread still can use it.
+    assert!(engine.is_alive());
+    assert!(!engine.is_searching());
+    engine.go(2, &g.fen()).unwrap();
+    assert!(engine.is_searching());
+}
+
+#[test]
+fn a_stopped_search_answer_is_dropped_and_the_next_search_answers() {
+    // The first go is silent; `stop` makes the fake answer (the stale bestmove); later gos
+    // answer at once.
+    let (fake, cfg) = Fake::with_stop(
+        r#"if [ -e "$LOG.go1" ]; then echo "bestmove e7e5"; else touch "$LOG.go1"; fi"#,
+        r#"echo "bestmove a2a3""#,
+    );
+    let mut engine = Engine::start(cfg).unwrap();
+    let g = pending_game();
+    let old = ask(&g, &mut engine);
+    while !fake.log().iter().any(|l| l.starts_with("go ")) {
+        engine.next_event(Duration::from_millis(20));
+    }
+    engine.abort_search().unwrap();
+    assert!(!engine.is_searching());
+    let new = old + 1;
+    engine.go(new, &g.fen()).unwrap();
+    assert_eq!(
+        engine.next_event(Duration::from_secs(5)),
+        Some(EngineEvent::BestMove {
+            token: new,
+            uci: "e7e5".into()
+        })
+    );
+    assert_eq!(engine.next_event(Duration::from_millis(300)), None);
+    assert!(fake.log().iter().any(|l| l == "stop"));
+}
+
+#[test]
+fn a_flood_of_bestmove_lines_is_bounded() {
+    // 5000 bestmove lines with nobody reading: the channel holds a bounded number, the rest are
+    // dropped, and the engine process is not blocked or leaked.
+    let (_fake, cfg) = Fake::new(r#"for i in $(seq 1 5000); do echo "bestmove e7e5"; done"#);
+    let mut engine = Engine::start(cfg).unwrap();
+    let g = pending_game();
+    let token = ask(&g, &mut engine);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(
+        engine.next_event(Duration::from_secs(5)),
+        Some(EngineEvent::BestMove {
+            token,
+            uci: "e7e5".into()
+        })
+    );
+}
+
+// ---- the move limit (spec: Move limit reached) ----
+
+#[test]
+fn the_move_limit_ends_the_game_and_no_engine_is_asked() {
+    let (_fake, cfg) = Fake::new(r#"echo "bestmove e7e5""#);
+    let mut engine = Engine::start(cfg).unwrap();
+    while !engine.ready() {
+        engine.next_event(Duration::from_millis(50));
+    }
+    let mut g = Game::new(White, 11);
+    g.set_max_plies(3);
+    g.user_move_uci("e2e4").unwrap();
+    let token = g.pending_reply().unwrap();
+    g.engine_move_uci(token, "e7e5").unwrap();
+    // The user's move is the third ply: the limit is reached on it.
+    g.user_move_uci("g1f3").unwrap();
+    assert_eq!(g.status(), Status::MoveLimit);
+    assert_eq!(g.status_text(), Some("Draw — move limit."));
+    assert_eq!(g.engine(), EngineState::Idle);
+    assert_eq!(g.pending_reply(), None);
+    assert!(!request_pending(&g, &mut engine).unwrap());
+    assert!(!engine.is_searching());
+    assert_eq!(g.user_move_uci("b8c6"), Err(MoveError::GameOver));
+    // The game being over, the engine is killed.
+    let pid = engine.pid().unwrap();
+    assert!(cleanup_if_over(&g, &mut engine));
+    assert!(pid_gone(pid));
+    // Take back from the limit makes the game playable again.
+    g.take_back().unwrap();
+    assert_eq!(g.status(), Status::Playing);
+}
+
+#[test]
+fn a_reply_that_hits_the_move_limit_is_played_and_ends_the_game() {
+    let (_fake, cfg) = Fake::new("true");
+    let mut engine = Engine::start(cfg).unwrap();
+    let mut g = Game::new(White, 11);
+    g.set_max_plies(2);
+    g.user_move_uci("e2e4").unwrap();
+    let token = g.pending_reply().unwrap();
+    let ev = EngineEvent::BestMove {
+        token,
+        uci: "e7e5".into(),
+    };
+    assert_eq!(apply_event(&mut g, &mut engine, ev), Applied::Played);
+    assert_eq!(g.status_text(), Some("Draw — move limit."));
+}
+
+#[test]
+fn a_reply_refused_for_the_limit_or_the_end_is_not_an_engine_failure() {
+    let (_fake, cfg) = Fake::new("true");
+    let mut engine = Engine::start(cfg).unwrap();
+    // A game that is over by the time a reply arrives: dropped, nothing stopped, no restart.
+    let mut g = Game::new(White, 11);
+    g.user_move_uci("e2e4").unwrap();
+    let token = g.pending_reply().unwrap();
+    g.set_max_plies(1); // the limit is reached under the pending reply
+    let ev = EngineEvent::BestMove {
+        token,
+        uci: "e7e5".into(),
+    };
+    assert_eq!(apply_event(&mut g, &mut engine, ev), Applied::Dropped);
+    assert_ne!(g.engine(), EngineState::Stopped);
+    assert_eq!(g.moves(), ["e4"]);
+}
+
+#[test]
+fn the_thread_check_does_not_apply_to_kill_and_drop() {
+    let (_fake, cfg) = Fake::new("true");
+    let mut engine = Engine::start(cfg).unwrap();
+    let pid = engine.pid().unwrap();
+    std::thread::scope(|s| {
+        s.spawn(|| engine.kill()).join().unwrap();
+    });
+    assert!(pid_gone(pid));
 }

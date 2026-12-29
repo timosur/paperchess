@@ -47,7 +47,8 @@ without changing the game.
 
 The game SHALL end and be reported when checkmate, stalemate, threefold repetition (the same
 position with the same side to move and the same possible moves occurring three times), the
-50-move rule (100 half-moves without capture or pawn move), or insufficient material occurs.
+50-move rule (100 half-moves without capture or pawn move), insufficient material, or the
+move limit of 1,000 plies (so that every game can be saved and restored) occurs.
 
 #### Scenario: Checkmate
 
@@ -77,6 +78,12 @@ position with the same side to move and the same possible moves occurring three 
 - **WHEN** neither side has any possible sequence of legal moves to win (for example king
   against king, or king and bishop against king)
 - **THEN** the game ends and the status line reads `Draw — insufficient material.`
+
+#### Scenario: Move limit reached
+
+- **WHEN** the game reaches 1,000 plies without another end condition
+- **THEN** the game ends, the status line reads `Draw — move limit.`, no move is accepted and
+  the engine is not asked for one; take back makes the game playable again
 
 ### Requirement: New game with colour and strength
 

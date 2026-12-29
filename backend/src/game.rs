@@ -28,6 +28,8 @@ pub enum Status {
     ThreefoldRepetition,
     FiftyMoveRule,
     InsufficientMaterial,
+    /// The game has [`MAX_PLIES`] plies: it ends, so no game is longer than a save can restore.
+    MoveLimit,
     Resigned,
 }
 
@@ -223,6 +225,12 @@ impl Game {
     }
 
     /// Token of the pending engine reply, if one is pending.
+    /// Lower the move limit, to test it without playing a thousand moves.
+    #[cfg(test)]
+    pub fn set_max_plies(&mut self, n: usize) {
+        self.max_plies = n;
+    }
+
     pub fn pending_reply(&self) -> Option<u64> {
         (self.engine == EngineState::Thinking).then_some(self.pending)
     }
@@ -278,6 +286,9 @@ impl Game {
         if pos.halfmoves() >= 100 {
             return Status::FiftyMoveRule;
         }
+        if self.plies.len() >= self.max_plies {
+            return Status::MoveLimit;
+        }
         Status::Playing
     }
 
@@ -291,6 +302,7 @@ impl Game {
             Status::ThreefoldRepetition => Some("Draw — threefold repetition."),
             Status::FiftyMoveRule => Some("Draw — 50-move rule."),
             Status::InsufficientMaterial => Some("Draw — insufficient material."),
+            Status::MoveLimit => Some("Draw — move limit."),
             Status::Resigned => Some("You resigned — Stockfish wins."),
         }
     }

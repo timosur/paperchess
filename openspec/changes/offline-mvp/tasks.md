@@ -56,21 +56,23 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   `shakmaty`; threefold repetition via the recorded position hashes; 50-move via
   `halfmoves()`; unit-test each with a recorded move sequence and assert the exact status
   text (`Checkmate — you win.`, `Checkmate — Stockfish wins.`, `Stalemate — draw.`,
-  `Draw — threefold repetition.`, `Draw — 50-move rule.`, `Draw — insufficient material.`) —
-  spec scenarios "Checkmate", "Stalemate", "Threefold repetition", "50-move rule",
-  "Insufficient material".
+  `Draw — threefold repetition.`, `Draw — 50-move rule.`, `Draw — insufficient material.`,
+  `Draw — move limit.` at 1,000 plies) — spec scenarios "Checkmate", "Stalemate", "Threefold
+  repetition", "50-move rule", "Insufficient material", "Move limit reached".
 - [x] 2.3 Implement new game (colour, strength), take back (two plies), resign and flip;
   unit-test: take back restores position and shortens the list; take back with empty history
   changes nothing; take back after the game ended on the user's move restores playability and
   clears the end text; take back while the engine is thinking discards the pending reply (the
   state accepts the command and drops the in-flight move); take back as Black with only the
   engine's first move undoes it and lets the engine move again; take back after an engine
-  crash restores the position and leaves the engine stopped; take back after resigning is refused and changes nothing (the resignation stands); resign sets the end state with
+  crash restores the position and leaves the engine stopped; take back after resigning is
+  refused and changes nothing (the resignation stands); resign sets the end state with
   `You resigned — Stockfish wins.`; flip does not change the game (spec scenarios "New game as
   White", "New game as Black", "Take back after the engine replied", "Take back is refused
   when there is nothing to take back", "Take back after the game ended on the user's move",
   "Take back while the engine is thinking", "Take back as Black with only the engine's first
-  move", "Take back after an engine crash", "Take back after resigning is refused", "Resign during a game", "Flip during a game").
+  move", "Take back after an engine crash", "Take back after resigning is refused", "Resign
+  during a game", "Flip during a game").
 - [x] 2.4 Implement SAN move-list generation; unit-test: `1. e4 e5` after two moves, and the
   list survives take back (spec scenarios "Moves accumulate", "Move list after restore").
   Verify `make check` passes.
@@ -308,6 +310,9 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   9.1).
 - [ ] 10.4 `Manual:` Measure the Stockfish process memory and the app's total use during a
   game (design decision 2 budget; escalate if out of the 1 GB budget).
+  Also time the engine start on the tablet: the startup timeout of 10 s (`startup_timeout`,
+  loading the NNUE network) is **unverified** on the tablet; if the first `readyok` takes
+  longer than that, raise it.
 - [ ] 10.5 `Manual:` With the board connected, light only square a2 and verify the LED
   byte/bit order matches the encoding fixed in task 7.1 (design decision 5).
 - [ ] 10.6 `Manual:` Play a full game on the board: moves recognised (including a capture

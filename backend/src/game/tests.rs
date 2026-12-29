@@ -681,9 +681,11 @@ fn restoring_too_many_moves_is_refused() {
     );
     // A live game stops at the cap too, so every game stays restorable.
     let mut g = Game::new(White, 10);
-    g.max_plies = 2;
+    g.set_max_plies(2);
     play(&mut g, "e2e4 e7e5");
-    assert_eq!(g.user_move_uci("g1f3"), Err(MoveError::TooManyMoves));
+    // The cap is a game end of its own: the status says so and no move is accepted.
+    assert_eq!(g.status(), Status::MoveLimit);
+    assert_eq!(g.user_move_uci("g1f3"), Err(MoveError::GameOver));
     assert_eq!(g.moves().len(), 2);
 }
 

@@ -17,7 +17,8 @@ use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use std::os::unix::process::CommandExt;
@@ -112,17 +113,14 @@ impl EngineConfig {
 
 #[derive(Debug)]
 pub enum StartError {
-    /// The process could not be started.
+    /// The process could not be started (or `restart` was called from the wrong thread).
     Spawn(io::Error),
-    /// It started but did not complete the handshake.
-    Handshake(String),
 }
 
 impl std::fmt::Display for StartError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             StartError::Spawn(e) => write!(f, "cannot start the engine: {e}"),
-            StartError::Handshake(why) => write!(f, "engine handshake failed: {why}"),
         }
     }
 }
@@ -134,7 +132,7 @@ impl std::error::Error for StartError {}
 pub enum Failure {
     /// The process exited (or its pipe broke) without a `bestmove`.
     Crashed,
-    /// No `bestmove` within the hang timeout.
+    /// No `bestmove` within the hang timeout, or no `readyok` within the startup timeout.
     Hung,
     /// A `bestmove` that is not a move, or an illegal one.
     BadMove,
@@ -153,70 +151,98 @@ enum Msg {
     Eof,
 }
 
+/// What the owner's receive got: a message, the end of the stream, or nothing yet.
+enum Recv {
+    Msg(Msg),
+    Closed,
+    Nothing,
+}
+
+/// Lines the reader may have queued before it drops new ones. Only `uciok`, `readyok` and
+/// `bestmove` lines get here, so this is far more than a healthy engine ever queues; a
+/// misbehaving one that floods `bestmove` lines cannot make us hold more.
+const CHANNEL_CAPACITY: usize = 256;
+/// The longest wait honoured, so `Instant + wait` cannot overflow.
+const MAX_WAIT: Duration = Duration::from_secs(365 * 24 * 3600);
+
 struct Search {
     token: u64,
     deadline: Instant,
 }
 
+/// A Stockfish process.
+///
+/// **Starting is not blocking.** [`Engine::start`], [`Engine::restart`] and
+/// [`Engine::new_game`] only send commands; the replies (`uciok`, `readyok`) are handled inside
+/// [`Engine::next_event`]. A search asked for before the engine is ready is queued and sent at
+/// `readyok`. So the controller keeps answering frontend messages while the engine starts, as
+/// long as it calls `next_event` regularly. A handshake that takes longer than
+/// `startup_timeout` kills the process like a hang.
 pub struct Engine {
     cfg: EngineConfig,
     child: Option<Child>,
     stdin: Option<ChildStdin>,
     rx: Receiver<Msg>,
+    /// The thread that spawned the process (see the module docs).
+    owner: ThreadId,
+    awaiting_uciok: bool,
+    /// `isready` commands sent whose `readyok` has not come yet.
+    awaiting_ready: u32,
+    /// The handshake (or the `isready` of a new game) must finish by then.
+    init_deadline: Instant,
+    /// A `go` asked for before the engine was ready: the FEN of its position.
+    queued_fen: Option<String>,
     search: Option<Search>,
     /// `bestmove` lines still to come from searches that were stopped; they are dropped.
     stale: u32,
 }
 
 impl Engine {
-    /// Start the engine and complete the UCI handshake: `uci`, the options (`Hash` 16,
-    /// `Threads` 1, `Skill Level`), `isready`. Call it on the controller thread (see the
-    /// module docs).
+    /// Spawn the engine and begin the UCI handshake (`uci`; at `uciok` the options `Hash` 16,
+    /// `Threads` 1 and `Skill Level`, then `isready`). Returns at once: it does not wait for
+    /// the engine. Call it on the controller thread (see the module docs).
     pub fn start(cfg: EngineConfig) -> Result<Engine, StartError> {
         let (mut child, stdout) = spawn(&cfg).map_err(StartError::Spawn)?;
         let stdin = child.stdin.take();
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = mpsc::sync_channel(CHANNEL_CAPACITY);
         std::thread::spawn(move || read_lines(stdout, tx));
+        let init_deadline = Instant::now() + cfg.startup_timeout.min(MAX_WAIT);
         let mut engine = Engine {
             cfg,
             child: Some(child),
             stdin,
             rx,
+            owner: std::thread::current().id(),
+            awaiting_uciok: true,
+            awaiting_ready: 0,
+            init_deadline,
+            queued_fen: None,
             search: None,
             stale: 0,
         };
-        if let Err(why) = engine.handshake() {
-            engine.kill();
-            return Err(StartError::Handshake(why));
+        if engine.send("uci").is_err() {
+            engine.kill_process();
         }
         Ok(engine)
     }
 
-    fn handshake(&mut self) -> Result<(), String> {
-        let skill = self.cfg.skill;
-        self.send("uci").map_err(|e| e.to_string())?;
-        self.wait_for("uciok")?;
-        self.send("setoption name Hash value 16")
-            .and_then(|_| self.send("setoption name Threads value 1"))
-            .and_then(|_| self.send(&format!("setoption name Skill Level value {skill}")))
-            .and_then(|_| self.send("isready"))
-            .map_err(|e| e.to_string())?;
-        self.wait_for("readyok")
+    fn check_thread(&self) -> io::Result<()> {
+        if std::thread::current().id() == self.owner {
+            Ok(())
+        } else {
+            Err(io::Error::other(
+                "the engine must be used from the thread that started it",
+            ))
+        }
     }
 
-    fn wait_for(&mut self, want: &str) -> Result<(), String> {
-        let end = Instant::now() + self.cfg.startup_timeout;
-        loop {
-            let left = end.saturating_duration_since(Instant::now());
-            match self.rx.recv_timeout(left) {
-                Ok(Msg::Line(l)) if l == want => return Ok(()),
-                Ok(Msg::Line(_)) => {}
-                Ok(Msg::Eof) | Err(RecvTimeoutError::Disconnected) => {
-                    return Err(format!("the engine exited before `{want}`"))
-                }
-                Err(RecvTimeoutError::Timeout) => return Err(format!("no `{want}` in time")),
-            }
-        }
+    fn is_ready(&self) -> bool {
+        !self.awaiting_uciok && self.awaiting_ready == 0
+    }
+
+    /// The handshake is done: the engine takes searches at once.
+    pub fn ready(&self) -> bool {
+        self.child.is_some() && self.is_ready()
     }
 
     fn send(&mut self, line: &str) -> io::Result<()> {
@@ -229,6 +255,30 @@ impl Engine {
         stdin.flush()
     }
 
+    /// Send several lines; on a write error the process is killed (it is gone or going), so
+    /// that `next_event` sees the end of its output.
+    fn send_all(&mut self, lines: &[&str]) -> bool {
+        for line in lines {
+            if self.send(line).is_err() {
+                self.kill_process();
+                return false;
+            }
+        }
+        true
+    }
+
+    fn send_options(&mut self) {
+        let skill = format!("setoption name Skill Level value {}", self.cfg.skill);
+        if self.send_all(&[
+            "setoption name Hash value 16",
+            "setoption name Threads value 1",
+            &skill,
+            "isready",
+        ]) {
+            self.awaiting_ready += 1;
+        }
+    }
+
     pub fn pid(&self) -> Option<u32> {
         self.child.as_ref().map(|c| c.id())
     }
@@ -237,7 +287,7 @@ impl Engine {
         self.child.is_some()
     }
 
-    /// A search is in flight.
+    /// A search is in flight (or queued until the engine is ready).
     pub fn is_searching(&self) -> bool {
         self.search.is_some()
     }
@@ -247,89 +297,168 @@ impl Engine {
     }
 
     /// Ask for the best move in `fen`; the answer comes from [`Engine::next_event`] tagged with
-    /// `token`. Any search still in flight is stopped and its answer dropped. A dead engine, or
-    /// a failure to write, shows up as `Failed { Crashed }` from `next_event`.
+    /// `token`. Any search still in flight is stopped and its answer dropped. When the engine is
+    /// not ready yet the search is queued. A dead engine, or a failure to write, shows up as
+    /// `Failed { Crashed }` from `next_event`. Errors when called from another thread than the
+    /// one that started the engine, or with a line break in `fen`.
     pub fn go(&mut self, token: u64, fen: &str) -> io::Result<()> {
+        self.check_thread()?;
         if fen.contains(['\n', '\r']) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "line break in FEN",
             ));
         }
-        self.abort_search();
-        let movetime = self.cfg.movetime_ms;
-        let written = self
-            .send(&format!("position fen {fen}"))
-            .and_then(|_| self.send(&format!("go movetime {movetime}")));
-        self.search = Some(Search {
-            token,
-            deadline: Instant::now() + self.cfg.hang_timeout,
-        });
-        if written.is_err() {
-            // The pipe is broken: the process is gone or going. Make sure of it, so that
-            // `next_event` sees the end of the stream and reports the crash.
-            self.kill_process();
+        self.abort_search()?;
+        if self.is_ready() {
+            self.send_go(fen);
+            self.search = Some(Search {
+                token,
+                deadline: Instant::now() + self.cfg.hang_timeout.min(MAX_WAIT),
+            });
+        } else {
+            self.queued_fen = Some(fen.to_string());
+            self.search = Some(Search {
+                token,
+                deadline: self.init_deadline + self.cfg.hang_timeout.min(MAX_WAIT),
+            });
         }
         Ok(())
     }
 
+    fn send_go(&mut self, fen: &str) {
+        let go = format!("go movetime {}", self.cfg.movetime_ms);
+        self.send_all(&[&format!("position fen {fen}"), &go]);
+    }
+
+    /// Prepare for a new game at `level`: `ucinewgame`, `setoption name Skill Level value <n>`,
+    /// `isready`. A search in flight is stopped first. Searches asked for meanwhile wait for the
+    /// `readyok`. (While the engine is still starting, the new level is simply used for the
+    /// options it sends at `uciok`.)
+    pub fn new_game(&mut self, level: Level) -> io::Result<()> {
+        self.check_thread()?;
+        self.abort_search()?;
+        self.cfg.skill = level.skill();
+        if self.awaiting_uciok {
+            return Ok(());
+        }
+        let skill = format!("setoption name Skill Level value {}", self.cfg.skill);
+        if self.send_all(&["ucinewgame", &skill, "isready"]) {
+            self.awaiting_ready += 1;
+            self.init_deadline = Instant::now() + self.cfg.startup_timeout.min(MAX_WAIT);
+            Ok(())
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "engine is not running",
+            ))
+        }
+    }
+
     /// Stop the search in flight, if any, and drop its answer. The engine keeps running.
-    pub fn abort_search(&mut self) {
+    pub fn abort_search(&mut self) -> io::Result<()> {
+        self.check_thread()?;
         if self.search.take().is_some() {
-            if self.send("stop").is_ok() {
+            if self.queued_fen.take().is_some() {
+                // Not sent yet: nothing to stop.
+            } else if self.send("stop").is_ok() {
                 self.stale += 1;
             } else {
                 self.kill_process();
             }
         }
+        Ok(())
     }
 
     /// Wait up to `wait` for the result of the search in flight: `None` when it is not there
-    /// yet (also when no search is running). Checks the hang deadline and the process, so a
-    /// crash or a hang comes back as `Failed`. `Duration::ZERO` polls.
+    /// yet (also when no search is running). This also drives the handshake, so call it
+    /// regularly. Checks the deadlines and the process, so a crash or a hang comes back as
+    /// `Failed`. `Duration::ZERO` polls. Lines that are already queued are handled before any
+    /// deadline is looked at, so an answer that arrived in time is never lost to a late poll.
     pub fn next_event(&mut self, wait: Duration) -> Option<EngineEvent> {
-        let end = Instant::now() + wait;
+        let end = Instant::now() + wait.min(MAX_WAIT);
         loop {
-            let now = Instant::now();
-            let deadline = self.search.as_ref().map(|s| s.deadline);
-            if let Some(d) = deadline {
-                if now >= d {
+            let got = match self.rx.try_recv() {
+                Ok(m) => Recv::Msg(m),
+                Err(mpsc::TryRecvError::Disconnected) => Recv::Closed,
+                Err(mpsc::TryRecvError::Empty) => Recv::Nothing,
+            };
+            let got = if let Recv::Nothing = got {
+                let now = Instant::now();
+                let deadline = self.deadline();
+                if deadline.is_some_and(|d| now >= d) {
                     return self.fail(Failure::Hung);
                 }
-            }
-            let limit = deadline.map_or(end, |d| d.min(end));
-            match self.rx.recv_timeout(limit.saturating_duration_since(now)) {
-                Ok(Msg::Line(line)) => {
-                    if let Some(rest) = line.strip_prefix("bestmove") {
-                        if self.stale > 0 {
-                            self.stale -= 1;
-                            continue;
+                let limit = deadline.map_or(end, |d| d.min(end));
+                match self.rx.recv_timeout(limit.saturating_duration_since(now)) {
+                    Ok(m) => Recv::Msg(m),
+                    Err(RecvTimeoutError::Disconnected) => Recv::Closed,
+                    Err(RecvTimeoutError::Timeout) => {
+                        let now = Instant::now();
+                        if now >= end && self.deadline().is_none_or(|d| now < d) {
+                            return None;
                         }
-                        if let Some(s) = self.search.take() {
-                            return Some(parse_bestmove(s.token, rest));
-                        }
+                        continue;
                     }
                 }
-                Ok(Msg::Eof) | Err(RecvTimeoutError::Disconnected) => {
-                    self.reap();
-                    return self.search.take().map(|s| EngineEvent::Failed {
-                        token: s.token,
-                        failure: Failure::Crashed,
-                    });
-                }
-                Err(RecvTimeoutError::Timeout) => {
-                    if Instant::now() >= end && !self.deadline_passed() {
-                        return None;
-                    }
-                }
+            } else {
+                got
+            };
+            if let Some(result) = self.handle(got) {
+                return result;
             }
         }
     }
 
-    fn deadline_passed(&self) -> bool {
-        self.search
-            .as_ref()
-            .is_some_and(|s| Instant::now() >= s.deadline)
+    /// The time the engine is next due: the handshake, or the search in flight.
+    fn deadline(&self) -> Option<Instant> {
+        self.child.as_ref()?;
+        if !self.is_ready() {
+            return Some(self.init_deadline);
+        }
+        self.search.as_ref().map(|s| s.deadline)
+    }
+
+    /// Handle one message. `Some(x)` means `next_event` returns `x`; `None` means go on.
+    fn handle(&mut self, got: Recv) -> Option<Option<EngineEvent>> {
+        let line = match got {
+            Recv::Msg(Msg::Line(line)) => line,
+            Recv::Msg(Msg::Eof) | Recv::Closed => {
+                self.reap();
+                return Some(self.search.take().map(|s| EngineEvent::Failed {
+                    token: s.token,
+                    failure: Failure::Crashed,
+                }));
+            }
+            Recv::Nothing => return None,
+        };
+        if line == "uciok" {
+            if self.awaiting_uciok {
+                self.awaiting_uciok = false;
+                self.send_options();
+            }
+        } else if line == "readyok" {
+            if self.awaiting_ready > 0 {
+                self.awaiting_ready -= 1;
+                if self.is_ready() {
+                    if let Some(fen) = self.queued_fen.take() {
+                        self.send_go(&fen);
+                        if let Some(s) = self.search.as_mut() {
+                            s.deadline = Instant::now() + self.cfg.hang_timeout.min(MAX_WAIT);
+                        }
+                    }
+                }
+            }
+        } else if let Some(rest) = line.strip_prefix("bestmove") {
+            if self.stale > 0 {
+                self.stale -= 1;
+            } else if self.queued_fen.is_none() {
+                if let Some(s) = self.search.take() {
+                    return Some(Some(parse_bestmove(s.token, rest)));
+                }
+            }
+        }
+        None
     }
 
     /// Kill the process and report the search in flight as failed.
@@ -343,7 +472,7 @@ impl Engine {
     }
 
     /// Kill the process and wait for it; the answer of a search in flight is dropped. Safe to
-    /// call again.
+    /// call again, from any thread.
     pub fn kill(&mut self) {
         self.search = None;
         self.kill_process();
@@ -355,21 +484,20 @@ impl Engine {
             let _ = child.kill();
             let _ = child.wait();
         }
+        self.queued_fen = None;
         self.stale = 0;
     }
 
     /// The stream ended: collect the exit status so no zombie stays.
     fn reap(&mut self) {
-        self.stdin = None;
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        self.kill_process();
     }
 
-    /// Replace the process by a new one (after a crash, a hang or a refused move). Call it on
-    /// the controller thread; ask for the move again with [`Engine::go`].
+    /// Replace the process by a new one (after a crash, a hang or a refused move). Does not
+    /// wait for the new engine; ask for the move again with [`Engine::go`]. Call it on the
+    /// controller thread.
     pub fn restart(&mut self) -> Result<(), StartError> {
+        self.check_thread().map_err(StartError::Spawn)?;
         self.kill();
         let fresh = Engine::start(self.cfg.clone())?;
         *self = fresh;
@@ -421,6 +549,12 @@ pub fn apply_event(game: &mut Game, engine: &mut Engine, event: EngineEvent) -> 
         EngineEvent::BestMove { token, uci } => match game.engine_move_uci(token, &uci) {
             Ok(()) => Applied::Played,
             Err(MoveError::NoPendingReply) => Applied::Dropped,
+            // The game has ended (or hit the move limit) under the reply: it is not wanted, and
+            // it is no engine failure, so nothing is marked stopped and no restart follows.
+            Err(MoveError::GameOver | MoveError::TooManyMoves) => {
+                engine.kill();
+                Applied::Dropped
+            }
             Err(_) => {
                 game.engine_stopped();
                 engine.kill();
@@ -470,6 +604,10 @@ fn spawn(cfg: &EngineConfig) -> io::Result<(Child, ChildStdout)> {
         .stderr(Stdio::null());
     // SAFETY: `getpid` has no preconditions.
     let parent = unsafe { libc::getpid() };
+    // NOTE: the `getppid` branch below (the parent died between `fork` and `prctl`) is not
+    // covered by a test: the window is a few microseconds and cannot be hit on purpose without
+    // hooking `fork`. It is two system calls and a comparison, and a wrong result could only
+    // fail the spawn, which the caller handles.
     // SAFETY: the closure runs in the forked child before `exec`, where only
     // async-signal-safe calls are allowed. It makes two raw system calls (`prctl`, `getppid`)
     // and builds an `io::Error` from an errno value, which does not allocate; it takes no
@@ -497,13 +635,18 @@ fn spawn(cfg: &EngineConfig) -> io::Result<(Child, ChildStdout)> {
 }
 
 /// The reader thread: capped lines in, the three kinds we need out.
-fn read_lines(stdout: ChildStdout, tx: Sender<Msg>) {
+fn read_lines(stdout: ChildStdout, tx: SyncSender<Msg>) {
     let mut reader = BufReader::new(stdout);
     loop {
         match read_line_capped(&mut reader, MAX_LINE) {
             Ok(Some(line)) => {
-                if !line.truncated && wanted(&line.text) && tx.send(Msg::Line(line.text)).is_err() {
-                    return;
+                if !line.truncated && wanted(&line.text) {
+                    // Never block on a full channel; a line over capacity is dropped.
+                    if let Err(mpsc::TrySendError::Disconnected(_)) =
+                        tx.try_send(Msg::Line(line.text))
+                    {
+                        return;
+                    }
                 }
             }
             Ok(None) | Err(_) => {
