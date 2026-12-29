@@ -663,7 +663,8 @@ impl Controller {
             && self.game.turn() == self.game.user()
             && self.game.engine() == EngineState::Idle
             && self.recognizer.as_ref().is_some_and(|r| {
-                r.is_synced() && !r.awaiting_engine_move() && r.status() == &BoardStatus::Synced
+                // A piece in the air (settling) changes nothing on the screen.
+                !r.awaiting_engine_move() && !matches!(r.status(), BoardStatus::Mismatch(_))
             })
     }
 

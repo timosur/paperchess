@@ -1231,4 +1231,23 @@ fn the_engine_of_the_package_is_found_next_to_the_backend_folder() {
         packaged_engine(&backend),
         Some(dir.0.join("stockfish/stockfish"))
     );
+
+    // Spec scenario "Piece held above the board": the screen does not change at all.
+    #[test]
+    fn a_piece_in_the_air_changes_nothing_in_the_state() {
+        let mut p = Play::new();
+        let before = p.state();
+        assert_eq!(before["status"], texts::YOUR_MOVE);
+        for n in 0..30 {
+            p.show("rnbqkbnr/pppppppp/8/8/8/8/PPPP1PPP/RNBQKBNR", 1);
+            assert_eq!(p.state(), before, "report {n} of the lifted piece");
+        }
+        // Two pieces lifted, too.
+        for n in 0..30 {
+            p.show("rnbqkbnr/pppppppp/8/8/8/8/PPPP1P1P/RNBQKBNR", 1);
+            assert_eq!(p.state(), before, "report {n} of two lifted pieces");
+        }
+        p.show(AFTER_E4, 3);
+        assert_eq!(p.c.game().moves(), ["e4"], "and the move is still read");
+    }
 }
