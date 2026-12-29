@@ -492,6 +492,54 @@ impl Game {
         Ok(())
     }
 
+    /// The moves the user may play now, in UCI: castling as the king's two-square move
+    /// (`e1g1`), a promotion once per piece (`e7e8q`, `e7e8r`, `e7e8b`, `e7e8n`). Empty when
+    /// the game is over or it is not the user's turn.
+    pub fn legal_uci_moves(&self) -> Vec<String> {
+        if self.status() != Status::Playing || self.turn() != self.user {
+            return Vec::new();
+        }
+        self.pos()
+            .legal_moves()
+            .iter()
+            .map(|m| UciMove::from_move(*m, CastlingMode::Standard).to_string())
+            .collect()
+    }
+
+    /// Replace the promotion piece of the user's last move (`q`, `r`, `b` or `n`): the move is
+    /// played again with the new piece and the engine's reply is pending anew. Refused, with
+    /// nothing changed, when the last move is not a promotion of the user's, or after a
+    /// resignation.
+    pub fn change_last_promotion(&mut self, piece: char) -> Result<(), MoveError> {
+        let role = match piece {
+            'q' => Role::Queen,
+            'r' => Role::Rook,
+            'b' => Role::Bishop,
+            'n' => Role::Knight,
+            _ => return Err(MoveError::BadFormat),
+        };
+        if self.resigned {
+            return Err(MoveError::GameOver);
+        }
+        let Some(last) = self.plies.last() else {
+            return Err(MoveError::Illegal);
+        };
+        if !last.by_user || last.uci.len() != 5 {
+            return Err(MoveError::Illegal);
+        }
+        let (from, to, _) = parse_uci(&last.uci)?;
+        let mut changed = self.clone();
+        changed.plies.pop();
+        changed.positions.pop();
+        changed.hashes.pop();
+        if changed.engine != EngineState::Stopped {
+            changed.engine = EngineState::Idle;
+        }
+        changed.apply(from, to, Some(role), true)?;
+        *self = changed;
+        Ok(())
+    }
+
     /// Show the board from the other side. The game does not change.
     pub fn flip(&mut self) {
         self.orientation = !self.orientation;

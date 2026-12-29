@@ -1,0 +1,441 @@
+use super::*;
+use std::fs;
+use std::path::Path;
+use std::time::Instant;
+
+fn fake_engine() -> Vec<OsString> {
+    vec![Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fake_engine.sh")
+        .into_os_string()]
+}
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new() -> Dir {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let p = std::env::temp_dir().join(format!("paperchess-ctl-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        Dir(p)
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn settings(dir: &Dir) -> Settings {
+    Settings {
+        data_dir: dir.0.clone(),
+        engine_path: PathBuf::from("/bin/bash"),
+        engine_args: fake_engine(),
+        movetime_ms: Some(100),
+    }
+}
+
+fn start(dir: &Dir) -> Controller {
+    Controller::new(settings(dir))
+}
+
+fn cmd(c: &mut Controller, command: Value) {
+    c.handle_command(&command.to_string());
+}
+
+fn new_game(c: &mut Controller, colour: &str, strength: u8) {
+    cmd(
+        c,
+        json!({"cmd": "newGame", "colour": colour, "strength": strength}),
+    );
+}
+
+fn mv(c: &mut Controller, from: &str, to: &str) {
+    cmd(c, json!({"cmd": "move", "from": from, "to": to}));
+}
+
+/// Let the engine answer: poll until `done` holds or five seconds pass.
+fn wait_until(c: &mut Controller, done: impl Fn(&Controller) -> bool) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < end {
+        c.poll_engine();
+        if done(c) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("timed out; state: {}", c.state());
+}
+
+fn moves(c: &Controller) -> Vec<String> {
+    c.game().moves().iter().map(|m| m.to_string()).collect()
+}
+
+#[test]
+fn a_new_game_as_white_waits_for_the_user_and_is_not_in_progress() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    let s = c.state();
+    assert_eq!(s["gameInProgress"], false);
+    assert_eq!(s["engine"], "idle");
+    assert_eq!(s["status"], texts::BOARD_DISCONNECTED);
+    assert_eq!(s["legalMoves"].as_array().unwrap().len(), 20);
+    assert_eq!(s["orientation"], "white");
+    assert_eq!(s["promotionCorrection"], Value::Null);
+}
+
+#[test]
+fn a_new_game_as_black_is_in_progress_and_the_engine_moves_first() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "black", 6);
+    let s = c.state();
+    assert_eq!(s["gameInProgress"], true);
+    assert_eq!(s["engine"], "thinking");
+    assert_eq!(s["status"], texts::THINKING);
+    assert_eq!(s["legalMoves"], json!([]));
+    assert_eq!(s["orientation"], "black");
+    wait_until(&mut c, |c| c.game().moves().len() == 1);
+    let s = c.state();
+    assert_eq!(s["moves"], json!(["e4"]));
+    assert_eq!(s["engine"], "idle");
+    assert_eq!(s["legalMoves"].as_array().unwrap().len(), 20);
+}
+
+#[test]
+fn a_move_is_played_saved_and_answered_by_the_engine() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    let s = c.state();
+    assert_eq!(s["moves"], json!(["e4"]));
+    assert_eq!(s["status"], texts::THINKING);
+    assert_eq!(s["legalMoves"], json!([]));
+    assert_eq!(s["gameInProgress"], true);
+    // Saved at once, before the engine has answered.
+    assert!(matches!(
+        save::load(&dir.0),
+        Loaded::Restored { game, .. } if game.moves() == vec!["e4"]
+    ));
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    let s = c.state();
+    assert_eq!(s["moves"], json!(["e4", "e5"]));
+    assert_eq!(s["lastMove"], json!({"from": "e7", "to": "e5"}));
+    assert_eq!(s["status"], texts::BOARD_DISCONNECTED);
+    assert!(matches!(
+        save::load(&dir.0),
+        Loaded::Restored { game, .. } if game.moves() == vec!["e4", "e5"]
+    ));
+}
+
+#[test]
+fn moves_accumulate() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    mv(&mut c, "g1", "f3");
+    wait_until(&mut c, |c| c.game().moves().len() == 4);
+    assert_eq!(moves(&c), ["e4", "e5", "Nf3", "Nc6"]);
+}
+
+#[test]
+fn an_illegal_move_is_refused_and_nothing_changes() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    let before = c.state();
+    mv(&mut c, "e2", "e5");
+    mv(&mut c, "e7", "e5");
+    mv(&mut c, "a1", "a1");
+    assert_eq!(c.state(), before);
+}
+
+#[test]
+fn bad_commands_are_ignored_and_never_panic() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    let before = c.state();
+    let long = "x".repeat(10_000);
+    for text in [
+        "",
+        "not json",
+        "[]",
+        "null",
+        "42",
+        "\"move\"",
+        "{",
+        "{}",
+        "{\"cmd\": 5}",
+        "{\"cmd\": \"fly\"}",
+        "{\"cmd\": \"move\"}",
+        "{\"cmd\": \"move\", \"from\": 1, \"to\": 2}",
+        "{\"cmd\": \"move\", \"from\": \"e2\", \"to\": \"e4\", \"promotion\": \"queen\"}",
+        "{\"cmd\": \"move\", \"from\": \"é2\", \"to\": \"é4\"}",
+        "{\"cmd\": \"move\", \"from\": \"e2e\", \"to\": \"4\"}",
+        "{\"cmd\": \"promote\", \"piece\": \"k\"}",
+        "{\"cmd\": \"promote\"}",
+        "{\"cmd\": \"newGame\", \"colour\": \"green\", \"strength\": 11}",
+        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": 12}",
+        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": \"11\"}",
+        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": -1}",
+        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": 99999999999}",
+        "{\"cmd\": \"takeBack\"}",
+        "{\"cmd\": \"restartEngine\"}",
+        "{\"cmd\": \"connectBoard\"}",
+        "{\"cmd\": \"disconnectBoard\"}",
+        &long,
+    ] {
+        c.handle_command(text);
+        assert_eq!(c.state(), before, "changed by {text:.60}");
+    }
+}
+
+#[test]
+fn take_back_during_a_search_undoes_the_move_and_drops_the_reply() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    cmd(&mut c, json!({"cmd": "takeBack"}));
+    let s = c.state();
+    assert_eq!(s["moves"], json!([]));
+    assert_eq!(s["engine"], "idle");
+    // The reply of the dropped search never arrives in the game.
+    std::thread::sleep(Duration::from_millis(300));
+    c.poll_engine();
+    assert_eq!(c.state()["moves"], json!([]));
+    assert!(matches!(
+        save::load(&dir.0),
+        Loaded::Restored { game, .. } if game.moves().is_empty()
+    ));
+}
+
+#[test]
+fn resign_ends_the_game_with_its_text_and_is_saved() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    cmd(&mut c, json!({"cmd": "resign"}));
+    let s = c.state();
+    assert_eq!(s["status"], texts::RESIGNED);
+    assert_eq!(s["gameInProgress"], false);
+    assert_eq!(s["legalMoves"], json!([]));
+    // A second resignation and a take back after it change nothing.
+    cmd(&mut c, json!({"cmd": "resign"}));
+    cmd(&mut c, json!({"cmd": "takeBack"}));
+    assert_eq!(c.state(), s);
+    let restored = Controller::new(settings(&dir));
+    assert_eq!(restored.state()["status"], texts::RESIGNED);
+}
+
+#[test]
+fn flip_turns_the_board_without_changing_the_game() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    cmd(&mut c, json!({"cmd": "flip"}));
+    let s = c.state();
+    assert_eq!(s["orientation"], "black");
+    assert_eq!(s["userColour"], "white");
+    assert_eq!(s["moves"], json!([]));
+}
+
+#[test]
+fn a_restored_game_continues_with_position_turn_and_moves() {
+    let dir = Dir::new();
+    {
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 16);
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+    }
+    let c = start(&dir);
+    let s = c.state();
+    assert_eq!(s["moves"], json!(["e4", "e5"]));
+    assert_eq!(s["turn"], "white");
+    assert_eq!(c.game().strength(), 16);
+    assert_eq!(s["status"], texts::BOARD_DISCONNECTED);
+}
+
+#[test]
+fn a_restored_game_in_the_engines_turn_asks_the_engine() {
+    // The app crashed after the user's move, before the engine's reply.
+    let dir = Dir::new();
+    {
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 11);
+        mv(&mut c, "e2", "e4");
+        // Dropped without waiting for the reply: the save holds the user's move only.
+    }
+    let mut c = start(&dir);
+    assert_eq!(c.state()["engine"], "thinking");
+    assert_eq!(c.state()["status"], texts::THINKING);
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    assert_eq!(moves(&c), ["e4", "e5"]);
+}
+
+#[test]
+fn a_damaged_save_shows_its_text_until_the_game_changes() {
+    let dir = Dir::new();
+    fs::create_dir_all(&dir.0).unwrap();
+    fs::write(dir.0.join("save"), b"garbage").unwrap();
+    let mut c = start(&dir);
+    assert_eq!(c.state()["status"], texts::SAVE_DAMAGED_NEW);
+    assert_eq!(c.state()["notice"], texts::SAVE_DAMAGED_NEW);
+    assert!(dir.0.join("save.damaged").exists());
+    mv(&mut c, "e2", "e4");
+    assert_ne!(c.state()["status"], texts::SAVE_DAMAGED_NEW);
+    assert_eq!(c.state()["notice"], "");
+}
+
+#[test]
+fn a_failed_save_is_shown_and_play_continues() {
+    let dir = Dir::new();
+    fs::create_dir_all(&dir.0).unwrap();
+    let blocker = dir.0.join("file");
+    fs::write(&blocker, b"x").unwrap();
+    // The data directory is below a file: no save can be written.
+    let mut s = settings(&dir);
+    s.data_dir = blocker.join("data");
+    let mut c = Controller::new(s);
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    assert_eq!(c.state()["moves"], json!(["e4"]));
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    assert_eq!(c.state()["status"], texts::SAVE_FAILED);
+    assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
+    // The game goes on.
+    mv(&mut c, "g1", "f3");
+    assert_eq!(c.game().moves().len(), 3);
+}
+
+#[test]
+fn a_missing_engine_shows_stopped_and_the_game_can_still_be_played() {
+    let dir = Dir::new();
+    let mut s = settings(&dir);
+    s.engine_path = PathBuf::from("/nonexistent/stockfish");
+    s.engine_args = Vec::new();
+    let mut c = Controller::new(s);
+    assert_eq!(c.state()["status"], texts::ENGINE_STOPPED);
+    assert_eq!(c.state()["engine"], "stopped");
+    mv(&mut c, "e2", "e4");
+    assert_eq!(c.state()["moves"], json!(["e4"]));
+    assert_eq!(c.state()["status"], texts::ENGINE_STOPPED);
+    // Restarting cannot help while there is no engine.
+    cmd(&mut c, json!({"cmd": "restartEngine"}));
+    assert_eq!(c.state()["engine"], "stopped");
+}
+
+#[test]
+fn restart_engine_plays_the_move_for_the_current_position() {
+    let dir = Dir::new();
+    let mut s = settings(&dir);
+    let args = std::mem::take(&mut s.engine_args);
+    s.engine_args = vec![OsString::from("/nonexistent/engine.sh")];
+    let mut c = Controller::new(s);
+    // bash cannot run the script: the engine dies at once.
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.state()["engine"] == "stopped");
+    assert_eq!(c.state()["status"], texts::ENGINE_STOPPED);
+    // A working engine and a restart: the engine moves for the current position.
+    c.settings.engine_args = args;
+    cmd(&mut c, json!({"cmd": "restartEngine"}));
+    assert_eq!(c.state()["status"], texts::THINKING);
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    assert_eq!(moves(&c), ["e4", "e5"]);
+}
+
+#[test]
+fn the_legal_moves_use_uci_with_castling_as_the_kings_move_and_every_promotion() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    c.game = Game::from_fen(Color::White, 11, "1n2k2r/P7/8/8/8/8/8/R3K2R w KQk - 0 1").unwrap();
+    let legal: Vec<String> = c.state()["legalMoves"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m.as_str().unwrap().to_string())
+        .collect();
+    for m in [
+        "e1g1", "e1c1", "a7a8q", "a7a8r", "a7a8b", "a7a8n", "a7b8q", "a7b8n",
+    ] {
+        assert!(legal.contains(&m.to_string()), "{m} missing from {legal:?}");
+    }
+    assert!(!legal.contains(&"e1h1".to_string()));
+    assert!(!legal.contains(&"a7a8".to_string()));
+}
+
+#[test]
+fn the_promotion_can_be_changed_while_the_engine_thinks() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    c.game = Game::from_fen(Color::White, 11, "8/4P2k/8/8/8/8/P7/K7 w - - 0 1").unwrap();
+    mv(&mut c, "e7", "e8");
+    // No promotion piece: refused.
+    assert!(c.game().moves().is_empty());
+    cmd(
+        &mut c,
+        json!({"cmd": "move", "from": "e7", "to": "e8", "promotion": "q"}),
+    );
+    assert_eq!(c.state()["moves"], json!(["e8=Q"]));
+    cmd(&mut c, json!({"cmd": "promote", "piece": "n"}));
+    assert_eq!(c.state()["moves"], json!(["e8=N"]));
+    assert_eq!(c.state()["engine"], "thinking");
+    // A promote of anything else is refused.
+    cmd(&mut c, json!({"cmd": "promote", "piece": "k"}));
+    assert_eq!(c.state()["moves"], json!(["e8=N"]));
+}
+
+#[test]
+fn a_new_game_with_a_stopped_engine_starts_a_fresh_one() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    c.game.engine_stopped();
+    new_game(&mut c, "black", 2);
+    assert_eq!(c.state()["engine"], "thinking");
+    wait_until(&mut c, |c| c.game().moves().len() == 1);
+}
+
+#[test]
+fn the_state_has_every_field_of_the_schema() {
+    let dir = Dir::new();
+    let c = start(&dir);
+    let s = c.state();
+    let keys: Vec<&str> = s.as_object().unwrap().keys().map(String::as_str).collect();
+    for k in [
+        "fen",
+        "orientation",
+        "turn",
+        "userColour",
+        "legalMoves",
+        "moves",
+        "lastMove",
+        "status",
+        "notice",
+        "engine",
+        "board",
+        "boardWait",
+        "mismatchSquares",
+        "gameInProgress",
+        "promotionCorrection",
+    ] {
+        assert!(keys.contains(&k), "missing {k}");
+    }
+    assert_eq!(keys.len(), 15);
+    assert!(!keys.contains(&"dirty"));
+}
+
+#[test]
+fn the_wait_is_bounded() {
+    let dir = Dir::new();
+    let c = start(&dir);
+    assert!(c.wait() <= MAX_WAIT);
+}

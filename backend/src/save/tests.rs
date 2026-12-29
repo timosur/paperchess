@@ -760,7 +760,10 @@ fn a_damaged_backup_is_set_aside_not_overwritten_by_the_rotation() {
     save(tmp.dir(), &g).unwrap();
     assert_eq!(tmp.read("save.damaged"), b"the backup, damaged");
     // The good game is now the backup and the current save.
-    assert!(matches!(load(tmp.dir()), Loaded::Restored { message: None, .. }));
+    assert!(matches!(
+        load(tmp.dir()),
+        Loaded::Restored { message: None, .. }
+    ));
     assert_eq!(tmp.read("save.prev").len(), tmp.read("save").len());
 }
 

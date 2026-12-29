@@ -23,11 +23,11 @@ fn the_texts_are_the_spec_strings() {
         SAVE_DAMAGED_NEW,
         "The saved game could not be read. Started a new game."
     );
+    assert_eq!(SAVE_FAILED, "The game could not be saved. Play continues.");
     assert_eq!(
-        SAVE_FAILED,
-        "The game could not be saved. Play continues."
+        BOARD_DISCONNECTED,
+        "Board is not connected. Touch play works."
     );
-    assert_eq!(BOARD_DISCONNECTED, "Board is not connected. Touch play works.");
     assert_eq!(BOARD_CONNECTING, "Connecting to the board…");
     assert_eq!(MAKE_ENGINE_MOVE, "Make Stockfish's move on the board");
     assert_eq!(

@@ -433,6 +433,13 @@ impl Engine {
         }
     }
 
+    /// How long until the engine next needs a look (the handshake or the search in flight
+    /// is due), or `None` when nothing is pending. Zero when it is overdue.
+    pub fn due_in(&self) -> Option<Duration> {
+        self.deadline()
+            .map(|d| d.saturating_duration_since(Instant::now()))
+    }
+
     /// The time the engine is next due: the handshake, or the search in flight.
     fn deadline(&self) -> Option<Instant> {
         self.child.as_ref()?;

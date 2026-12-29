@@ -99,6 +99,28 @@ impl Endpoint {
         }
     }
 
+    /// Wait until a message can be read (or the peer hung up), at most `timeout`. Returns
+    /// whether `recv` will not block for its first packet.
+    pub fn wait_readable(&self, timeout: std::time::Duration) -> io::Result<bool> {
+        let mut fds = libc::pollfd {
+            fd: self.fd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let ms = timeout.as_millis().min(i32::MAX as u128) as libc::c_int;
+        loop {
+            // SAFETY: `fds` is one valid pollfd.
+            let r = unsafe { libc::poll(&mut fds, 1, ms) };
+            if r >= 0 {
+                return Ok(r > 0);
+            }
+            let e = io::Error::last_os_error();
+            if e.kind() != io::ErrorKind::Interrupted {
+                return Err(e);
+            }
+        }
+    }
+
     /// Wrap an already connected `SOCK_SEQPACKET` socket (used by tests).
     pub fn from_fd(fd: OwnedFd) -> Self {
         Endpoint { fd }
