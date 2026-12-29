@@ -13,6 +13,9 @@ mod tests;
 static WRITE_FD: AtomicI32 = AtomicI32::new(-1);
 
 extern "C" fn on_signal(_signal: libc::c_int) {
+    // SAFETY: `__errno_location` is async-signal-safe; the handler must leave `errno` as the
+    // interrupted code had it.
+    let errno = unsafe { *libc::__errno_location() };
     let fd = WRITE_FD.load(Ordering::Relaxed);
     if fd >= 0 {
         let byte = 1u8;
@@ -22,12 +25,16 @@ extern "C" fn on_signal(_signal: libc::c_int) {
             libc::write(fd, (&byte as *const u8).cast(), 1);
         }
     }
+    // SAFETY: as above.
+    unsafe { *libc::__errno_location() = errno };
 }
 
 pub struct Signals {
     read: OwnedFd,
     // Kept open for the life of the process: the handler may run at any time.
     _write: OwnedFd,
+    /// The handlers that were there before, put back on drop.
+    previous: Vec<(libc::c_int, libc::sigaction)>,
 }
 
 impl Signals {
@@ -42,24 +49,29 @@ impl Signals {
         // SAFETY: both descriptors are new and owned by nobody else.
         let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
         WRITE_FD.store(write.as_raw_fd(), Ordering::Relaxed);
+        // Built first: if a later step fails, dropping it puts back what was changed.
+        let mut signals = Signals {
+            read,
+            _write: write,
+            previous: Vec::new(),
+        };
         for signal in [libc::SIGTERM, libc::SIGHUP] {
-            // SAFETY: a zeroed `sigaction` is a valid starting point; the handler is an
+            // SAFETY: zeroed `sigaction`s are valid starting points; the handler is an
             // `extern "C"` function that only calls `write`.
-            let result = unsafe {
+            let (result, old) = unsafe {
                 let mut action: libc::sigaction = std::mem::zeroed();
+                let mut old: libc::sigaction = std::mem::zeroed();
                 action.sa_sigaction = on_signal as extern "C" fn(libc::c_int) as usize;
                 action.sa_flags = libc::SA_RESTART;
                 libc::sigemptyset(&mut action.sa_mask);
-                libc::sigaction(signal, &action, std::ptr::null_mut())
+                (libc::sigaction(signal, &action, &mut old), old)
             };
             if result != 0 {
                 return Err(io::Error::last_os_error());
             }
+            signals.previous.push((signal, old));
         }
-        Ok(Signals {
-            read,
-            _write: write,
-        })
+        Ok(signals)
     }
 
     /// The descriptor to `poll` for `POLLIN`.
@@ -85,6 +97,12 @@ impl Signals {
 
 impl Drop for Signals {
     fn drop(&mut self) {
+        for (signal, old) in self.previous.drain(..).rev() {
+            // SAFETY: `old` is what `sigaction` returned for this signal.
+            unsafe {
+                libc::sigaction(signal, &old, std::ptr::null_mut());
+            }
+        }
         // The handler must not write to a closed (or reused) descriptor.
         WRITE_FD.store(-1, Ordering::Relaxed);
     }
