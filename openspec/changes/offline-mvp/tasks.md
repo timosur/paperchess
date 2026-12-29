@@ -184,11 +184,11 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
 
 ## 7. Chessnut Air: protocol and move recognition
 
-- [ ] 7.1 Implement position decoding (report ID `01`, 32 bytes, squares h8…a1, values
+- [x] 7.1 Implement position decoding (report ID `01`, 32 bytes, squares h8…a1, values
   0–12) and LED encoding from the recorded messages in `docs/`; unit-test decode against
   the recorded position and encode of square a2 (spec scenarios "Position decode", "LED
   encode test").
-- [ ] 7.2 Implement the move-recognition state machine: stable = same position in 3
+- [x] 7.2 Implement the move-recognition state machine: stable = same position in 3
   consecutive reports; a candidate is judged only when its piece count equals the last
   accepted position's count or is exactly one lower (piece-in-the-air rule); cumulative diff
   against the last accepted position for simple moves, captures in either order, castling
@@ -196,7 +196,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   piece held in the air (no move, no mismatch text) (spec scenarios "Simple move on the
   board", "Capture with the captured piece lifted first", "Castling with the rook moved
   first", "Piece placed on a wrong square and corrected", "Piece held above the board").
-- [ ] 7.3 Implement the mismatch handling as its single owner: the mismatch state, the
+- [x] 7.3 Implement the mismatch handling as its single owner: the mismatch state, the
   one-second delay (an unexplained position reported continuously for ≈10 reports before the
   text appears), the status text `Board and game do not match: <squares>. …`, the
   connect-mid-game rule (a board position differing without a legal explanation shows the
@@ -207,7 +207,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   "Board move while the engine thinks", "Take back with the board connected" — the re-anchor
   half; the lights halves are 8.4). The backend caps the list of
   mismatch squares it sends (the frontend keeps at most 64; the text shows the first few).
-- [ ] 7.4 Implement board promotion: piece placed on the last rank decides; pawn still on
+- [x] 7.4 Implement board promotion: piece placed on the last rank decides; pawn still on
   the last rank at stability plays a queen and sets the status
   `Promoted to a queen — change it on the screen`; correcting it on screen replaces the last
   move and restarts the engine's search; unit-test all three (spec scenarios "Knight placed

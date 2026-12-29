@@ -70,6 +70,13 @@ is not played.
 - **WHEN** the user castles and moves the rook before the king, in separate reports
 - **THEN** the castle is played in the game
 
+#### Scenario: Rook set down on its castling square
+
+- **WHEN** the user moves a rook to the square it would land on when castling, and the king has
+  not moved
+- **THEN** the move is not played for a second, so that the king can follow; if the king does,
+  the castle is played, and if not, the rook move is played
+
 #### Scenario: Piece placed on a wrong square and corrected
 
 - **WHEN** the user sets a piece down on an illegal square and then moves it to the legal

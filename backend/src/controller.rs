@@ -90,6 +90,9 @@ pub struct Controller {
     startup_notice: Option<&'static str>,
     /// The last save failed; cleared by the next one that works.
     save_failed: bool,
+    /// The user's last move came from the board as a queen promotion by default: the square of
+    /// the queen and its piece, until the game changes (or the screen corrects it).
+    correction: Option<(String, char)>,
 }
 
 impl Controller {
@@ -106,6 +109,7 @@ impl Controller {
             engine: None,
             startup_notice: notice,
             save_failed: false,
+            correction: None,
         };
         // The crash-after-the-user's-move case: the engine's turn after a restore.
         c.settle();
@@ -167,6 +171,7 @@ impl Controller {
 
     /// Save after a change of the game. A failure does not stop play: it is shown.
     fn changed(&mut self) {
+        self.correction = None;
         self.startup_notice = None;
         match save::save(&self.settings.data_dir, &self.game) {
             Ok(()) => self.save_failed = false,
@@ -183,6 +188,24 @@ impl Controller {
         if let Err(e) = save::save(&self.settings.data_dir, &self.game) {
             eprintln!("paperchess: saving failed: {}", e.kind());
         }
+    }
+
+    /// The user's move as the board recognised it (`board::recognition`). Plays it, saves, and
+    /// asks the engine, like a move from the screen. A pawn left on the last rank is a queen by
+    /// default: then `promotionCorrection` is set and the status line says so, until the game
+    /// changes or the screen corrects it. Returns whether the game accepted the move (the board
+    /// code only offers legal ones; a refusal changes nothing).
+    pub fn board_move(&mut self, found: &crate::board::recognition::BoardMove) -> bool {
+        if self.game.user_move_uci(&found.uci).is_err() {
+            return false;
+        }
+        self.changed();
+        if found.queen_by_default {
+            if let Some(square) = found.uci.get(2..4) {
+                self.correction = Some((square.to_string(), 'q'));
+            }
+        }
+        true
     }
 
     /// Handle one command message. Bad input is logged and changes nothing.
@@ -344,6 +367,9 @@ impl Controller {
         if let Some(notice) = self.startup_notice {
             return notice;
         }
+        if self.correction.is_some() {
+            return texts::PROMOTED_TO_QUEEN;
+        }
         if self.game.engine() == EngineState::Thinking {
             return texts::THINKING;
         }
@@ -387,7 +413,10 @@ impl Controller {
             "boardWait": "none",
             "mismatchSquares": [],
             "gameInProgress": in_progress,
-            "promotionCorrection": null,
+            "promotionCorrection": self
+                .correction
+                .as_ref()
+                .map(|(square, piece)| json!({ "square": square, "piece": piece.to_string() })),
         })
     }
 }

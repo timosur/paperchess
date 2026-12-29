@@ -249,7 +249,11 @@ briefly missed a rook"), so:
 - **Stable** = the same decoded position in **3 consecutive reports** (≈300 ms at 10/s).
 - **A piece in the air is not judged.** A candidate position is only judged when its piece
   count equals the last accepted position's count, or is exactly one lower (a capture in
-  progress). While a piece is held above the board longer than the stability window, no move
+  progress). In the code the "in the air" case is exactly
+  "the accepted position minus one piece, nothing else changed": it is never judged, however
+  long it lasts. Any other position that no legal move explains (also one with other piece
+  counts, as after a take back or when the board is connected mid-game) is a mismatch after the
+  delay below. While a piece is held above the board longer than the stability window, no move
   is played and no mismatch text is shown — no screen update mid-move.
 - The machine diffs each judged position against the **last accepted position** (not the
   previous report), so intermediate reports never lose information:
@@ -267,6 +271,10 @@ briefly missed a rook"), so:
     promotion picker on screen replaces the last move with the chosen promotion and restarts
     the engine's search from the corrected position. (Decision; reversible; kept as an open
     question for the board member.)
+  - **A rook set down on its castling square** (f1 or d1, the king still home, the castle
+    legal) is also a legal rook move, so it is held for one second (as long as a mismatch is
+    held) before it is played as a rook move: the king has that long to follow, and then the
+    castle is played.
   - **Wrong square first, then corrected**: only the cumulative diff is judged, so a piece set
     down illegally and then moved on produces one legal move from the accepted position.
   - **Illegal / unexplainable position** (several pieces moved, no legal move explains the
@@ -284,6 +292,13 @@ briefly missed a rook"), so:
   **(unverified)** (`docs/chessnut-air.md`, "Not known yet" — the tested pattern looks
   symmetric); the decode/encode unit test (task 7.1) fixes the encoding and Manual check 10.5
   lights **a2 only** to confirm it.
+
+Re-anchoring (`Recognizer::reanchor`): after a take back, the engine's reply or a new game, and
+at the start (board just connected), the accepted position is the game's and the board must match
+it once before any board move is read; until then a board that shows another position is a
+mismatch, even one a legal move would explain. This is what keeps the old position from being
+replayed after a take back. A pawn left on the last rank is accepted as it stands (the pawn), so
+it does not become a mismatch.
 
 Connection handling from the doc: send `21 01 00` (start positions) and repeat it until
 positions arrive; parse battery `2a` when it arrives; on disconnect, close the device, write

@@ -522,3 +522,108 @@ fn the_movetime_from_the_environment_is_clamped() {
     std::env::remove_var("PAPERCHESS_MOVETIME_MS");
     assert_eq!(Settings::from_env().movetime_ms, None);
 }
+
+// ---- 7.4: the backend half of the promotion from the board ----
+
+fn board_move(uci: &str, queen_by_default: bool) -> crate::board::recognition::BoardMove {
+    crate::board::recognition::BoardMove {
+        uci: uci.into(),
+        queen_by_default,
+    }
+}
+
+const PROMOTION_FEN: &str = "8/P6k/8/8/8/8/4P3/K7 w - - 0 1";
+
+// Spec scenario "Knight placed down"
+#[test]
+fn a_promotion_from_the_board_with_a_piece_put_down_sets_no_correction() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    c.game = Game::from_fen(Color::White, 11, PROMOTION_FEN).unwrap();
+    assert!(c.board_move(&board_move("a7a8n", false)));
+    let s = c.state();
+    assert_eq!(s["moves"], json!(["a8=N"]));
+    assert_eq!(s["promotionCorrection"], Value::Null);
+    assert_eq!(s["status"], texts::THINKING);
+}
+
+// Spec scenario "Pawn left on the last rank"
+#[test]
+fn a_pawn_left_on_the_last_rank_plays_a_queen_and_offers_the_correction() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    c.game = Game::from_fen(Color::White, 11, PROMOTION_FEN).unwrap();
+    assert!(c.board_move(&board_move("a7a8q", true)));
+    let s = c.state();
+    assert_eq!(s["moves"], json!(["a8=Q"]));
+    assert_eq!(
+        s["promotionCorrection"],
+        json!({"square": "a8", "piece": "q"})
+    );
+    assert_eq!(s["status"], texts::PROMOTED_TO_QUEEN);
+    assert_eq!(s["engine"], "thinking");
+}
+
+// Spec scenario "Correcting the promotion on screen" (backend half)
+#[test]
+fn correcting_the_queen_replaces_the_move_and_restarts_the_search() {
+    let dir = Dir::new();
+    let log = dir.0.with_extension("log2");
+    let _ = fs::remove_file(&log);
+    let mut s = settings(&dir);
+    s.engine_args.push(log.clone().into_os_string());
+    let mut c = Controller::new(s);
+    c.game = Game::from_fen(Color::White, 11, PROMOTION_FEN).unwrap();
+    wait_until(&mut c, |c| c.engine.as_ref().is_some_and(|e| e.ready()));
+    assert!(c.board_move(&board_move("a7a8q", true)));
+    cmd(&mut c, json!({"cmd": "promote", "piece": "n"}));
+    let s = c.state();
+    assert_eq!(s["moves"], json!(["a8=N"]));
+    assert_eq!(s["promotionCorrection"], Value::Null);
+    assert_ne!(s["status"], texts::PROMOTED_TO_QUEEN);
+    // The engine was asked again, about the corrected position.
+    let end = Instant::now() + Duration::from_secs(5);
+    let positions = loop {
+        c.poll_engine();
+        let text = fs::read_to_string(&log).unwrap_or_default();
+        let positions: Vec<String> = text
+            .lines()
+            .filter(|l| l.starts_with("position"))
+            .map(String::from)
+            .collect();
+        if positions.len() >= 2 || Instant::now() > end {
+            break positions;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let _ = fs::remove_file(&log);
+    assert_eq!(positions.len(), 2, "{positions:?}");
+    assert!(positions[0].contains("Q7/") && positions[1].contains("N7/"));
+}
+
+#[test]
+fn the_correction_ends_when_the_engine_replies() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    c.game = Game::from_fen(Color::White, 11, PROMOTION_FEN).unwrap();
+    c.board_move(&board_move("a7a8q", true));
+    assert!(c.state()["promotionCorrection"].is_object());
+    // The fake engine does not know this position: it never answers; take the reply by hand.
+    let token = c.game.pending_reply().unwrap();
+    c.game.engine_move_uci(token, "h7g6").unwrap();
+    c.changed();
+    assert_eq!(c.state()["promotionCorrection"], Value::Null);
+    // Too late to correct.
+    cmd(&mut c, json!({"cmd": "promote", "piece": "n"}));
+    assert_eq!(c.game().moves()[0], "a8=Q");
+}
+
+#[test]
+fn a_move_the_game_refuses_changes_nothing() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    let before = c.state();
+    assert!(!c.board_move(&board_move("e2e5", false)));
+    assert!(!c.board_move(&board_move("zz", false)));
+    assert_eq!(c.state(), before);
+}
