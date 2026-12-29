@@ -578,7 +578,11 @@ fn a_king_left_on_its_castling_square_is_a_mismatch_in_the_end() {
 #[test]
 fn a_king_move_that_is_no_castle_is_a_mismatch_after_the_ordinary_delay() {
     let mut rig = Rig::new(CASTLE);
-    rig.show("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R4K1R", 1); // a king step is a legal move
+    // A king step is a legal move: it is played, not held.
+    assert_eq!(
+        uci(rig.show("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R4K1R", 3)),
+        "e1f1"
+    );
     let mut rig = Rig::new("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w - - 0 1");
     // Without castling rights, the king on g1 is simply wrong.
     rig.show("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R5KR", MISMATCH_REPORTS);
