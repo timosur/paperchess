@@ -22,7 +22,7 @@ The offline button row SHALL get a `Lichess` button (at least 120×100 px) that 
 
 ### Requirement: The Lichess game screen fits two clocks
 
-The game screen SHALL show, top to bottom at 1404×1872: the status area (130 px), the opponent bar (96 px) with name, rating and a 360×96 clock box, the board at 1296×1296 with 162 px squares, the own bar (96 px), the info strip (104 px) and the button row (150 px), without overlap.
+The game screen SHALL show, top to bottom at 1404×1872: the status area (130 px), the opponent bar (96 px) with name, rating and a 360×96 clock box, the board at 1296×1296 with 162 px squares, the own bar (96 px), the info strip (104 px) and the button row (150 px, four buttons of 330 px with 12 px gaps and 24 px margins), without overlap and without a move list.
 
 #### Scenario: Layout
 
@@ -39,6 +39,20 @@ The game screen SHALL show, top to bottom at 1404×1872: the status area (130 px
 - **WHEN** it is Black's move
 - **THEN** Black's clock box is drawn white on black and the other plain
 
+### Requirement: Resign and abort confirm in place
+
+In a Lichess game `Resign` and `Abort` SHALL replace the button row by `Yes, resign` / `Yes, abort` and `No` (672×150 px each) and show the question `Resign this game?` / `Abort this game?` in the info strip, without covering the board or the clocks.
+
+#### Scenario: Resign confirm view
+
+- **WHEN** the user taps `Resign`
+- **THEN** the info strip shows `Resign this game?`, the row shows `Yes, resign` and `No`, the clocks keep running, and the dirty set holds only the info strip and the button row
+
+#### Scenario: The game ends while asking
+
+- **WHEN** the opponent resigns while the confirm view is open
+- **THEN** the confirm view closes and the result is shown with `Done`
+
 ### Requirement: Sign-in, seek, menu and puzzle screens
 
 The sign-in screen SHALL show the QR code (574×574 px with its quiet zone), both addresses, the steps, the hint and `Cancel`. The seek screen SHALL show five choice buttons of 1356×150 px. The puzzle screen SHALL show the board at 1404 px, the buttons `Next puzzle`, `Try again`, `Flip board`, `Connect board`, and `Back`. Every text SHALL be the one in the Lichess specs.
@@ -51,7 +65,7 @@ The sign-in screen SHALL show the QR code (574×574 px with its quiet zone), bot
 #### Scenario: The seek choices
 
 - **WHEN** the seek screen is rendered
-- **THEN** five buttons of 1356×150 px with the labels of `lichess-seek` and a `Back` button are visible, and while waiting only `Cancel seek` is
+- **THEN** the choice `Casual` / `Rated` (two buttons of 672×120 px, `Casual` chosen), five buttons of 1356×150 px with the labels of `lichess-seek` and a `Back` button are visible, and while waiting only `Cancel seek` is
 
 #### Scenario: Hostile state
 

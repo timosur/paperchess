@@ -26,6 +26,16 @@ or `http://localhost:<port>`.
 - **WHEN** `PAPERCHESS_LICHESS_URL=http://example.com` is set
 - **THEN** the value is ignored, a log line says so, and the base stays `https://lichess.org`
 
+#### Scenario: localhost and plain http are refused
+
+- **WHEN** `PAPERCHESS_LICHESS_URL` is `http://localhost:8080`, `http://10.0.0.5:8080` or `http://127.0.0.1.evil.example`
+- **THEN** the value is ignored and the base stays `https://lichess.org`; a non-HTTPS base other than `http://127.0.0.1:<port>` can not be constructed
+
+#### Scenario: A redirect is not followed
+
+- **WHEN** the fake server answers a request that carries a token with `302` to a second local server
+- **THEN** the second server receives no request and no `Authorization` header, and the status is `Could not reach Lichess.`
+
 #### Scenario: Wrong date on the tablet
 
 - **WHEN** the TLS handshake fails because the certificate is not yet valid or expired
@@ -40,15 +50,14 @@ or `http://localhost:<port>`.
 ### Requirement: Streams are read on their own threads and handed over in bounded batches
 
 Each stream (events, game, seek) and the one-shot request worker SHALL run on its own
-thread. Threads SHALL hand events to the controller loop through a channel of at most 256 events
-and wake the loop, and the loop SHALL ignore events of an older generation. No more than one
+thread. Threads SHALL hand events to the controller loop through a channel of at most 256 events and 1 MiB
+and wake the loop, and the loop SHALL handle at most 64 events per turn, and the loop SHALL ignore events of an older generation. No more than one
 one-shot request SHALL run at a time.
 
 #### Scenario: A flood of lines
 
-- **WHEN** the fake server sends 10,000 lines in a burst
-- **THEN** memory stays bounded by the channel, no line is lost or reordered, and commands from the
-  frontend are still answered within 200 ms
+- **WHEN** the fake server sends 10,000 lines of 60 KiB in a burst
+- **THEN** the bytes waiting in the inbox never exceed 1 MiB and 256 events, no line is lost or reordered, the loop handles at most 64 events per turn, and commands from the frontend and the signal pipe are still answered within 200 ms
 
 #### Scenario: A line arrives in two parts
 
@@ -113,14 +122,14 @@ minutes), keep open streams, and show `Lichess asked the app to wait. Trying aga
 
 ### Requirement: Everything from Lichess is validated before it is used
 
-Bodies SHALL be limited to 256 KiB and stream lines to 256 KiB. Parsing SHALL never panic. A FEN
+Bodies SHALL be limited to 256 KiB and stream lines to 64 KiB. Parsing SHALL never panic. A FEN
 and every move SHALL be validated with the chess library before anything is shown or sent. Text
 from Lichess that is shown SHALL be reduced to its documented character set. Server error texts
 SHALL never be shown.
 
 #### Scenario: Hostile lines
 
-- **WHEN** the stream delivers a line of 300 KiB, invalid UTF-8, JSON of the wrong shape, a number
+- **WHEN** the stream delivers a line of 100 KiB, invalid UTF-8, JSON of the wrong shape, a number
   where a string is expected, and `null`
 - **THEN** each is dropped, the game stays as it was, nothing panics, and after ten bad lines in a
   row the stream is restarted
@@ -143,14 +152,22 @@ SHALL never be shown.
 
 ### Requirement: A sleeping tablet is noticed
 
-When the wall clock moves more than 3 s further than the monotonic clock between two loop turns,
-the app SHALL drop and restart every stream and recompute the clock display from the fresh server values.
+When the wall clock moves more than 3 s further than the monotonic clock between two loop turns, the app SHALL subtract the excess from the interpolated clocks and mark every stream suspect; a suspect stream that delivers no line within 10 s SHALL be restarted. A seek SHALL be declared lost.
 
-#### Scenario: The tablet sleeps mid-game
+#### Scenario: The tablet sleeps mid-game and the connection is dead
 
-- **WHEN** the test clock reports a 10-minute wall-clock jump with no monotonic time passing
-- **THEN** the game stream is restarted, the status is `No connection to Lichess. Reconnecting…` until
-  the new `gameFull` arrives, and the clocks then show the server's values, not the old interpolation
+- **WHEN** the test clock reports a 10-minute wall-clock jump with no monotonic time passing and the fake server sends nothing afterwards
+- **THEN** after 10 s the game stream is restarted, the status is `No connection to Lichess. Reconnecting…` until the new `gameFull` arrives, and the clocks then show the server's values
+
+#### Scenario: The tablet sleeps briefly and the connection survives
+
+- **WHEN** the same kind of jump of 30 s happens and the stream delivers a keepalive line within 10 s
+- **THEN** the stream is not restarted and the running clock shows the old value minus 30 s
+
+#### Scenario: A wall-clock step that is not a sleep
+
+- **WHEN** the wall clock steps forward by 1 minute and the stream stays alive
+- **THEN** nothing is restarted and the displayed clock is corrected by the next server event (documented false positive)
 
 #### Scenario: The tablet sleeps during a seek
 

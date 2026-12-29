@@ -2,21 +2,28 @@
 
 ## Purpose
 
-Asking Lichess for a game against a random opponent, in Rapid or Classical, and waiting for it.
+Asking Lichess for a game against a random opponent, casual or rated, in Rapid or Classical, and waiting for it.
 
 ## ADDED Requirements
 
-### Requirement: The user picks a time control from five
+### Requirement: The user picks casual or rated and a time control from five
 
-The seek screen SHALL offer exactly `Rapid 10 + 0`, `Rapid 10 + 5`, `Rapid 15 + 10`, `Classical 30 + 0`
-and `Classical 30 + 20`, each a button of at least 1356×150 px. The seek SHALL be casual
-(`rated=false`) and use `time` (minutes) and `increment` (seconds). Every entry SHALL be a Rapid or
-Classical time control by Lichess's estimate `time × 60 + 40 × increment` (480–21599 s).
+The seek screen SHALL offer `Casual` / `Rated` (default `Casual`, never remembered) and exactly five time controls as buttons of at least 1356×150 px, each a Rapid or Classical control by Lichess's estimate (480–21599 s). The seek SHALL send `rated`, `time` and `increment` to `POST /api/board/seek`.
 
 #### Scenario: The choices
 
 - **WHEN** a signed-in user taps `Play a game`
-- **THEN** the screen shows `Play a game`, `Random opponent · casual`, the five buttons and `Back`
+- **THEN** the screen shows `Play a game`, `Random opponent · casual`, the choice `Casual` / `Rated` with `Casual` chosen, the five buttons and `Back`
+
+#### Scenario: Choosing rated
+
+- **WHEN** the user taps `Rated`
+- **THEN** the line reads `Random opponent · rated`, and tapping `Rapid 10 + 5` sends `time=10`, `increment=5`, `rated=true` to the same endpoint `POST /api/board/seek`
+
+#### Scenario: Casual is the default
+
+- **WHEN** the user leaves the seek screen after choosing `Rated` and opens it again
+- **THEN** `Casual` is chosen, and a seek started without touching the choice sends `rated=false`
 
 #### Scenario: No Blitz
 
@@ -25,23 +32,17 @@ Classical time control by Lichess's estimate `time × 60 + 40 × increment` (480
 
 ### Requirement: A seek keeps its connection open and can be cancelled
 
-Choosing a time control SHALL first write the `seeking` marker, open the event stream and wait for
-`200`, then send `POST /api/board/seek` and keep that connection open. The screen SHALL show
-`Looking for an opponent…`, the chosen label and `Cancel seek`. Cancelling SHALL close the seek
-connection within 1 s.
+Choosing a time control SHALL first write the `seeking` marker (with `rated` and `startedAt`), open the event stream and wait for `200`, then send `POST /api/board/seek` and keep that connection open. The screen SHALL show `Looking for an opponent…`, the chosen label with its mode and `Cancel seek`. Cancelling SHALL close the seek connection within 1 s.
 
 #### Scenario: Waiting
 
 - **WHEN** the user taps `Rapid 10 + 5`
-- **THEN** the fake server sees `GET /api/stream/event` before `POST /api/board/seek` with `time=10`,
-  `increment=5`, `rated=false`, the screen shows `Looking for an opponent…` and `Rapid 10 + 5`, and the
-  local engine is not running
+- **THEN** the fake server sees `GET /api/stream/event` before `POST /api/board/seek` with `time=10`, `increment=5`, `rated=false`, the screen shows `Looking for an opponent…` and `Rapid 10 + 5 · casual`, and the local engine is not running
 
 #### Scenario: Cancelled
 
 - **WHEN** the user taps `Cancel seek`
-- **THEN** the fake server logs the seek connection closed within 1 s, the marker is deleted, and
-  the screen shows the choices with `Seek cancelled.`
+- **THEN** the fake server logs the seek connection closed within 1 s, the marker is deleted, and the screen shows the choices with `Seek cancelled.`
 
 #### Scenario: A game starts after cancelling
 
@@ -55,18 +56,16 @@ connection within 1 s.
 
 ### Requirement: A match opens the game
 
-A `gameStart` on the event stream during a seek SHALL store the `game` marker with the game id
-before the game stream is opened, and then show the game screen.
+A `gameStart` on the event stream during a seek SHALL store the `game` marker (game id, `time`, `increment`, `rated`, `startedAt`) before the game stream is opened, and then show the game screen.
 
 #### Scenario: Matched
 
 - **WHEN** the fake server sends `gameStart` with `game.id` `5IrD6Gzz` while the seek waits
-- **THEN** `lichess.json` holds `"phase":"game"` and that id, the game stream is requested for it, and
-  the game screen is shown
+- **THEN** `lichess.json` holds `"phase":"game"`, that id, the time control and `startedAt`, the game stream is requested for it, and the game screen is shown
 
 ### Requirement: A seek that ends without a match says so
 
-A seek that is cancelled, expires, fails or loses its connection SHALL end with a clear text, the marker deleted and the choices shown again.
+A seek that is cancelled, expires, fails or loses its connection SHALL end with a clear text, the marker deleted (except after a lost connection, see below) and the choices shown again.
 
 #### Scenario: The seek expires
 
@@ -81,22 +80,19 @@ A seek that is cancelled, expires, fails or loses its connection SHALL end with 
 #### Scenario: The connection drops during the seek
 
 - **WHEN** the event stream fails while the seek waits
-- **THEN** the screen shows `Connection lost. The seek was cancelled.`, the marker stays, and after the
-  stream is back the resume rules of `lichess-game` run (a game that did start is found, otherwise the
-  marker is deleted)
+- **THEN** the seek connection is closed, the screen shows `The seek was cancelled.`, the marker stays (a match may have happened), and after the stream is back the resume rules of `lichess-game` run (a game that did start is found, otherwise the marker is deleted)
 
 #### Scenario: The seek request fails
 
 - **WHEN** the seek request answers `400` or cannot connect
-- **THEN** the screen shows `Lichess refused the seek.` or `Could not start the seek. Check the connection.`
-  and the marker is deleted
+- **THEN** the screen shows `Lichess refused the seek.` or `Could not start the seek. Check the connection.` and the marker is deleted
 
-#### Scenario: Not signed in or the token is bad
+#### Scenario: The token is bad
 
 - **WHEN** the seek request answers `401`
-- **THEN** the screen shows `Your Lichess sign-in is no longer valid.` with `Sign in again`
+- **THEN** the `seeking` marker is deleted (nothing is running), the screen shows `Your Lichess sign-in is no longer valid.` with `Sign in again`, and after signing in again the seek screen is shown
 
 #### Scenario: Rate limited
 
 - **WHEN** the seek request answers `429`
-- **THEN** the screen shows `Lichess asked the app to wait. Trying again in about 1 min.` and the choices
+- **THEN** the `seeking` marker is deleted, the screen shows `Lichess asked the app to wait. Trying again in about 1 min.` and the choices, and no seek is started by itself

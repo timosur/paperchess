@@ -19,6 +19,11 @@ Only `standard` games from the start position SHALL be played.
 - **THEN** the screen shows `Bob (1832)` above the board, `You (1710)` below it, `Rapid 10 + 5 · casual`
   in the info strip, and the status `Your move.`
 
+#### Scenario: A rated game
+
+- **WHEN** the game was started by a rated seek
+- **THEN** the info strip shows `Rapid 10 + 5 · rated`
+
 #### Scenario: The opponent moves
 
 - **WHEN** `gameState` adds `e7e5` to the moves
@@ -65,6 +70,16 @@ turn, when an earlier move is still pending, when the game has ended, or when th
 - **THEN** the status is `Your move was not sent yet. Reconnecting…`; after the next `gameFull`, if the server's
   moves equal the position before the move and it is still the user's turn, the move is sent once more;
   otherwise it is dropped with the status `Your move was not played.`
+
+#### Scenario: A 400 after a retried move
+
+- **WHEN** the first move request failed with a network error and the retry answers `400`, and the next `gameState` contains the move
+- **THEN** no error is shown and the move stays played
+
+#### Scenario: A 400 after a retried move that really failed
+
+- **WHEN** the same happens but the next `gameState` or `gameFull` (or 3 s) shows the move is absent
+- **THEN** the position goes back to the server's and the status is `Lichess did not accept your move.`
 
 #### Scenario: Moves while the stream is down
 
@@ -129,6 +144,26 @@ An opponent's offer (`wdraw` or `bdraw` for the other colour) SHALL show `<name>
 - **THEN** the fake server receives `POST …/resign` and, after `gameState` with `status: resign` and
   `winner` the opponent's colour, the status is `You resigned — Bob wins.`
 
+#### Scenario: The user offers a draw
+
+- **WHEN** the user taps `Offer draw`
+- **THEN** the fake server receives `POST …/draw/yes` and the info strip shows `Draw offered.` until the next `gameState`
+
+#### Scenario: The user declines a draw
+
+- **WHEN** the opponent's offer is shown and the user taps `Decline`
+- **THEN** the fake server receives `POST …/draw/no` and the offer buttons are gone
+
+#### Scenario: Takeback proposals are ignored
+
+- **WHEN** `gameState` has `btakeback: true`
+- **THEN** no request is sent, nothing is shown, and play continues
+
+#### Scenario: Lichess refuses an abort
+
+- **WHEN** the abort request answers `400`
+- **THEN** the status is `Lichess did not accept that. Try Resign.` and the game goes on
+
 #### Scenario: Abort early
 
 - **WHEN** only one ply was played
@@ -187,6 +222,11 @@ The game with the stored id in `nowPlaying` SHALL be continued from `gameFull`.
 - **WHEN** the marker says `seeking` and `account/playing` lists no game
 - **THEN** the marker is deleted and the menu shows `The seek ended when the app closed.`
 
+#### Scenario: A game that is not the seek's
+
+- **WHEN** the marker says `seeking` with `time` 10, `increment` 5, `rated` false, and the only lobby game in `nowPlaying` has `gameFull.clock` 15 + 10, or is rated
+- **THEN** the game is not adopted, the marker is deleted and the menu shows `The seek ended when the app closed.`
+
 #### Scenario: The game ended while the app was closed
 
 - **WHEN** the stored game is not in `nowPlaying` and its stream returns `gameFull` with `status: mate`
@@ -214,12 +254,50 @@ The game with the stored id in `nowPlaying` SHALL be continued from `gameFull`.
 - **WHEN** the test clock jumps by 10 minutes in a game
 - **THEN** the stream is restarted and the clocks show the server's values (see `lichess-network`)
 
-### Requirement: A running game cannot be left
+### Requirement: A running seek or game cannot be left, until the lock ends
 
-While a seek, an unfinished game or a puzzle is open, `lichessBack` SHALL be refused, no `Back to offline game`
-button SHALL be shown and no offline command SHALL be accepted.
+While a seek is open, or a game is open and its lock has not ended, `lichessBack` SHALL be refused, no `Back to offline game` button SHALL be shown and no offline command SHALL be accepted. A puzzle is left with `Back` first.
 
 #### Scenario: Leaving is refused
 
 - **WHEN** the user sends `lichessBack` during a game
 - **THEN** the state is unchanged and no offline command (`newGame`, `takeBack`) changes the offline game
+
+### Requirement: A running game locks offline play only for a bounded time
+
+A `game` marker SHALL lock offline play and the engine until the server confirms the end of the game or until `startedAt + lock_limit`; a `seeking` marker lives 25 minutes. `lock_limit = min(2 × 60 × time + 2 × 300 × increment, 6 h) + 10 min`. An ended lock deletes the marker (at start without a network call) and frees offline play.
+
+#### Scenario: The lock limits
+
+- **WHEN** the limit is computed for 10+0, 10+5, 15+10, 30+0 and 30+20
+- **THEN** it is 30, 80, 140, 70 and 270 minutes
+
+#### Scenario: An old seeking marker at start
+
+- **WHEN** the app starts with a `seeking` marker older than 25 minutes, with no network
+- **THEN** no request is made, the marker is deleted, the offline game is shown with `The seek ended when the app closed.`, and the engine may run
+
+#### Scenario: An expired game marker at start, no network
+
+- **WHEN** the app starts with a `game` marker of a 10+5 game 81 minutes old, with no network
+- **THEN** no request is made, the marker is deleted, the offline game is shown with `This Lichess game must have ended by now. Open lichess.org to see the result.`, and the pending offline reply is requested from the engine
+
+#### Scenario: No network inside the lock
+
+- **WHEN** the app starts with a `game` marker of a 10+5 game 5 minutes old, with no network
+- **THEN** the screen shows `No connection to Lichess. Your game is still running. Trying again…` with the notice `Offline play will be available again in about 80 min.`, the engine does not run, and when the test clock passes the limit the screen shows `This Lichess game must have ended by now. Open lichess.org to see the result.` with `Done`, the marker is deleted and `Done` leads to the offline game
+
+#### Scenario: A revoked token inside and after the lock
+
+- **WHEN** `account/playing` answers `401` for a 5-minute-old 10+5 game
+- **THEN** the sign-in screen shows `Sign in again to continue your Lichess game.` and the engine does not run; after the test clock passes the limit the marker is deleted and offline play is free without a sign-in
+
+#### Scenario: The server ends the game first
+
+- **WHEN** the server's `gameState` says the game ended 3 minutes after the start
+- **THEN** the marker is deleted at once, long before the limit
+
+#### Scenario: A clock set back
+
+- **WHEN** the wall clock is earlier than `startedAt`
+- **THEN** the age counts as 0 and the lock still ends after one `lock_limit`

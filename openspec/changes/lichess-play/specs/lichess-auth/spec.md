@@ -26,17 +26,13 @@ taps `Sign in to Lichess` or a stored token and a stored Lichess marker exist at
 
 ### Requirement: Sign-in shows a short address and a QR code
 
-On `Sign in to Lichess` the backend SHALL start a listener on `0.0.0.0` and an OS-chosen
-port and show, on the sign-in screen, the address `http://<LAN IP>:<port>/s/<nonce>` as a QR
-code and as text, the USB address `http://10.11.99.1:<port>/s/<nonce>`, the three steps and the
-text `Lichess may say the connection is not secure. That is the link back to this tablet on your own network.`
-The status SHALL be `Waiting for you…`. The nonce SHALL be 128 random bits.
+On `Sign in to Lichess` the backend SHALL start a listener on `0.0.0.0` and an OS-chosen port and show the address `http://<LAN IP>:<port>/s/<nonce>` as a QR code (always version 4, 33×33 modules) and as text, the USB address `http://10.11.99.1:<port>/s/<nonce>`, three steps and a note about Lichess's security warning, with the status `Waiting for you…`. The nonce SHALL be 128 random bits.
 
 #### Scenario: The sign-in screen
 
 - **WHEN** the user taps `Sign in to Lichess` with Wi-Fi up
 - **THEN** the screen shows `Sign in to Lichess`, `1. On your phone or computer, scan the code or open the address.`,
-  `2. Log in to Lichess and tap Authorize.`, `3. Come back to this screen.`, a QR code of the Wi-Fi
+  `2. Log in to Lichess and tap Authorize.`, `3. Come back to this screen.`, a QR code (33×33 modules) of the Wi-Fi
   address, both addresses as text, the status `Waiting for you…` and a `Cancel` button
 
 #### Scenario: The tablet has no network address
@@ -70,6 +66,16 @@ bytes (base64url) and never leave the tablet's memory.
 - **WHEN** a browser requests `/s/<nonce>` through `10.11.99.1`
 - **THEN** the redirect URI uses `10.11.99.1` and the rest works the same
 
+#### Scenario: Two addresses, one callback
+
+- **WHEN** a browser requests `/s/<nonce>` through the USB address, then through the Wi-Fi address, and the callback arrives through the Wi-Fi address
+- **THEN** the pinned redirect URI is the Wi-Fi one, the callback is accepted, and the token request carries exactly that `redirect_uri`
+
+#### Scenario: A callback on another address
+
+- **WHEN** `/s/<nonce>` was requested through the Wi-Fi address and a callback with the right state arrives through the USB address
+- **THEN** it gets `400`, the session stays open and the status does not change
+
 #### Scenario: Wrong nonce
 
 - **WHEN** a request for `/s/<other>` arrives
@@ -77,13 +83,18 @@ bytes (base64url) and never leave the tablet's memory.
 
 ### Requirement: The listener accepts only the valid callback and then closes
 
-The listener SHALL accept `GET /s/<nonce>` and `GET /callback` only, treat a callback as valid only if its `state` equals the session's (constant-time), and close after the first valid callback, on `Cancel`, after 5 minutes and on app exit. Request size limits, a 2 s deadline per connection and the character set of `code` and `state` SHALL be enforced, and nothing from a request SHALL be logged.
+The listener SHALL accept only `GET /s/<nonce>` and `GET /callback`, pin the address of the latest `/s/` request and accept a callback only on it, check `state` in constant time, serve at most 4 connections at a time (evicting the oldest that has not sent a request line), enforce size, deadline and character-set limits, close after the first valid callback, on `Cancel`, after 5 minutes and on exit, and log nothing from a request.
 
 #### Scenario: The callback closes the listener
 
 - **WHEN** a browser requests `/callback?code=abc&state=<state>` with the right state
 - **THEN** it gets the page `Paperchess is signed in. You can close this page.`, the status becomes
   `Signing in…` and the port no longer accepts connections
+
+#### Scenario: Slow clients do not block the callback
+
+- **WHEN** five connections stay silent and then a valid callback arrives
+- **THEN** at most 4 connections are served at once, the oldest silent one is evicted for the new one, and the callback is accepted within 1 s
 
 #### Scenario: Wrong state is ignored
 
@@ -101,6 +112,11 @@ The listener SHALL accept `GET /s/<nonce>` and `GET /callback` only, treat a cal
 
 - **WHEN** the callback is `/callback?error=access_denied&state=<state>`
 - **THEN** the listener closes and the status is `Sign-in was cancelled on Lichess.` with a `Try again` button
+
+#### Scenario: Another error from Lichess
+
+- **WHEN** the callback is `/callback?error=server_error&state=<state>`
+- **THEN** the listener closes and the status is `Lichess refused the sign-in. Start again.` with a `Try again` button, and the error text is not shown or logged
 
 #### Scenario: The session times out
 
@@ -137,6 +153,11 @@ into the saved-game files, never into a log or an error text.
 - **WHEN** Lichess answers the token request with `400`, or the connection fails
 - **THEN** no token file is written and the status is `Lichess refused the sign-in. Start again.`
   (`400`) or `Could not reach Lichess. Check the Wi-Fi and try again.` (no connection)
+
+#### Scenario: The name cannot be fetched
+
+- **WHEN** the token exchange succeeds and `GET /api/account` fails
+- **THEN** the token file is written, the menu shows `Signed in.` without a name, and the name is fetched the next time the menu opens
 
 #### Scenario: PKCE is verified by the fake server
 
@@ -201,3 +222,17 @@ running.
 
 - **WHEN** a game is open
 - **THEN** `Sign out` is not shown on the game screen and the command is refused
+
+### Requirement: Sign-in needs a second device and has no fallback
+
+Sign-in SHALL need a phone or computer that can reach the tablet over Wi-Fi or the USB cable. The app SHALL NOT offer typing a token or any other fallback.
+
+#### Scenario: No second device can reach the tablet
+
+- **WHEN** the user has no device that can open the address
+- **THEN** the sign-in screen stays as it is until the 5 minutes end (`Sign-in timed out. Start again.`) or the user taps `Cancel`, and offline play is not affected
+
+#### Scenario: A locked-out user with no second device
+
+- **WHEN** a Lichess game's marker exists, the token is no longer valid and no second device is at hand
+- **THEN** the user can tap `Cancel` on the sign-in screen and the game screen stays; offline play is free again when the lock limit of `saved-game` has passed

@@ -62,6 +62,16 @@ A wrong move SHALL be taken back and the status SHALL be `Not the solution. Try 
 - **WHEN** the solution has `e1g1` and the user castles
 - **THEN** the move is correct
 
+#### Scenario: A wrong move on the board
+
+- **WHEN** the board is connected and the user makes a wrong puzzle move on it
+- **THEN** the puzzle position is the one before that move, the board is a mismatch, no further move is read from the board, the status is `Not the solution. Move the pieces back to match, then try again.`, a move made on the screen is still accepted, and tapping `Try again` restarts the puzzle
+
+#### Scenario: A puzzle seen recently
+
+- **WHEN** `GET /api/puzzle/next` returns an id that is among the last 50 shown
+- **THEN** the app asks once more, at most twice per tap, and uses the second answer
+
 #### Scenario: Try again and next
 
 - **WHEN** the user taps `Try again`, or `Next puzzle`
@@ -74,7 +84,7 @@ A wrong move SHALL be taken back and the status SHALL be `Not the solution. Try 
 
 ### Requirement: Puzzles hold nothing that can be lost
 
-`Back` SHALL leave a puzzle at any time. Nothing SHALL be reported to Lichess.
+`Back` (command `puzzleBack`) SHALL leave a puzzle at any time and lead to the Lichess menu. Nothing SHALL be reported to Lichess.
 
 #### Scenario: Leaving
 

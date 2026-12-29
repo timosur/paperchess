@@ -11,7 +11,7 @@ happens when the board is pulled out.
 ### Requirement: A board move is sent only when it is stable, legal and the user's to make
 
 In a Lichess game the app SHALL send a move read from the board only when all hold: the position
-was reported unchanged in 8 consecutive reports (after the piece-in-the-air and castle-hold rules of
+was reported unchanged in 8 consecutive reports and for at least 700 ms of wall time (after the piece-in-the-air and castle-hold rules of
 `chessnut-air`); exactly one legal move in the live position explains the change; it is the
 user's turn; no earlier move of the user is pending; the game stream is connected. No confirm
 tap SHALL be required. A move that is not legal SHALL never be sent.
@@ -20,6 +20,11 @@ tap SHALL be required. A move that is not legal SHALL never be sent.
 
 - **WHEN** the board reports the position after `e2e4` unchanged for 8 reports
 - **THEN** exactly one `POST …/move/e2e4` is sent, after the 8th report and not before
+
+#### Scenario: Reports in a burst
+
+- **WHEN** 8 identical reports arrive within 200 ms
+- **THEN** the move is sent only after 700 ms of wall time since the first of them
 
 #### Scenario: A reading that flickers
 
@@ -46,6 +51,16 @@ tap SHALL be required. A move that is not legal SHALL never be sent.
 - **WHEN** a capture is made in either order, or a castle king first or rook first
 - **THEN** one correct move is sent after the stability window, with castling as the king's two-square UCI move (`e1g1`)
 
+#### Scenario: En passant
+
+- **WHEN** the board shows an en passant capture (the capturing pawn moved, the passed pawn removed) for 8 reports and 700 ms
+- **THEN** one `POST …/move/e5d6` is sent
+
+#### Scenario: Promotion with a capture
+
+- **WHEN** a white pawn on d7 captures a rook on c8 and a queen is put down on c8
+- **THEN** `d7c8q` is sent; with only the pawn on c8 nothing is sent and the picker is shown
+
 #### Scenario: Not the user's turn
 
 - **WHEN** the board shows a legal move for the user while the opponent is to move
@@ -55,6 +70,25 @@ tap SHALL be required. A move that is not legal SHALL never be sent.
 
 - **WHEN** the board shows a legal move while the game stream is down
 - **THEN** nothing is sent, the status shows `No connection to Lichess. Reconnecting…`, and the board counts as differing from the game until it shows the game's position
+
+### Requirement: One status text wins, in a fixed order
+
+The status in a Lichess game SHALL be the first that applies of: the result; `Your Lichess sign-in is no longer valid.`; the connection and send texts; `Lichess did not accept your move.`; the promotion text; the mismatch text; `Make your opponent's move on the board`; `<name> has left the game.`; the move prompts; `Board is not connected. Touch play works.`.
+
+#### Scenario: A lit opponent move with the clock running
+
+- **WHEN** the opponent has moved, the lights are on, the user's clock runs and the board still shows the position before the opponent's move
+- **THEN** the status is `Make your opponent's move on the board` (not a mismatch)
+
+#### Scenario: A lit opponent move and a board that shows something else
+
+- **WHEN** the same, but the board shows a position that is neither the one before nor the one after the opponent's move
+- **THEN** after one second the status is `Board and game do not match: e4, d5. Your clock is running. Move the pieces to match, or play on the screen.` and the lights stay on
+
+#### Scenario: A mismatch and a lost connection
+
+- **WHEN** the board differs and the game stream is down
+- **THEN** the status is `No connection to Lichess. Reconnecting…`, and the mismatch text returns when the stream is back and the board still differs
 
 ### Requirement: A promotion on the board needs the new piece
 
