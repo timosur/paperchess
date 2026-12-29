@@ -154,6 +154,18 @@ TestCase {
         verify(!panel(makeScreen(over({}))).visible);
     }
 
+    // The panel's own Menu is not the only way out: the button row's Menu leaves it open
+    function test_the_panel_is_gone_when_the_menu_opens_and_the_finished_game_is_looked_at() {
+        const screen = makeScreen(playing({}));
+        screen.backend.state = over({});
+        verify(panel(screen).visible);
+        screen.backend.state = over({
+                "screen": "menu"
+            });
+        screen.backend.state = over({});
+        verify(!panel(screen).visible);
+    }
+
     // A rematch (a game in progress again) closes the panel too
     function test_a_new_game_closes_an_open_panel() {
         const screen = makeScreen(playing({}));

@@ -639,7 +639,8 @@ fn connecting_writes_host_shows_the_text_and_falls_back_to_gadget_when_no_board_
     assert_eq!(role(&dir), "gadget");
     // The game is still there by touch.
     new_game(&mut b, "white");
-    assert_eq!(moves(&play(&mut b, "e2", "e4")), ["e4"]);
+    // The engine's reply may already be in the answer.
+    assert_eq!(moves(&play(&mut b, "e2", "e4"))[0], "e4");
     b.ask(json!({"cmd": "disconnectBoard"}));
     assert_eq!(role(&dir), "gadget");
 }

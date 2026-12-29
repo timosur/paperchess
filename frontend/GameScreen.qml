@@ -29,6 +29,10 @@ Rectangle {
     readonly property bool gameOver: gameState !== null && gameState.gameOver === true
     readonly property bool onGameScreen: gameState !== null && gameState.screen === "offline"
     onGameOverChanged: gameOverPanel.visible = gameOver && onGameScreen
+    onOnGameScreenChanged: {
+        if (!onGameScreen)
+            gameOverPanel.visible = false;
+    }
 
     onCorrectionChanged: {
         if (correction === null || JSON.stringify(correction) !== dismissedCorrection)

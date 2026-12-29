@@ -38,8 +38,7 @@ pub const BOARD_DISCONNECTED: &str = "Board is not connected. Touch play works."
 /// The board did not answer after the user asked to connect it.
 pub const BOARD_NOT_FOUND: &str = "Board not found. Check the cable. Touch play works.";
 pub const BOARD_CONNECTING: &str = "Connecting to the board…";
-/// Writing the USB role failed (as the status when `host` failed, as a notice when `gadget` is
-/// still to be written).
+/// Writing the USB role failed (`host` failed, or `gadget` is still to be written): a notice.
 pub const USB_NOT_SWITCHED: &str = "The USB port could not be switched.";
 /// The user's turn, when no board is connected or the board has not matched the game yet.
 pub const YOUR_MOVE: &str = "Your move";
