@@ -103,6 +103,7 @@ impl Endpoint {
     pub fn from_fd(fd: OwnedFd) -> Self {
         Endpoint { fd }
     }
+
     /// Send one message: header packet, then contents packet. A message with empty contents
     /// has **no** second packet: AppLoad reads contents only when the length is above 0 and
     /// would take an empty packet for the next header (and then drop the connection).
@@ -244,14 +245,23 @@ impl Endpoint {
             let r = self.recv_flags(buf, libc::MSG_TRUNC);
             match r {
                 Ok(0) => {
-                    // 0 is an empty packet or the end of the stream. While the peer is open it can
-                    // only be an empty packet; once it hung up (`POLLHUP`) it is the end. (Empty packets
-                    // queued right before a hang-up count as the end: the peer is gone anyway.)
-                    return Ok(if self.peer_hung_up()? {
-                        Packet::Eof
-                    } else {
-                        Packet::Empty
-                    });
+                    // 0 is an empty packet or the end of the stream. While the peer is open (no
+                    // hang-up, no half-close) it can only be an empty packet. After a hang-up,
+                    // data still queued behind it shows it was an empty packet; nothing queued
+                    // means the end. (Empty packets queued right before a hang-up count as the
+                    // end.)
+                    if !self.peer_hung_up()? {
+                        return Ok(Packet::Empty);
+                    }
+                    let mut probe = [0u8; 1];
+                    let flags = libc::MSG_PEEK | libc::MSG_DONTWAIT | libc::MSG_TRUNC;
+                    return match self.recv_flags(&mut probe, flags) {
+                        Ok(0) => Ok(Packet::Eof),
+                        Ok(_) => Ok(Packet::Empty),
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(Packet::Eof),
+                        Err(e) if e.raw_os_error() == Some(libc::ECONNRESET) => Ok(Packet::Eof),
+                        Err(e) => Err(e),
+                    };
                 }
                 Ok(n) => return Ok(Packet::Data(n)),
                 // The peer vanished: the same as a close.
@@ -265,14 +275,14 @@ impl Endpoint {
     fn peer_hung_up(&self) -> io::Result<bool> {
         let mut p = libc::pollfd {
             fd: self.fd.as_raw_fd(),
-            events: libc::POLLIN,
+            events: libc::POLLIN | libc::POLLRDHUP,
             revents: 0,
         };
         loop {
             // SAFETY: one valid pollfd.
             let r = unsafe { libc::poll(&mut p, 1, 0) };
             if r >= 0 {
-                return Ok(p.revents & (libc::POLLHUP | libc::POLLERR) != 0);
+                return Ok(p.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLRDHUP) != 0);
             }
             let e = io::Error::last_os_error();
             if e.kind() != io::ErrorKind::Interrupted {
@@ -537,6 +547,44 @@ mod tests {
         drop(a);
         assert_eq!(b.recv().unwrap(), Event::Closed);
         assert_eq!(b.recv().unwrap(), Event::Closed);
+    }
+
+    #[test]
+    fn empty_packet_then_data_then_close_delivers_the_data() {
+        let (a, mut b) = pair();
+        raw_empty_packet(&a);
+        a.send_packet(&header(1, 2)).unwrap();
+        a.send_packet(b"hi").unwrap();
+        drop(a);
+        assert_eq!(
+            b.recv().unwrap(),
+            Event::Message {
+                kind: 1,
+                contents: "hi".into()
+            }
+        );
+        assert_eq!(b.recv().unwrap(), Event::Closed);
+    }
+
+    #[test]
+    fn half_shut_peer_is_a_close_and_does_not_spin() {
+        let (a, mut b) = pair();
+        // SAFETY: shutdown on our own socket.
+        assert_eq!(
+            unsafe { libc::shutdown(a.fd.as_raw_fd(), libc::SHUT_WR) },
+            0
+        );
+        let t = std::thread::spawn(move || {
+            assert_eq!(b.recv().unwrap(), Event::Closed);
+            assert_eq!(b.recv().unwrap(), Event::Closed);
+        });
+        let start = std::time::Instant::now();
+        while !t.is_finished() {
+            assert!(start.elapsed().as_secs() < 5, "recv does not return");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        t.join().unwrap();
+        drop(a);
     }
 
     #[test]
