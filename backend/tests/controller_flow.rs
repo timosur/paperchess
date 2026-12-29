@@ -114,7 +114,6 @@ impl Backend {
             .env("PAPERCHESS_USB_ROLE", dir.0.join("role"))
             .env("PAPERCHESS_USB_SYSFS", dir.0.join("sys"))
             .env("PAPERCHESS_USB_DEVFS", dir.0.join("dev"))
-            .env("PAPERCHESS_BOARD_WAIT_MS", "300")
             .env("FAKE_ENGINE_PIDFILE", dir.0.join("engine.pid"))
             .env_remove("PAPERCHESS_PARENT")
             .env_remove("PAPERCHESS_FAKE_BOARD")
@@ -134,6 +133,10 @@ impl Backend {
             }
         }
         // A test that plays a board makes the file first; the backend reads its reports from it.
+        // Short where a test waits for the board to give up; long where a loaded machine must
+        // not make the board time out while it is being played.
+        let wait = if dir.0.join("board.in").exists() { "5000" } else { "300" };
+        cmd.env("PAPERCHESS_BOARD_WAIT_MS", wait);
         if dir.0.join("board.in").exists() {
             cmd.env("PAPERCHESS_FAKE_BOARD", dir.0.join("board.in"));
         }
