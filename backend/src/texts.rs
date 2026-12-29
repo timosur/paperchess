@@ -67,5 +67,13 @@ pub fn board_differs(squares: &[String]) -> String {
     )
 }
 
+// ---- Lichess: the network ----
+
+/// Any failure to reach Lichess (no connection, a redirect, a refused request).
+pub const LICHESS_UNREACHABLE: &str = "Could not reach Lichess.";
+/// The TLS handshake failed because the tablet's date is outside the certificate's dates.
+pub const LICHESS_CLOCK_WRONG: &str =
+    "The tablet's date or time looks wrong. Lichess cannot be reached.";
+
 #[cfg(test)]
 mod tests;
