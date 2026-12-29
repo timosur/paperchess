@@ -189,8 +189,9 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   the recorded position and encode of square a2 (spec scenarios "Position decode", "LED
   encode test").
 - [x] 7.2 Implement the move-recognition state machine: stable = same position in 3
-  consecutive reports; a candidate is judged only when its piece count equals the last
-  accepted position's count or is exactly one lower (piece-in-the-air rule); cumulative diff
+  consecutive reports; a position with one or two pieces removed and nothing else changed is a
+  piece in the air and is not judged (every other unexplained position is a mismatch after one
+  second); cumulative diff
   against the last accepted position for simple moves, captures in either order, castling
   king- or rook-first, en passant; unit-test each from recorded report sequences, including a
   piece held in the air (no move, no mismatch text) (spec scenarios "Simple move on the

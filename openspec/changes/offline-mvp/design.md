@@ -247,15 +247,13 @@ h8…a1, values 0–12 (`docs/chessnut-air.md`). One reading can briefly miss a 
 briefly missed a rook"), so:
 
 - **Stable** = the same decoded position in **3 consecutive reports** (≈300 ms at 10/s).
-- **A piece in the air is not judged.** A candidate position is only judged when its piece
-  count equals the last accepted position's count, or is exactly one lower (a capture in
-  progress). In the code the "in the air" case is exactly
-  "the accepted position with one or two pieces removed and nothing else changed" (a capture
-  with both pieces in hand, en passant, castling with king and rook in hand): it is never
-  judged, however long it lasts. Every other position that no legal move explains (also one
-  with other piece counts, as after a take back or when the board is connected mid-game) is a
-  mismatch after the delay below. While a piece is held above the board longer than the stability window, no move
-  is played and no mismatch text is shown — no screen update mid-move.
+- **A piece in the air is not judged.** A position that is the last accepted position with one
+  or two pieces removed and nothing else changed (nothing added, moved or replaced) is a piece,
+  or two, in the hand (a capture with both pieces lifted, en passant, a castle with king and
+  rook in hand): it is never judged, however long it lasts, and no mismatch text is shown, so
+  there is no screen update mid-move. Every other position that no legal move explains (also
+  one with other piece counts, as after a take back or when the board is connected mid-game)
+  is a mismatch after the delay below: one second.
 - The machine diffs each judged position against the **last accepted position** (not the
   previous report), so intermediate reports never lose information:
   - **Simple move**: one piece changed square → one legal move → play it.
@@ -491,7 +489,7 @@ holds no chess rules and no status texts: it draws what the state message says.
   `status` (the whole status-line text, shown as is) ·
   `notice` (string, may be empty: the save-failure text while saves fail. It is **not** part of
   `status`: the frontend shows it on a second line under the status, in the 130 px status area
-  (the status then keeps one line), so a failed save is visible together with any status such as
+  (the status keeps its two lines; the notice takes a 44 px strip under them), so a failed save is visible together with any status such as
   a game-over text) ·
   `engine` (`"idle"|"thinking"|"stopped"`) · `board` (`"disconnected"|"connecting"|"connected"`) ·
   `boardWait` (`"none"|"makeMove"|"mismatch"`) and `mismatchSquares` (square names, at most 64)
@@ -556,8 +554,8 @@ For the board member (with recommendations; none blocks the plan):
 3. **Promotion default**: pawn left on the last rank becomes a queen, changeable on screen by
    replacing the last move and restarting the engine's search (decision 5) — recommended over
    blocking until the user places a piece.
-4. **Piece-in-the-air rule**: positions are judged only when the piece count is unchanged or
-   one lower (a capture), and the mismatch text waits one second (decision 5) — recommended;
+4. **Piece-in-the-air rule**: one or two pieces removed and nothing else changed are not
+   judged; every other unexplained position is a mismatch after one second (decision 5) — recommended;
    it trades a slower mismatch report for a screen that never updates mid-move.
 5. **Save rotation**: `save.prev` is rotated on every save (decision 7) — recommended; it
    guarantees the fallback is exactly one save older at the cost of one rename per move.
