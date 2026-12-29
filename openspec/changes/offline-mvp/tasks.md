@@ -242,7 +242,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   `prctl` → the exit path runs; socket-close and `-1` each trigger the same path; no orphan
   and no engine leak on any of them (spec scenarios "Backend killed", "App closed from the
   AppLoad UI", "Wrapper is killed" — the signal half of packaging).
-- [ ] 8.4 Implement Stockfish-move lights and the pending-state interlocks: light from/to
+- [x] 8.4 Implement Stockfish-move lights and the pending-state interlocks: light from/to
   squares via `0a 08` + 8 bytes when the engine move is played, clear when the board matches
   the post-move position; while the lights are pending the old board position is expected,
   not a mismatch, and the status reads `Make Stockfish's move on the board`; a take back
@@ -250,11 +250,11 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   report streams (spec scenarios "Lights stay until the reply is played", "Lights cleared on
   board change", "Old position with lights is not a mismatch", "Take back with the board
   connected" — the lights half).
-- [ ] 8.5 Implement the connection lifecycle: send `21 01 00` and repeat until positions
+- [x] 8.5 Implement the connection lifecycle: send `21 01 00` and repeat until positions
   arrive, parse battery report `2a`, treat any device error as disconnect (write `gadget`,
   set the disconnected status); unit-test with a fake device from recorded streams (spec
   scenarios "Board is not connected…" path via "Board unplugged").
-- [ ] 8.6 Wire the board into the controller: connect the `BoardDevice` (8.1) and the
+- [x] 8.6 Wire the board into the controller: connect the `BoardDevice` (8.1) and the
   recognition state machine (sections 7.2–7.4) to the controller loop — accepted board moves
   go to the game, events go to the frontend; integration test through the endpoint with a
   fake device driven by recorded streams: connect → board move accepted → engine reply →

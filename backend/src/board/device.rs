@@ -623,3 +623,115 @@ impl DeviceOpener for FakeOpener {
         }
     }
 }
+
+// ---- a board played from a file, for the tests of the whole backend ----
+
+/// `PAPERCHESS_FAKE_BOARD=<file>` makes the backend use a board that is read from a text file
+/// instead of usbfs: each line is one report in hex (`ERR` makes the next read fail, as a pulled
+/// cable does), read in order as the test appends them; what is written to the board is
+/// appended to `<file>.out`, one hex line per message. It exists so that a test can drive the
+/// real binary through its socket without a board; set by hand, it only makes the app read a
+/// file the user chose: harmless, and it reaches no USB device.
+pub struct FileOpener {
+    path: PathBuf,
+    /// How far the file was consumed, kept across connections.
+    consumed: std::rc::Rc<std::cell::Cell<u64>>,
+}
+
+impl FileOpener {
+    pub fn new(path: impl Into<PathBuf>) -> FileOpener {
+        FileOpener {
+            path: path.into(),
+            consumed: Default::default(),
+        }
+    }
+
+    /// The opener of `PAPERCHESS_FAKE_BOARD`, when it is set.
+    pub fn from_env() -> Option<FileOpener> {
+        std::env::var_os("PAPERCHESS_FAKE_BOARD")
+            .filter(|v| !v.is_empty())
+            .map(FileOpener::new)
+    }
+}
+
+impl DeviceOpener for FileOpener {
+    fn open(&mut self) -> Result<Box<dyn BoardDevice>, DeviceError> {
+        if !self.path.is_file() {
+            return Err(DeviceError::bare(Step::Lookup));
+        }
+        Ok(Box::new(FileDevice {
+            path: self.path.clone(),
+            consumed: self.consumed.clone(),
+            closed: false,
+        }))
+    }
+}
+
+struct FileDevice {
+    path: PathBuf,
+    consumed: std::rc::Rc<std::cell::Cell<u64>>,
+    closed: bool,
+}
+
+fn from_hex(line: &str) -> Option<Vec<u8>> {
+    let line = line.trim();
+    if line.len() % 2 != 0 {
+        return None;
+    }
+    (0..line.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(line.get(i..i + 2)?, 16).ok())
+        .collect()
+}
+
+impl BoardDevice for FileDevice {
+    fn poll_fd(&self) -> Option<RawFd> {
+        None
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<(), DeviceError> {
+        use std::io::Write;
+        if self.closed {
+            return Err(DeviceError::bare(Step::Write));
+        }
+        let mut out = self.path.clone().into_os_string();
+        out.push(".out");
+        let line: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(out)
+            .and_then(|mut f| writeln!(f, "{line}"))
+            .map_err(|e| DeviceError::new(Step::Write, e))
+    }
+
+    fn read_report(&mut self) -> Result<Option<Vec<u8>>, DeviceError> {
+        use std::io::{Read, Seek, SeekFrom};
+        if self.closed {
+            return Err(DeviceError::bare(Step::Reap));
+        }
+        let mut file =
+            std::fs::File::open(&self.path).map_err(|e| DeviceError::new(Step::Reap, e))?;
+        file.seek(SeekFrom::Start(self.consumed.get()))
+            .map_err(|e| DeviceError::new(Step::Reap, e))?;
+        let mut rest = Vec::new();
+        file.take(64 * 1024)
+            .read_to_end(&mut rest)
+            .map_err(|e| DeviceError::new(Step::Reap, e))?;
+        // Only whole lines: the test may be in the middle of writing one.
+        let Some(end) = rest.iter().position(|&b| b == b'\n') else {
+            return Ok(None);
+        };
+        self.consumed.set(self.consumed.get() + end as u64 + 1);
+        let line = String::from_utf8_lossy(&rest[..end]);
+        if line.trim() == "ERR" {
+            return Err(DeviceError::bare(Step::Reap));
+        }
+        // A line that is no hex is skipped, as a damaged report would be.
+        Ok(Some(from_hex(&line).unwrap_or_default()))
+    }
+
+    fn close(&mut self) {
+        self.closed = true;
+    }
+}

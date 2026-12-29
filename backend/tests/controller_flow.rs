@@ -117,6 +117,7 @@ impl Backend {
             .env("PAPERCHESS_BOARD_WAIT_MS", "300")
             .env("FAKE_ENGINE_PIDFILE", dir.0.join("engine.pid"))
             .env_remove("PAPERCHESS_PARENT")
+            .env_remove("PAPERCHESS_FAKE_BOARD")
             .env("PAPERCHESS_DATA_DIR", dir.0.join("data"))
             .env("PAPERCHESS_MOVETIME_MS", movetime_ms.to_string())
             .stdin(Stdio::null());
@@ -131,6 +132,10 @@ impl Backend {
                 cmd.env("PAPERCHESS_ENGINE", DEFAULT_ENGINE_PATH)
                     .env_remove("PAPERCHESS_ENGINE_ARG");
             }
+        }
+        // A test that plays a board makes the file first; the backend reads its reports from it.
+        if dir.0.join("board.in").exists() {
+            cmd.env("PAPERCHESS_FAKE_BOARD", dir.0.join("board.in"));
         }
         if let Some(d) = delay {
             cmd.env("FAKE_ENGINE_DELAY", d);
@@ -726,4 +731,145 @@ fn a_parent_that_is_gone_at_start_runs_the_exit_path_at_once() {
     };
     assert_eq!(code, Some(0));
     assert_eq!(role(&dir), "gadget");
+}
+
+// ---- the board, played from a file (tasks 8.4–8.6) ----
+//
+// The backend reads the board's reports from `PAPERCHESS_FAKE_BOARD` (a file the test appends
+// hex lines to, see `FileOpener`) and records what it writes to the board in `<file>.out`.
+// Chosen over an in-process test of the controller so that the real binary, its socket, its
+// loop and its exit path are all exercised; the in-process tests of the controller are in
+// `controller/tests.rs`.
+
+use paperchess::board::position::{board_from_placement, encode_leds, encode_report};
+
+const START_POSITION: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+const AFTER_E4: &str = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR";
+const AFTER_E5: &str = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR";
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The board reports `placement` `n` times.
+fn board_shows(dir: &Dir, placement: &str, n: usize) {
+    use std::io::Write;
+    let report = hex(&encode_report(&board_from_placement(placement).unwrap()));
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(dir.0.join("board.in"))
+        .unwrap();
+    for _ in 0..n {
+        writeln!(file, "{report}").unwrap();
+    }
+}
+
+fn board_line(dir: &Dir, line: &str) {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(dir.0.join("board.in"))
+        .unwrap();
+    writeln!(file, "{line}").unwrap();
+}
+
+/// What the backend wrote to the board, one hex string per message.
+fn board_written(dir: &Dir) -> Vec<String> {
+    std::fs::read_to_string(dir.0.join("board.in.out"))
+        .map(|t| t.lines().map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+fn leds(squares: &[&str]) -> String {
+    let squares: Vec<shakmaty::Square> = squares.iter().map(|s| s.parse().unwrap()).collect();
+    hex(&encode_leds(&squares))
+}
+
+// Spec scenarios "Simple move on the board" (end to end), "Lights stay until the reply is
+// played", "Old position with lights is not a mismatch", "Lights cleared on board change",
+// "Board unplugged"
+#[test]
+fn a_game_on_the_board_from_the_first_move_to_the_cable_pulled() {
+    let dir = Dir::new("board-flow");
+    std::fs::write(dir.0.join("board.in"), "").unwrap();
+    let mut b = Backend::start(&dir, Kind::Fake, 100, None);
+    new_game(&mut b, "white");
+    let s = b.ask(json!({"cmd": "connectBoard"}));
+    assert_eq!(s["status"], "Connecting to the board…");
+    board_shows(&dir, START_POSITION, 3);
+    let s = b.until(|s| s["board"] == "connected");
+    assert_eq!(s["status"], "");
+    assert_eq!(role(&dir), "host");
+    // The user moves e2-e4 on the board: played, saved, answered by the engine.
+    board_shows(&dir, AFTER_E4, 3);
+    let s = b.until(|s| s["moves"].as_array().unwrap().len() == 2);
+    assert_eq!(moves(&s), ["e4", "e5"]);
+    assert_eq!(s["boardWait"], "makeMove");
+    assert_eq!(s["status"], "Make Stockfish's move on the board");
+    let written = board_written(&dir);
+    assert_eq!(
+        written[0],
+        hex(&[0x21, 0x01, 0x00]),
+        "the start message first"
+    );
+    assert_eq!(written.last().unwrap(), &leds(&["e7", "e5"]));
+    // The board still shows the old position for a long time: no mismatch.
+    board_shows(&dir, AFTER_E4, 30);
+    let s = b.state();
+    assert_eq!(s["boardWait"], "makeMove");
+    assert_eq!(s["mismatchSquares"], json!([]));
+    // The user makes the engine's move: the lights go out.
+    board_shows(&dir, AFTER_E5, 3);
+    let s = b.until(|s| s["boardWait"] == "none");
+    assert_eq!(s["status"], "");
+    assert_eq!(board_written(&dir).last().unwrap(), &leds(&[]));
+    // The game was saved after the board's move: a restart has it.
+    // The cable is pulled: gadget, the text, and touch play still works.
+    board_line(&dir, "ERR");
+    let s = b.until(|s| s["board"] == "disconnected");
+    assert_eq!(s["status"], "Board is not connected. Touch play works.");
+    assert_eq!(role(&dir), "gadget");
+    let s = play(&mut b, "g1", "f3");
+    assert_eq!(moves(&s).len(), 3);
+    assert_eq!(b.close(), 0);
+    // The saved game comes back at the next start.
+    let mut b = Backend::start(&dir, Kind::Fake, 100, None);
+    assert_eq!(moves(&b.state()).len(), 3);
+}
+
+// Spec scenario "Play with no board ever connected": the flows above run with no board file.
+#[test]
+fn with_no_board_the_state_says_so_and_nothing_is_written() {
+    let dir = Dir::new("no-board");
+    let mut b = Backend::start(&dir, Kind::Fake, 100, None);
+    let s = new_game(&mut b, "white");
+    assert_eq!(s["board"], "disconnected");
+    assert_eq!(s["boardWait"], "none");
+    assert_eq!(s["status"], "Board is not connected. Touch play works.");
+    play(&mut b, "e2", "e4");
+    let s = b.until(|s| s["moves"].as_array().unwrap().len() == 2);
+    assert_eq!(s["notice"], "");
+    assert!(board_written(&dir).is_empty());
+}
+
+#[test]
+fn the_events_arrive_as_type_3_messages() {
+    let dir = Dir::new("events");
+    let mut b = Backend::start(&dir, Kind::Fake, 100, None);
+    new_game(&mut b, "white");
+    play(&mut b, "e2", "e4");
+    // Read the raw stream until the engine's event shows.
+    let end = Instant::now() + Duration::from_secs(10);
+    let mut seen = Vec::new();
+    while Instant::now() < end {
+        match b.ep().recv() {
+            Ok(Event::Message { kind: 3, contents }) => {
+                seen.push(serde_json::from_str::<Value>(&contents).unwrap());
+                break;
+            }
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    assert_eq!(seen, [json!({"event": "engineMoved", "move": "e5"})]);
 }

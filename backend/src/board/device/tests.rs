@@ -457,3 +457,43 @@ fn the_fake_opener_hands_out_devices_in_turn() {
     assert!(opener.open().is_ok());
     assert_eq!(opener.opened, 1);
 }
+
+// ---- the board played from a file ----
+
+#[test]
+fn a_file_board_reads_whole_lines_in_order_and_records_writes() {
+    let t = Tree::new();
+    let path = t.0.join("board.in");
+    let mut opener = FileOpener::new(&path);
+    assert_eq!(
+        opener.open().err().unwrap().step,
+        Step::Lookup,
+        "no file, no board"
+    );
+    fs::write(&path, "0102\nzz\n").unwrap();
+    let mut device = opener.open().unwrap();
+    assert_eq!(device.read_report().unwrap(), Some(vec![1, 2]));
+    assert_eq!(
+        device.read_report().unwrap(),
+        Some(vec![]),
+        "not hex: an empty report"
+    );
+    assert_eq!(device.read_report().unwrap(), None);
+    // A line that is not finished yet is not read.
+    fs::write(&path, "0102\nzz\n0304").unwrap();
+    assert_eq!(device.read_report().unwrap(), None);
+    fs::write(&path, "0102\nzz\n0304\nERR\n").unwrap();
+    assert_eq!(device.read_report().unwrap(), Some(vec![3, 4]));
+    assert_eq!(device.read_report().unwrap_err().step, Step::Reap);
+    device.write(&[0x0a, 0x08]).unwrap();
+    device.write(&[0x21]).unwrap();
+    assert_eq!(
+        fs::read_to_string(t.0.join("board.in.out")).unwrap(),
+        "0a08\n21\n"
+    );
+    // A new connection goes on where the old one stopped.
+    device.close();
+    assert!(device.write(&[1]).is_err());
+    let mut again = opener.open().unwrap();
+    assert_eq!(again.read_report().unwrap(), None);
+}

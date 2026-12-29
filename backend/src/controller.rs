@@ -146,9 +146,12 @@ impl Controller {
     /// Restore the saved game (or start a new one) and start the engine when the game needs it.
     /// Call it on the thread that will run the loop.
     pub fn new(settings: Settings) -> Controller {
-        let opener = Box::new(UsbfsOpener {
-            paths: settings.usb.clone(),
-        });
+        let opener: Box<dyn DeviceOpener> = match crate::board::device::FileOpener::from_env() {
+            Some(file) => Box::new(file),
+            None => Box::new(UsbfsOpener {
+                paths: settings.usb.clone(),
+            }),
+        };
         Controller::with_opener(settings, opener)
     }
 

@@ -296,6 +296,17 @@ briefly missed a rook"), so:
   symmetric); the decode/encode unit test (task 7.1) fixes the encoding and Manual check 10.5
   lights **a2 only** to confirm it.
 
+As built (tasks 8.4–8.6): when the engine's move is played and a board is connected, the
+recognizer is told to expect it (`expect_engine_move`): the board showing the position before
+it is expected (status `Make Stockfish's move on the board`, `boardWait` `"makeMove"`), no board
+move is read, the position after it ends the wait and the lights go out, any other position is a
+mismatch against the position to reach (a castle with a piece in the hand is held, as for the
+user). A move played on the screen, a take back, a new game, a resignation or a corrected
+promotion puts the lights out and re-anchors the recognizer on the game; the board then shows a
+mismatch until it is moved to match. A device error, also when writing the lights, is a
+disconnect. The positions the board reports are read in the controller's loop on the same
+thread, at most 64 per look.
+
 Re-anchoring (`Recognizer::reanchor`): after a take back, the engine's reply or a new game, and
 at the start (board just connected), the accepted position is the game's and the board must match
 it once before any board move is read; until then a board that shows another position is a
@@ -497,9 +508,12 @@ holds no chess rules and no status texts: it draws what the state message says.
   (the status keeps its two lines; the notice takes a 44 px strip under them), so a failed save is visible together with any status such as
   a game-over text) ·
   `engine` (`"idle"|"thinking"|"stopped"`) · `board` (`"disconnected"|"connecting"|"connected"`) ·
-  `boardWait` (`"none"|"makeMove"|"mismatch"`) and `mismatchSquares` (square names, at most 64)
-  (**reserved for sections 7–8**: the status text already says it; sent as `"none"` and `[]`
-  until then) ·
+  `boardWait` (`"none"|"makeMove"|"mismatch"`: the engine's move waits to be made on the board, or
+  the board shows what the game does not) and `mismatchSquares` (square names, at most 8 as
+  the recognizer lists them; `[]` unless `boardWait` is `"mismatch"`) — used since task 8.6; the
+  frontend does not draw them, the status text says it ·
+  `battery` (`{"percent","charging"}` of the board, or `null`; **reserved**, the frontend does not
+  use it) ·
   `gameInProgress` (bool: true when the game's status is `Playing` **and** either at least one
   ply was played or the engine is thinking or starting — a fresh game as Black, with the engine
   about to move, is in progress; a fresh game as White is not) ·
@@ -518,8 +532,9 @@ holds no chess rules and no status texts: it draws what the state message says.
   damaged-save text, promotion default text, board mismatch, "Make Stockfish's
   move on the board", thinking, connecting, not connected. Every text is a constant of the
   backend's `texts` module, which tests compare with the spec strings.
-- Type `3`, event: **reserved for sections 7–8**; section 6 sends none (the state carries
-  everything). The shapes: `{"event":"engineMoved","move":"e5"}` ·
+- Type `3`, event: sent since task 8.6, after the state they belong to; the state carries
+  everything and the frontend ignores them. `boardMoved` (a move read from the board),
+  `engineMoved` (the engine's move played), `gameOver` (the game ended). The shapes: `{"event":"engineMoved","move":"e5"}` ·
   `{"event":"boardMoved","move":"e4"}` · `{"event":"gameOver","text":"Checkmate — you win."}`.
 
 The frontend ignores messages of other types and bodies that are not a JSON object. The
