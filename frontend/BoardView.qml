@@ -97,7 +97,7 @@ Item {
             Piece {
                 anchors.fill: parent
                 piece: board.placement[square.name] || ""
-                onTextChanged: square.redraws++
+                onPieceChanged: square.redraws++
             }
 
             // A target: a dot on an empty square, a ring on a capture.

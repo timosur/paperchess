@@ -1,17 +1,15 @@
-// One chess piece, drawn as a Unicode chess glyph. This is the only place that knows how a piece
-// looks, so artwork can replace the glyphs later by changing this file alone.
+// One chess piece, drawn from its picture (piece-wK.png and so on, see "The pieces" in
+// docs/packaging.md). This is the only place that knows how a piece looks.
 import QtQuick
-import "Texts.js" as Texts
 
-Text {
+Image {
     id: root
 
     // The piece as a FEN letter: "K" white king, "p" black pawn, "" for nothing.
     property string piece: ""
 
-    text: Texts.glyphs[piece] || ""
-    color: "black"
-    font.pixelSize: 135
-    horizontalAlignment: Text.AlignHCenter
-    verticalAlignment: Text.AlignVCenter
+    // The colour is part of the file name: K.png and k.png are the same file on a Mac.
+    source: /^[KQRBNPkqrbnp]$/.test(piece) ? "piece-" + (piece === piece.toUpperCase() ? "w" : "b") + piece.toUpperCase() + ".png" : ""
+    // Centred at its stored size: scaling would blur the outlines.
+    fillMode: Image.Pad
 }

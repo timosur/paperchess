@@ -171,6 +171,14 @@ Apache-2.0) and the crates of `backend/Cargo.lock` (`shakmaty`, GPL-3.0-or-later
 `serde`, `serde_json` and their dependencies, MIT or Apache-2.0), at the commit named in `SOURCE`.
 
 Stockfish (GPL-3.0) is described in `stockfish/SOURCE`; its licence is `stockfish/Copying.txt`.
+
+## Chess pieces
+
+The pictures of the pieces in `resources.rcc` are the `cburnett` set by Colin M.L. Burnett,
+licensed GPL-2.0-or-later and used here under GPL-3.0 (`LICENSE`). They were rendered to PNG from
+the SVG files in `public/piece/cburnett/` of <https://github.com/lichess-org/lila> at commit
+`63d3e5025b18497003f2590959d7f00e48ebbd89`; those files are in `assets/pieces/` of the repository
+named in `SOURCE`.
 EOF
 } > "$out/THIRD_PARTY.md"
 

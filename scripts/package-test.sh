@@ -33,6 +33,10 @@ check_manifest() { # manifest
         || fail "manifest entry '$entry' is no file of frontend/"
 }
 
+# The twelve piece pictures (frontend/Piece.qml). A missing one would leave a square empty.
+pieces=
+for c in w b; do for p in K Q R B N P; do pieces="$pieces piece-$c$p.png"; done; done
+
 check_qrc() { # qrc
     # An alias with a folder or a test/stub name, or a file from a subfolder of frontend/.
     bad=$(grep -E 'alias="[^"]*(/|tests|stubs|AppLoad)|/frontend/[^/<]+/' "$1" | head -3)
@@ -42,6 +46,9 @@ check_qrc() { # qrc
         pass "the resource list holds no tests/ or stub files"
     fi
     grep -q 'alias="Main.qml"' "$1" && pass "the resource list has Main.qml" || fail "no Main.qml in the resource list"
+    for n in $pieces; do
+        grep -q "alias=\"$n\"" "$1" && pass "the resource list has $n" || fail "no $n in the resource list"
+    done
 }
 
 check_png() { # file
@@ -140,10 +147,10 @@ stockfish/stockfish'
         sub utf16 { my $s = shift; return join "", map { "\0" . $_ } split //, $s }
         my $bad = 0;
         for my $n ("tests", "stubs", "tst_", "AppLoad") { if (index($d, utf16($n)) >= 0) { print "FAIL: resources.rcc holds a name with $n\n"; $bad = 1 } }
-        for my $n ("Main.qml", "GameScreen.qml", "Backend.qml") { if (index($d, utf16($n)) < 0) { print "FAIL: resources.rcc lacks $n\n"; $bad = 1 } }
+        for my $n ("Main.qml", "GameScreen.qml", "Backend.qml", @ARGV[1..$#ARGV]) { if (index($d, utf16($n)) < 0) { print "FAIL: resources.rcc lacks $n\n"; $bad = 1 } }
         print "ok:   resources.rcc holds the app and no tests or stubs\n" unless $bad;
         exit $bad;
-    ' "$pkg/resources.rcc" || failures=$((failures + 1))
+    ' "$pkg/resources.rcc" $pieces || failures=$((failures + 1))
     # The licence and the source offer next to the engine.
     head -5 "$pkg/stockfish/Copying.txt" | grep -q 'GNU GENERAL PUBLIC LICENSE' \
         && grep -q 'Version 3, 29 June 2007' "$pkg/stockfish/Copying.txt" \
@@ -156,7 +163,8 @@ stockfish/stockfish'
         && pass "LICENSE is the GPL-3.0 text of the repository" || fail "LICENSE is not the repository's GPL-3.0 text"
     grep -Eq '^Commit +[0-9a-f]{40}(-dirty)?$' "$pkg/SOURCE" && grep -q '^Repository  *https://' "$pkg/SOURCE" \
         && pass "SOURCE names the repository and the commit" || fail "SOURCE does not name the repository and a commit"
-    for needle in glibc LGPL-2.1 libstdc++ libgcc "Runtime Library Exception" "apt-get source"; do
+    for needle in glibc LGPL-2.1 libstdc++ libgcc "Runtime Library Exception" "apt-get source" \
+        "Colin M.L. Burnett" cburnett "https://github.com/lichess-org/lila" 63d3e5025b18497003f2590959d7f00e48ebbd89 "GPL-2.0-or-later"; do
         grep -q "$needle" "$pkg/THIRD_PARTY.md" && pass "THIRD_PARTY.md names $needle" || fail "THIRD_PARTY.md lacks $needle"
     done
     cmp -s /usr/share/common-licenses/LGPL-2.1 "$pkg/licenses/LGPL-2.1.txt" && grep -q "GNU LESSER GENERAL PUBLIC LICENSE" "$pkg/licenses/LGPL-2.1.txt" \
