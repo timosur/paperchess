@@ -173,3 +173,35 @@ fn every_square_has_its_own_light() {
         assert!(seen.insert(leds));
     }
 }
+
+#[test]
+fn a_battery_report_has_a_percentage_and_a_charging_bit() {
+    assert_eq!(
+        decode_battery(&[0x2a, 0x02, 80, 0]),
+        Some(Battery {
+            percent: 80,
+            charging: false
+        })
+    );
+    assert_eq!(
+        decode_battery(&[0x2a, 0x02, 0x80 | 55, 0, 0, 0]),
+        Some(Battery {
+            percent: 55,
+            charging: true
+        })
+    );
+}
+
+#[test]
+fn bytes_that_are_no_battery_report_are_none() {
+    assert_eq!(decode_battery(&[]), None);
+    assert_eq!(decode_battery(&[0x2a, 0x02]), None);
+    assert_eq!(decode_battery(&[0x2a, 0x03, 50, 0]), None);
+    assert_eq!(decode_battery(&[0x2b, 0x02, 50, 0]), None);
+    assert_eq!(
+        decode_battery(&[0x2a, 0x02, 101, 0]),
+        None,
+        "not a percentage"
+    );
+    assert_eq!(decode_battery(&[0x2a, 0x02, 0x7f, 0]), None);
+}

@@ -1,5 +1,6 @@
 use super::*;
 use crate::board::device::{FakeDevice, FakeOpener, FakeState, Step};
+use crate::board::position::Battery;
 use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
@@ -280,4 +281,100 @@ fn only_a_batch_of_reports_is_read_per_look() {
         MAX_REPORTS_PER_POLL,
         "the rest waits for the next look"
     );
+}
+
+// ---- task 8.5: the connection lifecycle ----
+
+#[test]
+fn the_start_message_is_repeated_until_the_first_position_arrives() {
+    let role = Role::new("gadget");
+    let (mut link, opener) = link(&role, LONG);
+    link.set_start_repeat(Duration::from_millis(20));
+    link.connect();
+    let state = board(&opener);
+    link.poll(); // opened: the first start message
+    for _ in 0..2 {
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(!link.poll(), "silent so far");
+    }
+    assert_eq!(
+        state.lock().unwrap().written,
+        vec![START_SENDING.to_vec(); 3],
+        "silent at first: three start messages"
+    );
+    // It answers after the third.
+    state.lock().unwrap().reports.push_back(a_report());
+    assert!(link.poll());
+    assert_eq!(link.phase(), Phase::Connected);
+    assert_eq!(link.take_positions().len(), 1);
+    assert!(link.take_positions().is_empty());
+    // Once positions come, the start message is not repeated.
+    std::thread::sleep(Duration::from_millis(30));
+    link.poll();
+    assert_eq!(state.lock().unwrap().written.len(), 3);
+}
+
+#[test]
+fn a_battery_report_is_kept_also_when_it_comes_unasked() {
+    let role = Role::new("gadget");
+    let (mut link, opener) = link(&role, LONG);
+    link.connect();
+    let state = board(&opener);
+    assert_eq!(link.battery(), None);
+    state
+        .lock()
+        .unwrap()
+        .reports
+        .push_back(vec![0x2a, 0x02, 0x80 | 64, 0]);
+    link.poll();
+    assert_eq!(
+        link.battery(),
+        Some(Battery {
+            percent: 64,
+            charging: true
+        })
+    );
+    assert!(
+        matches!(link.phase(), Phase::Connecting { .. }),
+        "no position yet"
+    );
+    state.lock().unwrap().reports.push_back(a_report());
+    state
+        .lock()
+        .unwrap()
+        .reports
+        .push_back(vec![0x2a, 0x02, 63, 0]);
+    link.poll();
+    assert_eq!(
+        link.battery(),
+        Some(Battery {
+            percent: 63,
+            charging: false
+        })
+    );
+    link.disconnect();
+    assert_eq!(link.battery(), None, "forgotten with the connection");
+}
+
+#[test]
+fn a_failing_start_message_or_light_write_is_a_disconnect() {
+    let role = Role::new("gadget");
+    let (mut link, opener) = link(&role, LONG);
+    link.connect();
+    let state = board(&opener);
+    state.lock().unwrap().fail_next_write = Some(Step::Write);
+    link.poll(); // the first start message fails: the board is not usable
+    assert_eq!(link.phase(), Phase::Disconnected);
+    assert_eq!(role.get(), "gadget");
+
+    link.connect();
+    let state = board(&opener);
+    state.lock().unwrap().reports.push_back(a_report());
+    link.poll();
+    assert!(link.write(&[0x0a, 0x08]));
+    state.lock().unwrap().fail_next_write = Some(Step::Write);
+    assert!(!link.write(&[0x0a, 0x08]));
+    assert_eq!(link.phase(), Phase::Disconnected);
+    assert_eq!(role.get(), "gadget");
+    assert!(!link.write(&[1]), "no board, nothing written");
 }

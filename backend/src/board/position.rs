@@ -148,3 +148,26 @@ pub fn encode_leds(squares: &[Square]) -> [u8; LED_LENGTH] {
 pub fn board_from_placement(placement: &str) -> Option<Board> {
     Board::from_ascii_board_fen(placement.as_bytes()).ok()
 }
+
+/// The report ID of the battery level.
+pub const REPORT_BATTERY: u8 = 0x2a;
+
+/// The battery of the board, from a report `2a 02 <percent, bit 7 = charging> <reserved>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Battery {
+    pub percent: u8,
+    pub charging: bool,
+}
+
+/// The battery level of a report, or `None` when it is no battery report or the value is not a
+/// percentage.
+pub fn decode_battery(bytes: &[u8]) -> Option<Battery> {
+    let [REPORT_BATTERY, 0x02, level, ..] = *bytes else {
+        return None;
+    };
+    let percent = level & 0x7f;
+    (percent <= 100).then_some(Battery {
+        percent,
+        charging: level & 0x80 != 0,
+    })
+}

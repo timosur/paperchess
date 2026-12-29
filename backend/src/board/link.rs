@@ -10,14 +10,18 @@ use std::os::fd::RawFd;
 use std::time::{Duration, Instant};
 
 use super::device::{BoardDevice, DeviceError, DeviceOpener};
-use super::position::{decode_report, START_SENDING};
+use super::position::{decode_battery, decode_report, Battery, START_SENDING};
 use crate::usb_role::UsbRole;
+use shakmaty::Board;
 
 #[cfg(test)]
 mod tests;
 
 /// How long the board has to show up (found, opened and sending) after the user asked.
 pub const DEFAULT_BOARD_WAIT: Duration = Duration::from_secs(10);
+
+/// How often the start message is sent again while no position has arrived.
+pub const START_REPEAT: Duration = Duration::from_millis(500);
 
 /// The most reports read in one look at the board.
 pub const MAX_REPORTS_PER_POLL: usize = 64;
@@ -47,6 +51,12 @@ pub struct BoardLink {
     /// Writing `gadget` failed: tried again at most once a second until it works.
     gadget_pending: bool,
     last_gadget_try: Option<Instant>,
+    /// When the start message was last sent.
+    last_start: Option<Instant>,
+    /// Positions read and not yet taken.
+    positions: Vec<Board>,
+    battery: Option<Battery>,
+    start_repeat: Duration,
 }
 
 impl BoardLink {
@@ -62,9 +72,19 @@ impl BoardLink {
             host_failed: false,
             gadget_pending: false,
             last_gadget_try: None,
+            last_start: None,
+            positions: Vec::new(),
+            battery: None,
+            start_repeat: START_REPEAT,
         };
         link.gadget();
         link
+    }
+
+    /// Tests: a shorter time between start messages.
+    #[cfg(test)]
+    fn set_start_repeat(&mut self, every: Duration) {
+        self.start_repeat = every;
     }
 
     pub fn phase(&self) -> Phase {
@@ -132,6 +152,9 @@ impl BoardLink {
     /// goes back to `gadget`.
     pub fn disconnect(&mut self) {
         self.host_failed = false;
+        self.positions.clear();
+        self.battery = None;
+        self.last_start = None;
         self.release_device();
         self.gadget();
         self.phase = Phase::Disconnected;
@@ -187,7 +210,10 @@ impl BoardLink {
         if self.device.is_none() {
             match self.opener.open() {
                 Ok(mut device) => match device.write(&START_SENDING) {
-                    Ok(()) => self.device = Some(device),
+                    Ok(()) => {
+                        self.device = Some(device);
+                        self.last_start = Some(Instant::now());
+                    }
                     Err(e) => {
                         device.close();
                         self.fail(&e);
@@ -201,24 +227,43 @@ impl BoardLink {
                 }
             }
         }
+        let mut error = None;
+        let waiting_for_first = matches!(self.phase, Phase::Connecting { .. });
+        let repeat_due = self
+            .last_start
+            .is_none_or(|t| t.elapsed() >= self.start_repeat);
         if let Some(device) = self.device.as_mut() {
-            // 8.6 hands the reports to the recognizer; here they only show the board is alive.
+            // The start message is sent again until the first position arrives: a board that
+            // missed it stays silent.
+            if waiting_for_first && repeat_due {
+                match device.write(&START_SENDING) {
+                    Ok(()) => self.last_start = Some(Instant::now()),
+                    Err(e) => error = Some(e),
+                }
+            }
             // At most a batch per wake: a board that floods the loop cannot starve the screen.
             for _ in 0..MAX_REPORTS_PER_POLL {
+                if error.is_some() {
+                    break;
+                }
                 match device.read_report() {
                     Ok(Some(bytes)) => {
-                        // Only a report that decodes as a position shows the board is talking.
-                        if decode_report(&bytes).is_ok() {
+                        // Only a report that decodes as a position shows the board is talking;
+                        // the battery report comes when it likes.
+                        if let Ok(position) = decode_report(&bytes) {
                             self.phase = Phase::Connected;
+                            self.positions.push(position);
+                        } else if let Some(level) = decode_battery(&bytes) {
+                            self.battery = Some(level);
                         }
                     }
                     Ok(None) => break,
-                    Err(e) => {
-                        self.fail(&e);
-                        break;
-                    }
+                    Err(e) => error = Some(e),
                 }
             }
+        }
+        if let Some(e) = error {
+            self.fail(&e);
         }
         if let (Phase::Connecting { since }, Some(_)) = (self.phase, self.device.as_ref()) {
             if since.elapsed() >= self.wait {
@@ -227,6 +272,31 @@ impl BoardLink {
             }
         }
         self.phase != before
+    }
+
+    /// The positions the board reported since the last call, oldest first.
+    pub fn take_positions(&mut self) -> Vec<Board> {
+        std::mem::take(&mut self.positions)
+    }
+
+    /// The last battery level the board reported.
+    pub fn battery(&self) -> Option<Battery> {
+        self.battery
+    }
+
+    /// Send a message to the board (the lights). `false` when there is no board or the write
+    /// failed, which also disconnects it like any device error.
+    pub fn write(&mut self, bytes: &[u8]) -> bool {
+        let Some(device) = self.device.as_mut() else {
+            return false;
+        };
+        match device.write(bytes) {
+            Ok(()) => true,
+            Err(e) => {
+                self.fail(&e);
+                false
+            }
+        }
     }
 }
 
