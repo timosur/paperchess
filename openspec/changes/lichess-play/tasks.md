@@ -24,14 +24,14 @@ added requirements here). Task numbers are referred to from `design.md`.
   address (expects `303` to `/login`), `ftp://x/y` (expects `400`) and `javascript:alert(1)` (expects `403`), so the
   facts of design "Facts measured" can be re-checked; it is never part of `make check`. If a host is blocked, ask
   with `request_approval`, one host with the reason.
-- [ ] 0.2 A probe binary `backend/examples/lichess_probe.rs` (not shipped, built by the same toolchain, target and static flags as `make package` builds the release backend (`crt-static`, no other environment), so that the result holds for the release;  `cargo clippy --all-targets`
+- [ ] 0.2 A probe binary `backend/examples/lichess_probe.rs` (not shipped, built with the same toolchain, target and static flags as the current `make package` (the cross toolchain in the sandbox, not the Toltec image; `crt-static`, no other environment);  `cargo clippy --all-targets`
   covers it in `make check`). It prints one line per check: (a) the clock (`date`) and a TLS handshake plus
   `GET /api/puzzle/daily` to `lichess.org` with the bundled roots; (b) name resolution with the **libc** resolver
   and with a **first version of the own resolver** (a throwaway of about 80 lines, the real one is task 2.1);
   (c) a listener on `0.0.0.0:<port>` that prints each request line it gets and answers `Paperchess probe`, so a
   phone on Wi-Fi and a computer on the USB cable (`http://10.11.99.1:<port>/`) can be tried. It adds the
   dependencies of task 1.1 (it is the first user of them; 1.1 then only keeps them). `make check` passes.
-- [ ] 0.3 **Manual: M0 — the gate.** The probe result holds only for a build made exactly like the release (0.2); its libc-resolver result is not valid for any other build, and if the release moves to the Toltec image (open question 2 of the offline MVP) M0 is rerun there. Copy the probe to the tablet (`scp`), run it, and record the result in
+- [ ] 0.3 **Manual: M0 — the gate.** The probe result holds only for a build made like the current `make package` (0.2); its libc-resolver result is not valid for any other build, and M0 is rerun if the release build moves to the Toltec image (open question 2 of the offline MVP). Copy the probe to the tablet (`scp`), run it, and record the result in
   `docs/lichess-probe.md` (the tablet's date, the TLS result, libc resolution, own resolution, the listener
   reached from a phone over Wi-Fi, from a computer over USB). **Sections 2 (task 2.1) and 3 depend on it**, and
   the plan changes as in `design.md` decision 0: libc resolution works → drop task 2.1; both resolutions fail,
@@ -146,7 +146,7 @@ added requirements here). Task numbers are referred to from `design.md`.
   `increment`, `rated`, `startedAt`, `lockedFor`, `seenAt`; the pure `lock_limit` and `LockClock` (`advance(mono, wall)`, `restart(now)`, written at creation, every 5 minutes of lock time and at shutdown); the start-up rule (a locking marker keeps the controller out of offline mode; at the limit one `account/playing` deadline check with a 5 s timeout decides, see 6.2). Tests:
   `saved-game: The marker follows the game`, `A damaged marker`, `A crash while writing the marker`, `A lock that has
   ended`; `lichess-game: The lock limits` (table 30/80/140/70/270 min), `An old seeking marker at start`, `An expired
-  game marker at start, no network`, `The clock is behind and there is no network`, `The clock jumps forward` (the pure clock with injected times; the deadline outcome is finished in 6.2), `Time counted while the app runs`.
+  game marker at start, no network`, `The first state does not wait for the check` (a fake server that answers after 5 s: the first state message arrives within 200 ms, the result follows), `The clock is behind and there is no network`, `The clock jumps forward` (the pure clock with injected times; the deadline outcome is finished in 6.2), `Time counted while the app runs`.
 - [ ] 4.2 Engine rule and the save guard: `ensure_engine`/`settle`/`restart_engine`/`newGame` guarded by
   `mode == Offline && no locking marker`; entering `seek` or `puzzle` kills the engine and keeps the offline reply
   pending; leaving runs `settle()`; the startup path skips `settle()` while a locking marker exists; `shutdown()` and

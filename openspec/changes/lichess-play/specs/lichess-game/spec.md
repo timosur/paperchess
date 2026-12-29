@@ -277,6 +277,11 @@ A `game` marker SHALL lock offline play and the engine until the server confirms
 - **WHEN** the app starts with a `seeking` marker whose lock time is over 25 minutes, with no network
 - **THEN** one `account/playing` request fails, the marker is deleted, the offline game is shown with `The seek ended when the app closed.`, and the engine may run
 
+#### Scenario: The first state does not wait for the check
+
+- **WHEN** the app starts with a `game` marker and the `account/playing` check takes 5 s
+- **THEN** the first state message is sent at once with the locked or resume state, and the result of the check follows as a later state message
+
 #### Scenario: An expired game marker at start, no network
 
 - **WHEN** the app starts with a `game` marker of a 10+5 game whose lock time is over 80 minutes, with no network

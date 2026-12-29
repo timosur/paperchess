@@ -55,7 +55,7 @@ recorded as fixtures and tests (task 0.1), and a **probe binary** is run on the 
 
 | M0 result | Consequence |
 |---|---|
-| (build) | the probe is built **exactly like the release backend**: the same toolchain and the same static flags as `make package` (task 0.2), and its libc-resolver result is valid only for that build. A probe built against the sandbox glibc proves nothing about the release. If the release ever moves to the Toltec image (open question 2 of the offline MVP), the probe is rerun there |
+| (build) | the probe uses the same toolchain, target and static flags as the **current `make package`**, which builds the static backend with the cross toolchain in the sandbox, not in the Toltec image (task 0.2). Its libc-resolver result holds only for that build. M0 is rerun if the release build moves to the Toltec image (open question 2 of the offline MVP) |
 | TLS to `lichess.org` works with the bundled roots and the tablet's clock | none |
 | TLS fails because the date is wrong | no code change: the text `The tablet's date or time looks wrong. Lichess cannot be reached.` is the answer; sign-in waits for the user to fix the clock |
 | TLS fails with the bundled roots although the date is right | stop and ask: the tablet's own store (`rustls-native-certs`, a new dependency) or a bundled `lichess.org` pin become the options |
@@ -586,7 +586,7 @@ output for a fixed text and checks the finder patterns; `Manual:` M3 scans the r
   - **The lock ends when** (a) the server confirms the game has ended (the usual path), or (b)
     `lockedFor` has reached its limit **and the deadline check cannot confirm that the game is
     running**. The deadline check is one `GET /api/account/playing` (5 s timeout) made when the limit
-    is reached (while running, at the limit; at start, before anything else). If it lists the stored
+    is reached (while running, at the limit; at start, after the first state message; see the next point). If it lists the stored
     game, or the game stream answers `started`/`created`, the lock **stays**, the game is resumed as
     usual, and the check repeats every 10 minutes. If there is no token, no network, a `401`, any
     other error, or the game is not listed, the lock is released: the marker is deleted and the
@@ -594,6 +594,7 @@ output for a fixed text and checks the finder patterns; `Manual:` M3 scans the r
     that matches the seek (decision 9 adoption rules) and otherwise drops the marker.
     A game that really goes longer than the limit is kept by the check as long as Lichess lists it;
     with no network the app cannot know, which is the accepted cost.
+  - **The start-up check never delays the first screen.** At start the backend sends the first state message (the locked or resume state: `Resuming your Lichess game…` with the lock notice) **before** the check; the check runs afterwards and its result is a later state message. Until it resolves the screen shows that locked or resume state.
   - The notice after a release is `This Lichess game must have ended by now. Open lichess.org to see
     the result.` (`The seek ended when the app closed.` for a seeking marker); the marker is deleted
     (not kept to show a result later). At the limit while the app runs, the game screen shows the
