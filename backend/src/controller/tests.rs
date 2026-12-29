@@ -1236,6 +1236,56 @@ mod board_play {
         p.show(AFTER_E4, 3);
         assert_eq!(p.c.game().moves(), ["e4"], "and the move is still read");
     }
+
+    // The your-move text needs a board that has matched the game.
+    #[test]
+    fn the_your_move_text_waits_for_the_board_to_match_the_game() {
+        let dir = Dir::new();
+        let (device, state) = FakeDevice::new();
+        let mut opener = FakeOpener::new();
+        opener.devices.push_back(device);
+        fs::create_dir_all(&dir.0).unwrap();
+        let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
+        new_game(&mut c, "white", 11);
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        let mut p = Play {
+            c,
+            device: state,
+            dir,
+        };
+        // Connected, no position read yet.
+        assert_ne!(p.state()["status"], texts::YOUR_MOVE);
+        p.show(START, 1);
+        assert_ne!(
+            p.state()["status"],
+            texts::YOUR_MOVE,
+            "one report is not a match"
+        );
+        p.show(START, 3);
+        assert_eq!(p.state()["board"], "connected");
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE);
+        for _ in 0..30 {
+            p.show("rnbqkbnr/pppppppp/8/8/8/8/PPPP1PPP/RNBQKBNR", 1);
+            assert_eq!(p.state()["status"], texts::YOUR_MOVE, "a piece in the air");
+        }
+    }
+
+    #[test]
+    fn after_a_take_back_with_the_board_in_the_old_position_the_text_does_not_show() {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        p.engine_replied();
+        p.show(AFTER_E5, 3);
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE);
+        cmd(&mut p.c, json!({"cmd": "takeBack"}));
+        // The board still shows the old position: no your-move text, a few reports or many.
+        assert_ne!(p.state()["status"], texts::YOUR_MOVE);
+        p.show(AFTER_E5, 1);
+        assert_ne!(p.state()["status"], texts::YOUR_MOVE);
+        // The user puts the pieces back: the text returns.
+        p.show(START, 3);
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE);
+    }
 }
 
 #[test]

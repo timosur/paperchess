@@ -657,14 +657,19 @@ impl Controller {
         })
     }
 
-    /// The user can move now, and the board shows the game.
+    /// The user can move now, and the board has matched the game. Until it has (right after connect,
+    /// after a take back) the status stays empty: no text of the spec fits, and the mismatch text
+    /// comes by itself if the board does not match.
     fn users_turn_on_the_board(&self) -> bool {
         self.game.status() == Status::Playing
             && self.game.turn() == self.game.user()
             && self.game.engine() == EngineState::Idle
             && self.recognizer.as_ref().is_some_and(|r| {
-                // A piece in the air (settling) changes nothing on the screen.
-                !r.awaiting_engine_move() && !matches!(r.status(), BoardStatus::Mismatch(_))
+                // Synced: the board has matched the game since the last re-anchor, so a move can
+                // be read. A piece in the air (settling) changes nothing after that.
+                r.is_synced()
+                    && !r.awaiting_engine_move()
+                    && !matches!(r.status(), BoardStatus::Mismatch(_))
             })
     }
 
