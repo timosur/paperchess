@@ -49,14 +49,22 @@ check_png() { # file
         && pass "$(basename "$1") is a PNG" || fail "$1 is not a PNG"
 }
 
-# 32-bit little-endian ARM ELF: class 1 at byte 4, e_machine 0x28 at byte 18.
-check_arm32() { # file
-    h=$(head -c 20 "$1" | od -An -tx1 | tr -d ' \n')
-    case "$h" in
-        7f454c4601*) ;;
-        *) fail "$1 is not a 32-bit ELF"; return ;;
-    esac
-    [ "$(printf %s "$h" | cut -c37-40)" = 2800 ] && pass "$1 is a 32-bit ARM ELF" || fail "$1 is not ARM"
+# A static 32-bit little-endian ARM ELF with the EABI5 hard-float ABI: nothing to load but the
+# kernel (no NEEDED library, no program interpreter), so it does not depend on the tablet's libc.
+check_elf() { # file
+    command -v readelf >/dev/null 2>&1 || { fail "readelf is needed to check $1"; return; }
+    h=$(readelf -h "$1" 2>&1)
+    ok=1
+    echo "$h" | grep -q 'Class: *ELF32' || { fail "$1 is not a 32-bit ELF"; ok=0; }
+    echo "$h" | grep -q "little endian" || { fail "$1 is not little-endian"; ok=0; }
+    echo "$h" | grep -Eq 'Machine: *ARM$' || { fail "$1 is not ARM"; ok=0; }
+    echo "$h" | grep -q 'Version5 EABI' || { fail "$1 is not EABI5"; ok=0; }
+    echo "$h" | grep -q 'hard-float ABI' || { fail "$1 is not hard-float"; ok=0; }
+    if readelf -d "$1" 2>/dev/null | grep -q NEEDED; then
+        fail "$1 needs shared libraries: $(readelf -d "$1" | grep NEEDED | tr -s ' ' | tr '\n' ';')"; ok=0
+    fi
+    if readelf -l "$1" 2>/dev/null | grep -q INTERP; then fail "$1 has a program interpreter"; ok=0; fi
+    [ $ok -eq 1 ] && pass "$1 is a static 32-bit little-endian ARM EABI5 hard-float ELF"
 }
 
 mkdir_tmp() { tmp=$(mktemp -d "${TMPDIR:-/tmp}/paperchess-pkg.XXXXXX"); trap 'rm -rf "$tmp"' EXIT; }
@@ -87,7 +95,10 @@ case "$mode" in
 *)
     pkg=$mode
     [ -d "$pkg" ] || { echo "FAIL: no folder $pkg"; exit 1; }
-    want='backend/entry
+    want='LICENSE
+SOURCE
+THIRD_PARTY.md
+backend/entry
 backend/paperchess
 icon.png
 manifest.json
@@ -106,8 +117,8 @@ stockfish/stockfish'
     done
     check_manifest "$pkg/manifest.json"
     check_png "$pkg/icon.png"
-    check_arm32 "$pkg/backend/paperchess"
-    check_arm32 "$pkg/stockfish/stockfish"
+    check_elf "$pkg/backend/paperchess"
+    check_elf "$pkg/stockfish/stockfish"
     cmp -s backend/entry "$pkg/backend/entry" && pass "backend/entry is the wrapper of the repository" || fail "backend/entry differs"
     # The compiled resources: what is in resources.rcc, found in its name table (UTF-16BE).
     perl -e '
@@ -126,6 +137,15 @@ stockfish/stockfish'
     for needle in 'sf_19' 'edb0d9db6731067ec50ce619ff372b463bc4dd5d' 'make build ARCH=armv7' 'github.com/official-stockfish/Stockfish' 'nn-1a298aa575a0.nnue'; do
         grep -q "$needle" "$pkg/stockfish/SOURCE" && pass "stockfish/SOURCE names $needle" || fail "stockfish/SOURCE lacks $needle"
     done
+    # Paperchess's own licence and source note, and the notices for the linked libraries.
+    cmp -s LICENSE "$pkg/LICENSE" && head -5 "$pkg/LICENSE" | grep -q 'GNU GENERAL PUBLIC LICENSE' \
+        && pass "LICENSE is the GPL-3.0 text of the repository" || fail "LICENSE is not the repository's GPL-3.0 text"
+    grep -Eq '^Commit +[0-9a-f]{40}(-dirty)?$' "$pkg/SOURCE" && grep -q '^Repository  *https://' "$pkg/SOURCE" \
+        && pass "SOURCE names the repository and the commit" || fail "SOURCE does not name the repository and a commit"
+    for needle in glibc LGPL-2.1 libstdc++ libgcc "Runtime Library Exception" "apt-get source"; do
+        grep -q "$needle" "$pkg/THIRD_PARTY.md" && pass "THIRD_PARTY.md names $needle" || fail "THIRD_PARTY.md lacks $needle"
+    done
+    ! grep -q 'unknown' "$pkg/THIRD_PARTY.md" && pass "THIRD_PARTY.md has the library versions" || fail "THIRD_PARTY.md has an unknown version"
     # The net is embedded: the binary holds the network, so it is far bigger than the engine code.
     size=$(wc -c < "$pkg/stockfish/stockfish")
     [ "$size" -gt 90000000 ] && pass "the engine binary embeds the network ($size bytes)" || fail "the engine binary is small ($size bytes): no embedded net?"

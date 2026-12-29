@@ -158,8 +158,41 @@ case_start() {
     pass "the port is gadget at start"
 }
 
+# 7. SIGTERM straight after the start, possibly before the backend exists. The window is a few
+#    milliseconds wide and cannot be hit on cue (a shell has no hook between the trap and the
+#    child), so this runs the race many times: every run must end at gadget, with the wrapper
+#    gone and no backend left, whichever side of the window the signal fell. It never fails for
+#    timing, only for a wrong result.
+case_early_term() {
+    case=$tmp/early; mkdir -p "$case"; role=$case/role
+    i=0
+    while [ $i -lt 25 ]; do
+        i=$((i + 1))
+        printf host > "$role"
+        sock=$case/s$i.sock
+        env PAPERCHESS_USB_ROLE="$role" PAPERCHESS_DATA_DIR="$case/data" "$tmp/pkg/backend/entry" "$sock" > "$case/out" 2>&1 &
+        w=$!
+        pids="$pids $w"
+        # The trap is installed before the first gadget write: once the role reads gadget, a signal
+        # no longer kills the wrapper before it can answer. (A signal before that is covered by the
+        # backend's own start-time restore.)
+        n=0; while [ "$(cat "$role")" != gadget ] && [ $n -lt 400 ]; do n=$((n + 1)); sleep 0.005; done
+        kill -TERM "$w" 2>/dev/null
+        wait "$w"
+        [ "$(cat "$role")" = gadget ] || { fail "early term (run $i): the role is $(cat "$role")"; return; }
+        for c in /proc/[0-9]*/cmdline; do
+            if tr '\0' ' ' < "$c" 2>/dev/null | grep -q "$sock"; then
+                p=${c#/proc/}; p=${p%/cmdline}
+                wait_gone "$p" || { fail "early term (run $i): a process with $sock is left (pid $p)"; return; }
+            fi
+        done
+    done
+    pass "SIGTERM right after the start (25 runs) always ends at gadget with no process left"
+}
+
 case_panic
 case_backend_killed
+case_early_term
 case_wrapper_killed
 case_wrapper_term
 case_socket_closed

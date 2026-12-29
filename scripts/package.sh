@@ -53,6 +53,11 @@ fi
 [ "$(sha256sum "$net" | cut -d' ' -f1)" = "$NET_SHA256" ] \
     || { rm -f "$net"; die "the network $NET_NAME does not have the pinned sha256 $NET_SHA256; deleted, run again"; }
 
+# ---- one network only: a source that names a second one (a small net, say) needs a new pin ----
+nets=$(grep -rhoE 'nn-[0-9a-f]{12}\.nnue' "$src/src" --include=*.h --include=*.cpp | sort -u)
+[ "$nets" = "$NET_NAME" ] \
+    || die "the Stockfish source names networks other than $NET_NAME (found: $(echo $nets)); pin and fetch each one in scripts/package.sh"
+
 # ---- build Stockfish for the tablet (cached by the build command and the commit) ----
 engine=$cache/stockfish-armv7
 stamp="$SF_COMMIT $NET_SHA256 $SF_BUILD_ARGS"
@@ -66,10 +71,13 @@ if [ ! -x "$engine" ] || [ "$(cat "$engine.stamp" 2>/dev/null)" != "$stamp" ]; t
     printf '%s' "$stamp" > "$engine.stamp"
 fi
 
-# ---- the backend for the tablet ----
-echo "== building the backend ($TABLET, release)"
-(cd backend && cargo build --release --target "$TABLET")
-backend_bin=backend/target/$TABLET/release/paperchess
+# ---- the backend for the tablet: statically linked, like the engine ----
+# crt-static only here, in a target directory of its own: `make check` builds the same crate
+# dynamically and must not be rebuilt each time the other one is.
+echo "== building the backend ($TABLET, release, static)"
+(cd backend && RUSTFLAGS="-C target-feature=+crt-static" CARGO_TARGET_DIR="$root/build/target-package" \
+    cargo build --release --target "$TABLET")
+backend_bin=build/target-package/$TABLET/release/paperchess
 
 # ---- the compiled QML: only the app's own files ----
 build=$root/build
@@ -114,6 +122,57 @@ Stockfish is copyright the Stockfish developers (see AUTHORS in the source). Thi
 not change it.
 EOF
 chmod 644 "$out/stockfish/SOURCE"
+
+# ---- the licence and the source of Paperchess itself, and the third-party notices ----
+cp LICENSE "$out/LICENSE"
+commit=$(git rev-parse HEAD 2>/dev/null || echo unknown)
+[ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] || commit="$commit-dirty"
+REPO_URL=${PAPERCHESS_REPO_URL:-https://github.com/timosur/paperchess}
+cat > "$out/SOURCE" <<EOF
+Paperchess
+==========
+
+This folder was built from the Paperchess source (GPL-3.0, see LICENSE):
+
+Repository   $REPO_URL
+Commit       $commit
+Built with   make package (scripts/package.sh)
+
+The engine in stockfish/ has its own SOURCE file.
+EOF
+
+pkgv() { dpkg-query -W -f='${Version}' "$1" 2>/dev/null || echo unknown; }
+{
+cat <<'EOF'
+# Third-party software in this folder
+
+Both binaries (`backend/paperchess` and `stockfish/stockfish`) are statically linked with the
+libraries below, which come from the cross toolchain that built them (Debian
+`gcc-14-arm-linux-gnueabihf`). The corresponding source is the source of the Debian packages of
+the same versions (`apt-get source <source package>=<version>`, or <https://sources.debian.org>).
+
+| Library | Licence | Version (Debian binary package) | Source package |
+|---|---|---|---|
+EOF
+printf '| GNU C Library (glibc) | LGPL-2.1-or-later | %s (libc6-dev-armhf-cross) | glibc |\n' "$(pkgv libc6-dev-armhf-cross)"
+printf '| GNU C++ library (libstdc++) | GPL-3.0-or-later with the GCC Runtime Library Exception | %s (libstdc++-14-dev-armhf-cross) | gcc-14 |\n' "$(pkgv libstdc++-14-dev-armhf-cross)"
+printf '| GCC support library (libgcc) | GPL-3.0-or-later with the GCC Runtime Library Exception | %s (libgcc-14-dev-armhf-cross) | gcc-14 |\n' "$(pkgv libgcc-14-dev-armhf-cross)"
+cat <<'EOF'
+
+glibc is under the GNU Lesser General Public License 2.1 or later: you may relink the program
+with another version of the library; the object files and the build commands are reproducible from
+the sources named in `stockfish/SOURCE` and `SOURCE`. The Runtime Library Exception lets
+programs be linked with libstdc++ and libgcc under their own licence.
+
+The backend (`backend/paperchess`) is also linked with the Rust standard library (MIT or
+Apache-2.0) and the crates of `backend/Cargo.lock` (`shakmaty`, GPL-3.0-or-later; `libc`,
+`serde`, `serde_json` and their dependencies, MIT or Apache-2.0), at the commit named in `SOURCE`.
+
+Stockfish (GPL-3.0) is described in `stockfish/SOURCE`; its licence is `stockfish/Copying.txt`.
+EOF
+} > "$out/THIRD_PARTY.md"
+
+chmod 644 "$out/LICENSE" "$out/SOURCE" "$out/THIRD_PARTY.md"
 
 echo "== testing the package"
 scripts/package-test.sh "$out"
