@@ -174,7 +174,7 @@ TestCase {
                 "status": text
             }));
         compare(statusOf(screen), text);
-        // The longest status text fits the status area (two lines of 34 px in 90 px).
+        // The longest status text fits the status area (two lines of 34 px in the status area).
         const line = H.find(screen, "statusLine");
         verify(line.contentHeight <= line.height, line.contentHeight + " > " + line.height);
         verify(line.contentWidth <= line.width);
@@ -322,12 +322,11 @@ TestCase {
         compare(status.text, "Checkmate — you win.");
         verify(notice.visible);
         compare(notice.text, "The game could not be saved. Play continues.");
-        // Both fit in the 90 px status area, one under the other.
-        compare(status.height, 90);
-        verify(notice.y >= 40 && notice.y + notice.height <= 90);
-        verify(status.contentHeight <= 50, "the status is one line while a notice shows");
+        // Both fit in the 130 px status area, the notice in the strip under two lines.
+        compare(status.height, 130);
+        verify(notice.y >= 86 && notice.y + notice.height <= 130);
         verify(notice.contentWidth <= notice.width);
-        // Without a notice it goes away and the status may use two lines again.
+        // Without a notice it goes away.
         screen.backend.state = H.state({
                 "status": "Checkmate — you win."
             });
@@ -335,13 +334,19 @@ TestCase {
     }
 
     function test_the_longest_status_and_a_notice_both_fit() {
+        // The longest status the backend can send (eight squares), with a notice: the instruction at
+        // the end of the status is still there, whole.
+        const text = "Board and game do not match: a1, b1, c1, d1, e1, f1, g1, h1. Move the pieces to match, or play on the screen.";
         const screen = makeScreen(H.state({
-                "status": "Board and game do not match: e4, d5. Move the pieces to match, or play on the screen.",
+                "status": text,
                 "notice": "The game could not be saved. Play continues."
             }));
         const status = H.find(screen, "statusLine");
-        // One line, elided if need be: never over the notice.
-        verify(status.contentHeight <= 50);
-        verify(H.find(screen, "noticeLine").visible);
+        compare(status.text, text);
+        verify(!status.truncated, "the status must not be elided: Move the pieces to match…");
+        verify(status.contentHeight <= status.height - 44, status.contentHeight + " leaves no room for the notice");
+        const notice = H.find(screen, "noticeLine");
+        verify(notice.visible);
+        verify(notice.y >= status.contentHeight, "the notice starts under the status text");
     }
 }

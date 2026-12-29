@@ -106,7 +106,7 @@ TestCase {
         list.contentY = 0;
         compare(list.contentY, 0);
         compare(screen.y, 0);
-        compare(H.find(screen, "board").y, 90);
+        compare(H.find(screen, "board").y, 130);
         compare(H.find(screen, "move-1").text, "1. Nf3 Nf6");
     }
 

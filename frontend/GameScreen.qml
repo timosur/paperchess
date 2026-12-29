@@ -27,10 +27,10 @@ Rectangle {
             dismissedCorrection = "";
     }
 
-    readonly property int statusHeight: 90
+    readonly property int statusHeight: 130
     readonly property int boardSize: 1404
     readonly property int buttonRowHeight: 150
-    readonly property int moveListHeight: 228
+    readonly property int moveListHeight: 188
 
     width: 1404
     height: 1872
@@ -90,12 +90,12 @@ Rectangle {
         width: screen.width
         height: screen.statusHeight
         topPadding: 0
-        // With a notice the status keeps the upper half and the notice takes the lower one.
-        bottomPadding: screen.notice !== "" ? 40 : 0
+        // The status keeps its two lines; a notice takes the strip under them.
+        bottomPadding: screen.notice !== "" ? 44 : 0
         leftPadding: 24
         rightPadding: 24
         wrapMode: Text.WordWrap
-        maximumLineCount: screen.notice !== "" ? 1 : 2
+        maximumLineCount: 2
         elide: Text.ElideRight
         verticalAlignment: Text.AlignVCenter
         font.pixelSize: 34
@@ -109,9 +109,9 @@ Rectangle {
         objectName: "noticeLine"
         visible: screen.notice !== ""
         x: 0
-        y: screen.statusHeight - 40
+        y: screen.statusHeight - 44
         width: screen.width
-        height: 40
+        height: 44
         leftPadding: 24
         rightPadding: 24
         elide: Text.ElideRight
