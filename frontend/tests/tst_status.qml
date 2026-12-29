@@ -333,6 +333,21 @@ TestCase {
         verify(!notice.visible);
     }
 
+    // Both notices at once: `<save>  ·  <usb>`. It fits the strip on one line, whole.
+    function test_the_two_notices_joined_fit_the_strip() {
+        const joined = "The game could not be saved. Play continues.  ·  The USB port could not be switched.";
+        const screen = makeScreen(H.state({
+                "status": "Board is not connected. Touch play works.",
+                "notice": joined
+            }));
+        const notice = H.find(screen, "noticeLine");
+        verify(notice.visible);
+        compare(notice.text, joined);
+        verify(!notice.truncated, "both parts are fully visible");
+        verify(notice.contentWidth <= notice.width);
+        compare(notice.height, 44);
+    }
+
     function test_the_longest_status_and_a_notice_both_fit() {
         // The longest status the backend can send (eight squares), with a notice: the instruction at
         // the end of the status is still there, whole.
