@@ -627,3 +627,30 @@ fn a_move_the_game_refuses_changes_nothing() {
     assert!(!c.board_move(&board_move("zz", false)));
     assert_eq!(c.state(), before);
 }
+
+// ---- review N2: board moves are refused when the game does not want them ----
+
+#[test]
+fn a_board_move_while_the_engine_is_thinking_is_refused() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    mv(&mut c, "e2", "e4");
+    assert_eq!(c.state()["engine"], "thinking");
+    let before = c.state();
+    // Black's move: it is the engine's turn.
+    assert!(!c.board_move(&board_move("d7d5", false)));
+    assert!(!c.board_move(&board_move("e4e5", false)));
+    assert_eq!(c.state(), before);
+}
+
+#[test]
+fn a_board_move_after_the_game_is_over_is_refused() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    c.game = Game::from_fen(Color::White, 11, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
+    assert!(c.board_move(&board_move("a1a8", false)));
+    assert_eq!(c.state()["status"], texts::CHECKMATE_USER_WINS);
+    let before = c.state();
+    assert!(!c.board_move(&board_move("g6g7", false)));
+    assert_eq!(c.state(), before);
+}
