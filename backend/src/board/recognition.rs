@@ -9,8 +9,9 @@
 //!   down on a wrong square and then moved on, all end as one move from the accepted position.
 //! - The move is found among the game's legal moves: the one whose resulting position is the
 //!   board. No chess rules are written here.
-//! - **A piece in the air** (the accepted position minus exactly one piece) is not judged: no
-//!   move, no mismatch, however long it lasts.
+//! - **Pieces in the air** (the accepted position with one or two pieces taken off, nothing else
+//!   changed) are not judged: no move, no mismatch, however long it lasts. Two hands are two
+//!   pieces: a capture, en passant, a castle.
 //! - Any other position that no legal move explains is a **mismatch**, shown only after it
 //!   has been reported [`MISMATCH_REPORTS`] times in a row, so a move in progress never flashes
 //!   a text.
@@ -30,6 +31,12 @@ pub const STABLE_REPORTS: u32 = 3;
 /// Reports in a row of one unexplained position before it counts as a mismatch (about a second
 /// at ten reports a second).
 pub const MISMATCH_REPORTS: u32 = 10;
+/// How long a castle may be half made, in reports (about three seconds): a rook set down on its
+/// castling square is then played as a rook move, and a king on its castling square with the
+/// rook still in its corner becomes a mismatch.
+pub const CASTLE_HOLD_REPORTS: u32 = 30;
+/// The most pieces that may be off the board for it to count as "in the air".
+pub const MAX_IN_THE_AIR: usize = 2;
 /// The most squares a mismatch lists.
 pub const MAX_MISMATCH_SQUARES: usize = 8;
 
@@ -109,7 +116,24 @@ impl Recognizer {
     ///
     /// Returns the user's move when this report completes one. The accepted position is then the
     /// board as it is.
+    ///
+    /// A pawn on the first or last rank matches whatever piece of its colour the game has there
+    /// (a pawn left on the last rank, see [`BoardMove::queen_by_default`]): a pawn cannot stand
+    /// there legally, so this hides no real difference.
+    ///
+    /// When a position is given and the board is in sync, it is the position the recognizer has
+    /// accepted (checked in debug builds): the caller re-anchors after every change of the game.
     pub fn feed(&mut self, report: Board, position: Option<&Chess>) -> Option<BoardMove> {
+        let report = with_game_pieces_on_the_last_ranks(report, &self.accepted);
+        if !self.needs_sync {
+            if let Some(position) = position {
+                debug_assert_eq!(
+                    &with_game_pieces_on_the_last_ranks(self.accepted.clone(), position.board()),
+                    position.board(),
+                    "the accepted position is not the game's"
+                );
+            }
+        }
         if self.last.as_ref() == Some(&report) {
             self.run = self.run.saturating_add(1);
         } else {
@@ -132,9 +156,9 @@ impl Recognizer {
         if !self.needs_sync {
             if let Some(position) = position {
                 if let Some(found) = find_move(position, &report) {
-                    // A rook set down on its castling square is a rook move, and the first half of a
-                    // castle: give the king a second to follow before playing it.
-                    if found.starts_a_castle && self.run < MISMATCH_REPORTS {
+                    // A rook set down on its castling square is a rook move, and the first half
+                    // of a castle: give the king time to follow before playing it.
+                    if found.starts_a_castle && self.run < CASTLE_HOLD_REPORTS {
                         self.status = BoardStatus::Settling;
                         return None;
                     }
@@ -145,8 +169,13 @@ impl Recognizer {
                 }
             }
         }
-        // No legal move explains it.
-        self.status = if self.run >= MISMATCH_REPORTS {
+        // No legal move explains it. A king on its castling square with the rook still in its
+        // corner is a castle half made: it gets the long hold before it is a mismatch.
+        let delay = match position {
+            Some(p) if !self.needs_sync && king_first_castle(p, &report) => CASTLE_HOLD_REPORTS,
+            _ => MISMATCH_REPORTS,
+        };
+        self.status = if self.run >= delay {
             BoardStatus::Mismatch(differing_squares(&report, &self.accepted))
         } else {
             BoardStatus::Settling
@@ -164,7 +193,8 @@ pub fn status_text(status: &BoardStatus) -> Option<String> {
     }
 }
 
-/// `board` is `accepted` with exactly one piece taken off and nothing else changed.
+/// `board` is `accepted` with one or two pieces taken off and nothing else changed: no piece added
+/// or moved or replaced.
 fn in_the_air(board: &Board, accepted: &Board) -> bool {
     let mut missing = 0;
     for square in Square::ALL {
@@ -174,7 +204,7 @@ fn in_the_air(board: &Board, accepted: &Board) -> bool {
             _ => return false,
         }
     }
-    missing == 1
+    (1..=MAX_IN_THE_AIR).contains(&missing)
 }
 
 fn differing_squares(board: &Board, accepted: &Board) -> Vec<String> {
@@ -235,20 +265,61 @@ fn find_move(position: &Chess, board: &Board) -> Option<Found> {
 /// `m` moves a rook from its corner to the square it lands on when castling, and that castle is
 /// legal.
 fn starts_a_castle(legal: &shakmaty::MoveList, m: &Move) -> bool {
+    // `legal` is the game's own move list, so the castling rights are covered.
     let (Some(from), to) = (m.from(), m.to()) else {
         return false;
     };
     legal.iter().any(|c| match c {
-        Move::Castle { king, rook } if *rook == from => {
-            let file = if rook.file() > king.file() {
-                shakmaty::File::F
-            } else {
-                shakmaty::File::D
-            };
-            to == Square::from_coords(file, king.rank())
-        }
+        Move::Castle { king, rook } if *rook == from => to == castle_rook_square(*king, *rook),
         _ => false,
     })
+}
+
+/// `board` with every pawn on the first or last rank replaced by the piece of its colour that
+/// `reference` has on that square, when that is not a pawn.
+fn with_game_pieces_on_the_last_ranks(mut board: Board, reference: &Board) -> Board {
+    for square in Square::ALL {
+        if !matches!(
+            square.rank(),
+            shakmaty::Rank::First | shakmaty::Rank::Eighth
+        ) {
+            continue;
+        }
+        if let (Some(shown), Some(game)) = (board.piece_at(square), reference.piece_at(square)) {
+            if shown.role == Role::Pawn && game.role != Role::Pawn && shown.color == game.color {
+                board.set_piece_at(square, game);
+            }
+        }
+    }
+    board
+}
+
+/// The king stands on the square it would reach by castling, and its rook is still in its corner,
+/// and that castle is legal: the user is castling and has moved the king first.
+fn king_first_castle(position: &Chess, board: &Board) -> bool {
+    position.legal_moves().iter().any(|m| {
+        let Move::Castle { king, rook } = m else {
+            return false;
+        };
+        let mut half = after(position, m).board().clone();
+        let rook_square = castle_rook_square(*king, *rook);
+        let Some(piece) = half.piece_at(rook_square) else {
+            return false;
+        };
+        half.discard_piece_at(rook_square);
+        half.set_piece_at(*rook, piece);
+        &half == board
+    })
+}
+
+/// Where the rook lands when this castle is made.
+fn castle_rook_square(king: Square, rook: Square) -> Square {
+    let file = if rook.file() > king.file() {
+        shakmaty::File::F
+    } else {
+        shakmaty::File::D
+    };
+    Square::from_coords(file, king.rank())
 }
 
 fn after(position: &Chess, m: &Move) -> Chess {

@@ -74,8 +74,15 @@ is not played.
 
 - **WHEN** the user moves a rook to the square it would land on when castling, and the king has
   not moved
-- **THEN** the move is not played for a second, so that the king can follow; if the king does,
+- **THEN** the move is not played for about three seconds, so that the king can follow; if the king does,
   the castle is played, and if not, the rook move is played
+
+#### Scenario: King set down on its castling square
+
+- **WHEN** the user moves the king to its castling square first and the rook is still in its
+  corner
+- **THEN** no mismatch text is shown for about three seconds, so that the rook can follow; if it
+  does, the castle is played, and if it does not, the mismatch text appears
 
 #### Scenario: Piece placed on a wrong square and corrected
 
@@ -86,11 +93,22 @@ is not played.
 
 ### Requirement: A piece in the air is not judged
 
-A position is judged for a move or a mismatch only when its piece count equals the last
-accepted position's count, or is exactly one lower (a capture in progress). While a piece is
-in the air the app SHALL NOT play a move and SHALL NOT show the mismatch text, and it SHALL
-show the mismatch text for an unexplained position only after it has been reported
-continuously for one second — no screen update happens mid-move.
+A position that lacks one or two pieces of the last accepted position, and differs in nothing
+else, is pieces in the air: the app SHALL NOT play a move or show the mismatch text for it,
+however long it lasts. Any other unexplained position SHALL show the mismatch text after one
+second of identical reports.
+
+#### Scenario: Two pieces held above the board
+
+- **WHEN** the reported position lacks two pieces compared with the last accepted position
+  (the captured piece and the capturing piece, say) and stays that way for many reports
+- **THEN** no move is played, no mismatch text is shown, and the screen does not change
+
+#### Scenario: Three pieces missing
+
+- **WHEN** the reported position lacks three pieces, or one piece is missing and another has
+  moved, and it is reported continuously for one second
+- **THEN** the mismatch text appears
 
 #### Scenario: Piece held above the board
 
@@ -120,7 +138,10 @@ position.
 
 - **WHEN** the position is stable with a pawn still on the last rank
 - **THEN** the game plays a queen promotion and the status line reads
-  `Promoted to a queen — change it on the screen`, where the promotion picker can correct it
+  `Promoted to a queen — change it on the screen`, where the promotion picker can correct it.
+  A pawn on the last rank of the board counts as matching whatever piece of its colour the game
+  has on that square, so the pawn left there is not a mismatch afterwards (after the engine's
+  reply, for example)
 
 #### Scenario: Correcting the promotion on screen
 

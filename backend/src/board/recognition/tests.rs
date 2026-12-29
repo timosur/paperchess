@@ -49,16 +49,22 @@ impl Rig {
 
     /// The board shows `placement` in `n` reports in a row.
     fn show(&mut self, placement: &str, n: u32) -> Option<BoardMove> {
-        let pos = self.pos.clone();
-        self.show_with(placement, n, Some(&pos))
+        self.show_with(placement, n, true)
     }
 
-    fn show_with(&mut self, placement: &str, n: u32, pos: Option<&Chess>) -> Option<BoardMove> {
+    /// `board_moves`: the game wants a move from the board (else no position is given).
+    fn show_with(&mut self, placement: &str, n: u32, board_moves: bool) -> Option<BoardMove> {
         let mut found = None;
         for _ in 0..n {
-            if let Some(m) = self.r.feed(reading(placement), pos) {
+            let pos = self.pos.clone();
+            let given = board_moves.then_some(&pos);
+            if let Some(m) = self.r.feed(reading(placement), given) {
                 assert!(found.is_none(), "two moves from one stream");
                 self.moves.push(m.clone());
+                // The game has played it: the position moves on (as the controller does).
+                let parsed: shakmaty::uci::UciMove = m.uci.parse().unwrap();
+                let mv = parsed.to_move(&self.pos).unwrap();
+                self.pos.play_unchecked(mv);
                 found = Some(m);
             }
             self.statuses.push(self.r.status().clone());
@@ -333,7 +339,7 @@ fn a_board_connected_mid_game_must_match_before_it_can_play() {
 fn a_board_move_while_the_engine_thinks_is_not_played() {
     let mut rig = Rig::new(START);
     // No position is given while the engine thinks (or it is not the user's turn).
-    assert_eq!(rig.show_with(AFTER_E4, 30, None), None);
+    assert_eq!(rig.show_with(AFTER_E4, 30, false), None);
     assert!(rig.moves.is_empty());
     // The status is a mismatch (the game did not move), not a move.
     assert!(matches!(rig.r.status(), BoardStatus::Mismatch(_)));
@@ -453,8 +459,9 @@ fn recognition_never_panics_on_odd_boards() {
 fn a_rook_move_that_is_not_part_of_a_castle_is_played_after_a_second() {
     // The rook goes to f1 and stays: after a second the user meant a rook move.
     let mut rig = Rig::new(CASTLE);
-    assert_eq!(rig.show("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3KR2", 9), None);
-    let m = rig.show("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3KR2", 1);
+    let held = "r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3KR2";
+    assert_eq!(rig.show(held, CASTLE_HOLD_REPORTS - 1), None);
+    let m = rig.show(held, 1);
     assert_eq!(uci(m), "h1f1");
     // Other rook moves, and the rook's move when castling is not legal, are played at once.
     let mut rig = Rig::new(CASTLE);
@@ -479,4 +486,136 @@ fn only_a_mismatch_has_a_text() {
             "Board and game do not match: e4, d5. Move the pieces to match, or play on the screen."
         )
     );
+}
+
+// ---- review fixes: two hands, king-first castling, the pawn left on the last rank ----
+
+#[test]
+fn two_pieces_in_the_air_are_not_judged_however_long() {
+    // A capture with both pieces in hand: the captured one and the capturer are off the board.
+    let mut rig = Rig::new(CAPTURE);
+    rig.show("rnbqkbnr/ppp1pppp/8/8/8/8/PPPP1PPP/RNBQKBNR", 30);
+    assert!(rig.moves.is_empty());
+    assert!(rig.never_mismatch());
+    assert_eq!(rig.r.status(), &BoardStatus::Settling);
+    // And then the capture is made.
+    assert_eq!(
+        uci(rig.show("rnbqkbnr/ppp1pppp/8/3P4/8/8/PPPP1PPP/RNBQKBNR", 3)),
+        "e4d5"
+    );
+}
+
+#[test]
+fn the_king_and_the_rook_in_hand_for_a_castle_are_not_judged() {
+    let mut rig = Rig::new(CASTLE);
+    rig.show("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R7", 30);
+    assert!(rig.never_mismatch());
+    assert_eq!(
+        uci(rig.show("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R4RK1", 3)),
+        "e1g1"
+    );
+}
+
+#[test]
+fn three_pieces_missing_is_a_mismatch_after_ten_reports() {
+    let mut rig = Rig::new(START);
+    let missing = "rnbqkbnr/pppppppp/8/8/8/8/PPPPP3/RNBQKBNR";
+    rig.show(missing, MISMATCH_REPORTS - 1);
+    assert!(rig.never_mismatch());
+    rig.show(missing, 1);
+    assert_eq!(
+        rig.r.status(),
+        &BoardStatus::Mismatch(vec!["f2".into(), "g2".into(), "h2".into()])
+    );
+}
+
+#[test]
+fn a_piece_removed_and_another_moved_is_a_mismatch_not_the_air() {
+    let mut rig = Rig::new(START);
+    // The h2 pawn is off the board and the e2 pawn stands on e4.
+    rig.show(
+        "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PP1/RNBQKBNR",
+        MISMATCH_REPORTS,
+    );
+    assert!(
+        matches!(rig.r.status(), BoardStatus::Mismatch(s) if s == &["e2", "h2", "e4"]
+        || s == &["e2", "h2", "e4"].map(String::from))
+    );
+}
+
+// Spec scenario "King set down on its castling square" (the king first, the rook slow)
+#[test]
+fn a_king_on_its_castling_square_waits_for_the_rook_longer_than_a_mismatch_would() {
+    let mut rig = Rig::new(CASTLE);
+    let half = "r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R5KR";
+    rig.show(half, 2 * MISMATCH_REPORTS);
+    assert!(
+        rig.never_mismatch(),
+        "no text while the castle is half made"
+    );
+    assert!(rig.moves.is_empty());
+    // The rook is lifted (in the air), then set down: the castle is played.
+    rig.show("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R5K1", 3);
+    assert_eq!(
+        uci(rig.show("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R4RK1", 3)),
+        "e1g1"
+    );
+    assert!(rig.never_mismatch());
+}
+
+#[test]
+fn a_king_left_on_its_castling_square_is_a_mismatch_in_the_end() {
+    let mut rig = Rig::new(CASTLE);
+    let half = "r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R5KR";
+    rig.show(half, CASTLE_HOLD_REPORTS - 1);
+    assert!(rig.never_mismatch());
+    rig.show(half, 1);
+    assert!(matches!(rig.r.status(), BoardStatus::Mismatch(_)));
+    assert!(rig.moves.is_empty());
+}
+
+#[test]
+fn a_king_move_that_is_no_castle_is_a_mismatch_after_the_ordinary_delay() {
+    let mut rig = Rig::new(CASTLE);
+    rig.show("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R4K1R", 1); // a king step is a legal move
+    let mut rig = Rig::new("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w - - 0 1");
+    // Without castling rights, the king on g1 is simply wrong.
+    rig.show("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R5KR", MISMATCH_REPORTS);
+    assert!(matches!(rig.r.status(), BoardStatus::Mismatch(_)));
+}
+
+// Spec scenario "Pawn left on the last rank" and the re-anchor
+#[test]
+fn a_pawn_left_on_the_last_rank_survives_the_engines_reply() {
+    // White: pawn a7, king e1; Black: knight b8, king e8 and a pawn that will move.
+    let mut rig = Rig::new("1n2k3/P6p/8/8/8/8/8/4K3 w - - 0 1");
+    let m = rig.show("Pn2k3/7p/8/8/8/8/8/4K3", 3).expect("a move");
+    assert!(m.queen_by_default);
+    // The game now has a queen on a8; the engine answers h7-h6.
+    let mut game = position("1n2k3/P6p/8/8/8/8/8/4K3 w - - 0 1");
+    game.play_unchecked(
+        "a7a8q"
+            .parse::<shakmaty::uci::UciMove>()
+            .unwrap()
+            .to_move(&game)
+            .unwrap(),
+    );
+    game.play_unchecked(
+        "h7h6"
+            .parse::<shakmaty::uci::UciMove>()
+            .unwrap()
+            .to_move(&game)
+            .unwrap(),
+    );
+    rig.r.reanchor(game.board().clone());
+    rig.pos = game;
+    // The user makes the engine's move on the board; the pawn is still on a8.
+    rig.show("Pn2k3/8/7p/8/8/8/8/4K3", 3);
+    assert!(rig.r.is_synced());
+    assert!(
+        rig.never_mismatch(),
+        "a pawn on a8 matches the queen of the game"
+    );
+    // A move by the user is read from there: the king steps.
+    assert_eq!(uci(rig.show("Pn2k3/8/7p/8/8/8/8/3K4", 3)), "e1d1");
 }
