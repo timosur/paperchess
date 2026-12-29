@@ -11,6 +11,7 @@ Item {
     // "white" or "black": the side at the bottom.
     property string orientation: "white"
     // The moves the user may play now, in UCI ("e2e4", "e7e8q"); empty when it is not their turn.
+    property var marks: ({})
     property var legalMoves: []
     // The square the user tapped first, or "".
     property string selected: ""
@@ -93,6 +94,53 @@ Item {
 
             // How often this square's piece changed (the tests count it: only moved squares change).
             property int redraws: 0
+
+            // The last move: a thin frame inside the square. The selection frame wins over it.
+            Rectangle {
+                objectName: "mark-last"
+                visible: (board.marks[square.name] || "").indexOf("l") >= 0 && board.selected !== square.name
+                anchors.fill: parent
+                color: "transparent"
+                border.width: 5
+                border.color: "black"
+            }
+
+            // A king in check: a wide ring around it, wider than the target ring.
+            Rectangle {
+                objectName: "mark-check"
+                visible: (board.marks[square.name] || "").indexOf("c") >= 0
+                anchors.centerIn: parent
+                width: parent.width - 12
+                height: width
+                radius: width / 2
+                color: "transparent"
+                border.width: 8
+                border.color: "black"
+            }
+
+            // Coordinates: the file letter bottom right in the bottom row, the rank number top
+            // left in the left column.
+            Text {
+                objectName: "coord-file"
+                visible: Math.floor(square.index / 8) === 7
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: 8
+                text: "abcdefgh".charAt(square.file)
+                font.pixelSize: 24
+                color: "black"
+            }
+
+            Text {
+                objectName: "coord-rank"
+                visible: square.index % 8 === 0
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.margins: 8
+                text: String(square.rank + 1)
+                font.pixelSize: 24
+                color: "black"
+            }
 
             Piece {
                 anchors.fill: parent

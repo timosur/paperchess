@@ -56,7 +56,7 @@ Rectangle {
     // Read from the state itself (not from the children, whose bindings may not have caught up).
     function snapshotNow(): var {
         const s = gameState;
-        return Board.snapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", s && s.moves ? s.moves : [], s && s.status ? s.status : "", s && s.opponent ? s.opponent : "", s && s.notice ? s.notice : "");
+        return Board.snapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", s && s.moves ? s.moves : [], s && s.status ? s.status : "", s && s.opponent ? s.opponent : "", s && s.notice ? s.notice : "", Board.marks(s ? s.lastMove : null, s ? s.check : null));
     }
 
     function markDirty(): void {
@@ -157,6 +157,7 @@ Rectangle {
         height: screen.boardSize
         fen: screen.gameState && screen.gameState.fen ? screen.gameState.fen : Board.START_FEN
         orientation: screen.gameState && screen.gameState.orientation === "black" ? "black" : "white"
+        marks: Board.marks(screen.gameState ? screen.gameState.lastMove : null, screen.gameState ? screen.gameState.check : null)
         legalMoves: screen.gameState && screen.gameState.legalMoves ? screen.gameState.legalMoves : []
         // A new position or new legal moves make a half-made choice stale.
         onFenChanged: promotionPicker.visible = false

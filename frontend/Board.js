@@ -50,10 +50,40 @@ function allSquares() {
     return out;
 }
 
-// What a screen shows, for the dirty set: the position, the side at the bottom, the move list
-// and the three lines of the header.
-function snapshot(fen, orientation, moves, status, opponent, notice) {
-    return { "fen": fen, "orientation": orientation, "moves": JSON.stringify(moves), "status": status, "opponent": opponent, "notice": notice };
+var SQUARE = /^[a-h][1-8]$/;
+
+// The marks of a state: { "e2": "l", "e4": "lc" } with "l" for a square of the last move and "c"
+// for the king in check. A last move that is not two squares, or a check on no square, marks
+// nothing.
+function marks(lastMove, check) {
+    var out = {};
+    if (lastMove && typeof lastMove.from === "string" && typeof lastMove.to === "string" && SQUARE.test(lastMove.from) && SQUARE.test(lastMove.to)) {
+        out[lastMove.from] = "l";
+        out[lastMove.to] = "l";
+    }
+    if (typeof check === "string" && SQUARE.test(check))
+        out[check] = (out[check] || "") + "c";
+    return out;
+}
+
+// What a screen shows, for the dirty set: the position, the side at the bottom, the marks, the
+// move list and the three lines of the header.
+function snapshot(fen, orientation, moves, status, opponent, notice, markSet) {
+    return { "fen": fen, "orientation": orientation, "marks": markSet, "moves": JSON.stringify(moves), "status": status, "opponent": opponent, "notice": notice };
+}
+
+// The squares whose piece or mark differs between two snapshots, in board order.
+function changedSquaresOf(prev, next) {
+    var piece = changedSquares(prev.fen, next.fen);
+    var out = [];
+    for (var file = 0; file < 8; file++) {
+        for (var rank = 1; rank <= 8; rank++) {
+            var name = "abcdefgh".charAt(file) + rank;
+            if (piece.indexOf(name) >= 0 || prev.marks[name] !== next.marks[name])
+                out.push(name);
+        }
+    }
+    return out;
 }
 
 // The areas to redraw when the screen goes from snapshot `prev` to `next` (`prev` null: the
@@ -61,7 +91,7 @@ function snapshot(fen, orientation, moves, status, opponent, notice) {
 function dirtySet(prev, next) {
     if (prev === null)
         return { "squares": allSquares(), "moveList": true, "opponent": true, "status": true, "notice": true };
-    var squares = prev.orientation !== next.orientation ? allSquares() : changedSquares(prev.fen, next.fen);
+    var squares = prev.orientation !== next.orientation ? allSquares() : changedSquaresOf(prev, next);
     return {
         "squares": squares,
         "moveList": prev.moves !== next.moves,
