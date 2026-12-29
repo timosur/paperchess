@@ -12,7 +12,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
 
 ## 0. Verify first (the risky facts, before any Lichess code)
 
-- [ ] 0.1 Record what was measured in planning as fixtures and tests (so a change on Lichess's side
+- [x] 0.1 Record what was measured in planning as fixtures and tests (so a change on Lichess's side
   shows up). Copy the examples of `lichess-org/api` (`doc/specs/examples/`: `board-streamBoardGameState-*`,
   `stream-gameStart*`, `stream-gameFinish*`, `puzzles-getNewPuzzle`, `board-createRealTimeSeek`) into
   `backend/tests/fixtures/lichess/`. If the sandbox may reach `lichess.org` (it was reached in planning;
@@ -24,7 +24,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
   address (expects `303` to `/login`), `ftp://x/y` (expects `400`) and `javascript:alert(1)` (expects `403`), so the
   facts of design "Facts measured" can be re-checked; it is never part of `make check`. If a host is blocked, ask
   with `request_approval`, one host with the reason.
-- [ ] 0.2 A probe binary `backend/examples/lichess_probe.rs` (not shipped, built with the same toolchain, target and static flags as the current `make package` (the cross toolchain in the sandbox, not the Toltec image; `crt-static`, no other environment);  `cargo clippy --all-targets`
+- [x] 0.2 A probe binary `backend/examples/lichess_probe.rs` (not shipped, built with the same toolchain, target and static flags as the current `make package` (the cross toolchain in the sandbox, not the Toltec image; `crt-static`, no other environment);  `cargo clippy --all-targets`
   covers it in `make check`). It prints one line per check: (a) the clock (`date`) and a TLS handshake plus
   `GET /api/puzzle/daily` to `lichess.org` with the bundled roots; (b) name resolution with the **libc** resolver
   and with a **first version of the own resolver** (a throwaway of about 80 lines, the real one is task 2.1);
@@ -41,13 +41,13 @@ order (their specs are the base of the added requirements here). Task numbers ar
 
 ## 1. Dependencies, HTTP client and the fake Lichess
 
-- [ ] 1.1 Dependencies in `backend/Cargo.toml`: `ureq = { version = "=3.6", default-features = false,
+- [x] 1.1 Dependencies in `backend/Cargo.toml`: `ureq = { version = "=3.6", default-features = false,
   features = ["rustls-no-provider", "rustls-webpki-roots"] }`, `rustls = { version = "0.23",
   default-features = false, features = ["ring", "std", "tls12"] }`, `ring = "0.17"`, `qrcodegen = "1.8"`. A new
   `backend/src/lichess/mod.rs` with `#![deny(clippy::unwrap_used, clippy::indexing_slicing)]`. Verify
   `make check` (including the `armv7` compile), a `crt-static` release build for the tablet target with no extra
   environment variable, and record the stripped size growth in the commit message (probe: about +1.5 MB).
-- [ ] 1.2 `lichess::client` and `lichess::ndjson`: the agent (`proxy(None)`, `http_status_as_error(false)`,
+- [x] 1.2 `lichess::client` and `lichess::ndjson`: the agent (`proxy(None)`, `http_status_as_error(false)`,
   `max_redirects(0)`, bundled roots, the `ring` provider, `User-Agent`), a base fixed at construction (HTTPS, or
   `http://127.0.0.1:<port>` only) and a client API that takes **paths, never URLs**; one-shot requests with a
   256 KiB body limit; the streaming reader with a 500 ms read timeout (recognised by downcasting
@@ -60,7 +60,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
   server sees nothing), `localhost and plain http are refused` (the construction fails; a compile-level check that
   no client function takes a URL), `Wrong date on the tablet` (a unit test of the mapping), and a stream
   cancelled by the `stop` flag closes the TCP connection within 1 s (the fake server logs the close).
-- [ ] 1.3 `backend/tests/support/fake_lichess.rs` (std only): scripted routes, chunked NDJSON streams with delays
+- [x] 1.3 `backend/tests/support/fake_lichess.rs` (std only): scripted routes, chunked NDJSON streams with delays
   and keepalive lines, a pause longer than the read timeout, a drop mid-line, statuses `401`/`429` (`Retry-After`)/`500`/
   `302`, a request log (method, path, query, headers, body, close times), a `/oauth` page that returns `redirect_uri` and
   `state`, and a `/api/token` that verifies PKCE (`S256`) and the `redirect_uri`. `Settings` gets `lichess_url`
