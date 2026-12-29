@@ -3,6 +3,7 @@
 // with a stand-in that has the same two members. The messages are in design decision 9.
 import QtQuick
 import net.asivery.AppLoad 1.0
+import "State.js" as State
 
 Item {
     id: root
@@ -21,14 +22,15 @@ Item {
         loader.sendMessage(typeCommand, JSON.stringify(command));
     }
 
-    // The contents are untrusted: anything that is not a JSON object is ignored.
+    // The contents are untrusted: anything that is not a JSON object is ignored, and
+    // an object is cleaned up first (State.js): every field present, of the right type, in range.
     function handleMessage(type: int, contents: string): void {
         if (type !== typeState)
             return;
         try {
-            const parsed = JSON.parse(contents);
-            if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed))
-                state = parsed;
+            const clean = State.sanitize(JSON.parse(contents));
+            if (clean !== null)
+                state = clean;
         } catch (e) {
             // not JSON: ignore it
         }

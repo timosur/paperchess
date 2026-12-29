@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "Texts.js" as Texts
+import "Board.js" as Board
 
 Rectangle {
     id: screen
@@ -16,8 +17,14 @@ Rectangle {
     readonly property bool engineStopped: gameState !== null && gameState.engine === "stopped"
     readonly property string boardState: gameState !== null && gameState.board ? gameState.board : "disconnected"
     readonly property var correction: gameState !== null && gameState.promotionCorrection ? gameState.promotionCorrection : null
-    // The correction the user dismissed (so that it does not come back until the next one).
+    // The correction the user dismissed (so that it does not come back with the next state
+    // message). It is forgotten when the correction goes away or is another one, so the same
+    // correction can be offered again later.
     property string dismissedCorrection: ""
+    onCorrectionChanged: {
+        if (correction === null || JSON.stringify(correction) !== dismissedCorrection)
+            dismissedCorrection = "";
+    }
 
     readonly property int statusHeight: 90
     readonly property int boardSize: 1404
@@ -27,6 +34,34 @@ Rectangle {
     width: 1404
     height: 1872
     color: "white"
+
+    // The areas marked for redraw by the last state message (6.2, design decision 6): the squares
+    // whose piece changed, and whether the move list and the status line changed. Only these
+    // change on the screen; the other squares keep their piece and are not touched.
+    property var dirty: ({
+            "squares": [],
+            "moveList": false,
+            "status": false
+        })
+    property var shown: null
+
+    // Read from the state itself (not from the children, whose bindings may not have caught up).
+    function snapshotNow(): var {
+        const s = gameState;
+        return Board.snapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", s && s.moves ? s.moves : [], s && s.status ? s.status : "");
+    }
+
+    function markDirty(): void {
+        const now = snapshotNow();
+        dirty = Board.dirtySet(shown, now);
+        shown = now;
+    }
+
+    onGameStateChanged: markDirty()
+    Component.onCompleted: {
+        if (shown === null)
+            markDirty();
+    }
 
     function send(command: var): void {
         if (backend)
@@ -71,10 +106,12 @@ Rectangle {
         y: screen.statusHeight
         width: screen.boardSize
         height: screen.boardSize
-        fen: screen.gameState && screen.gameState.fen ? screen.gameState.fen : "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        fen: screen.gameState && screen.gameState.fen ? screen.gameState.fen : Board.START_FEN
         orientation: screen.gameState && screen.gameState.orientation === "black" ? "black" : "white"
         legalMoves: screen.gameState && screen.gameState.legalMoves ? screen.gameState.legalMoves : []
-        lastMove: screen.gameState && screen.gameState.lastMove ? screen.gameState.lastMove : null
+        // A new position or new legal moves make a half-made choice stale.
+        onFenChanged: promotionPicker.visible = false
+        onLegalMovesChanged: promotionPicker.visible = false
         onMoveChosen: (from, to) => screen.send({
                 "cmd": "move",
                 "from": from,
@@ -95,10 +132,12 @@ Rectangle {
         y: screen.statusHeight + screen.boardSize
         width: screen.width
         height: screen.buttonRowHeight
+        // The five buttons share the row; the sixth (Restart engine) joins them while it shows.
+        readonly property real buttonWidth: width / (screen.engineStopped ? 6 : 5)
 
         ScreenButton {
             objectName: "button-newGame"
-            width: buttons.width / buttons.children.length
+            width: buttons.buttonWidth
             height: buttons.height
             label: Texts.buttonNewGame
             onClicked: screen.askNewGame()
@@ -106,7 +145,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "button-takeBack"
-            width: buttons.width / buttons.children.length
+            width: buttons.buttonWidth
             height: buttons.height
             label: Texts.buttonTakeBack
             onClicked: screen.send({
@@ -116,7 +155,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "button-resign"
-            width: buttons.width / buttons.children.length
+            width: buttons.buttonWidth
             height: buttons.height
             label: Texts.buttonResign
             active: screen.inProgress
@@ -125,7 +164,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "button-flip"
-            width: buttons.width / buttons.children.length
+            width: buttons.buttonWidth
             height: buttons.height
             label: Texts.buttonFlip
             onClicked: screen.send({
@@ -135,7 +174,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "button-board"
-            width: buttons.width / buttons.children.length
+            width: buttons.buttonWidth
             height: buttons.height
             label: screen.boardState === "disconnected" ? Texts.buttonConnectBoard : Texts.buttonDisconnectBoard
             onClicked: screen.send({
@@ -147,7 +186,7 @@ Rectangle {
         ScreenButton {
             objectName: "button-restartEngine"
             visible: screen.engineStopped
-            width: visible ? buttons.width / buttons.children.length : 0
+            width: visible ? buttons.buttonWidth : 0
             height: buttons.height
             label: Texts.buttonRestartEngine
             onClicked: screen.send({

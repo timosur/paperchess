@@ -31,8 +31,9 @@ var levels = [
     { "label": "Max", "strength": 20 }
 ];
 
-// Chess glyphs by FEN letter: outlined for White, filled for Black.
+// Chess glyphs by FEN letter: outlined for White, filled for Black. U+FE0E asks for the
+// text form, so that no font draws a coloured emoji instead (the black pawn has one).
 var glyphs = {
-    "K": "♔", "Q": "♕", "R": "♖", "B": "♗", "N": "♘", "P": "♙",
-    "k": "♚", "q": "♛", "r": "♜", "b": "♝", "n": "♞", "p": "♟"
+    "K": "♔\uFE0E", "Q": "♕\uFE0E", "R": "♖\uFE0E", "B": "♗\uFE0E", "N": "♘\uFE0E", "P": "♙\uFE0E",
+    "k": "♚\uFE0E", "q": "♛\uFE0E", "r": "♜\uFE0E", "b": "♝\uFE0E", "n": "♞\uFE0E", "p": "♟\uFE0E"
 };

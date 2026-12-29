@@ -59,26 +59,35 @@ TestCase {
             verify(item.x >= 0 && item.x + item.width <= screen.width, item.objectName);
             verify(item.y >= 0 && item.y + item.height <= screen.height, item.objectName);
         }
-        // The board has 64 squares of 175.5 px.
+        // The board has 64 whole-pixel squares of 175 or 176 px, and they add up to 1404.
         let squares = 0;
         for (const file of "abcdefgh") {
             for (let rank = 1; rank <= 8; rank++) {
                 const sq = H.find(board, "square-" + file + rank);
                 verify(sq !== null, file + rank);
-                compare(sq.width, 175.5);
-                compare(sq.height, 175.5);
+                verify(sq.width === 175 || sq.width === 176, sq.width);
+                verify(sq.height === 175 || sq.height === 176, sq.height);
                 squares++;
             }
         }
         compare(squares, 64);
+        // Row 8 (a8..h8) and column a (a1..a8) tile the board exactly: no gaps, total 1404.
+        let across = 0;
+        let down = 0;
+        for (const file of "abcdefgh")
+            across += H.find(board, "square-" + file + "8").width;
+        for (let rank = 1; rank <= 8; rank++)
+            down += H.find(board, "square-a" + rank).height;
+        compare(across, 1404);
+        compare(down, 1404);
         // a1 is bottom-left for White and top-right when the board is flipped.
         const a1 = H.find(board, "square-a1");
         compare(a1.x, 0);
-        compare(a1.y, 7 * 175.5);
+        compare(a1.y, Math.round(7 * 1404 / 8));
         screen.backend.state = H.state({
                 "orientation": "black"
             });
-        compare(H.find(board, "square-a1").x, 7 * 175.5);
+        compare(H.find(board, "square-a1").x, Math.round(7 * 1404 / 8));
         compare(H.find(board, "square-a1").y, 0);
     }
 
@@ -176,5 +185,28 @@ TestCase {
             "moves": []
         };
         compare(Object.keys(H.find(screen, "board").placement).length, 0);
+    }
+
+    function test_the_hidden_restart_button_leaves_no_gap() {
+        const screen = makeScreen(H.state({
+                "engine": "idle"
+            }));
+        const row = H.find(screen, "buttons");
+        let total = 0;
+        for (const b of row.children)
+            total += b.width;
+        verify(Math.abs(total - row.width) < 0.5, "the five buttons fill the row: " + total);
+        screen.backend.state = H.state({
+                "engine": "stopped"
+            });
+        total = 0;
+        for (const b of row.children)
+            total += b.width;
+        verify(Math.abs(total - row.width) < 0.5, "the six buttons fill the row: " + total);
+    }
+
+    function test_the_move_list_does_not_coast_after_a_flick() {
+        const list = H.find(makeScreen(H.state({})), "moveList");
+        verify(list.flickDeceleration >= 100000);
     }
 }

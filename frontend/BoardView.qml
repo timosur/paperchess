@@ -2,21 +2,20 @@
 // moves (UCI strings) come from the backend, and the board only offers what is in that list.
 pragma ComponentBehavior: Bound
 import QtQuick
+import "Board.js" as Board
 
 Item {
     id: board
 
-    property string fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+    property string fen: Board.START_FEN
     // "white" or "black": the side at the bottom.
     property string orientation: "white"
     // The moves the user may play now, in UCI ("e2e4", "e7e8q"); empty when it is not their turn.
     property var legalMoves: []
-    // { from, to } of the last move, or null.
-    property var lastMove: null
     // The square the user tapped first, or "".
     property string selected: ""
     readonly property real squareSize: width / 8
-    readonly property var placement: parsePlacement(fen)
+    readonly property var placement: Board.parsePlacement(fen)
 
     // A move to play at once.
     signal moveChosen(string from, string to)
@@ -26,24 +25,10 @@ Item {
     width: 1404
     height: 1404
 
-    function parsePlacement(text: string): var {
-        const map = {};
-        const rows = String(text).split(" ")[0].split("/");
-        for (let r = 0; r < rows.length && r < 8; r++) {
-            let file = 0;
-            for (let i = 0; i < rows[r].length && file < 8; i++) {
-                const ch = rows[r].charAt(i);
-                if (ch >= "1" && ch <= "8") {
-                    file += Number(ch);
-                } else if ("KQRBNPkqrbnp".indexOf(ch) >= 0) {
-                    map["abcdefgh".charAt(file) + (8 - r)] = ch;
-                    file++;
-                } else {
-                    break;
-                }
-            }
-        }
-        return map;
+    // The pixel where column or row `n` (0..8) starts: whole pixels, so the squares are 175 or
+    // 176 px wide and the board is exactly as wide as it is told.
+    function edge(n: int): int {
+        return Math.round(n * width / 8);
     }
 
     function targetsFrom(square: string): var {
@@ -95,21 +80,24 @@ Item {
             readonly property int rank: board.orientation === "white" ? 7 - Math.floor(index / 8) : Math.floor(index / 8)
             readonly property string name: "abcdefgh".charAt(file) + (rank + 1)
             readonly property bool dark: (file + rank) % 2 === 0
-            readonly property bool wasMoved: board.lastMove !== null && (board.lastMove.from === name || board.lastMove.to === name)
             readonly property bool isTarget: board.selected !== "" && board.targetsFrom(board.selected).indexOf(name) >= 0
 
             objectName: "square-" + name
-            x: (index % 8) * board.squareSize
-            y: Math.floor(index / 8) * board.squareSize
-            width: board.squareSize
-            height: board.squareSize
-            color: dark ? (wasMoved ? "#9a9a9a" : "#bcbcbc") : (wasMoved ? "#dcdcdc" : "white")
+            x: board.edge(index % 8)
+            y: board.edge(Math.floor(index / 8))
+            width: board.edge(index % 8 + 1) - x
+            height: board.edge(Math.floor(index / 8) + 1) - y
+            color: dark ? "#bcbcbc" : "white"
             border.width: board.selected === name ? 10 : 1
             border.color: "black"
+
+            // How often this square's piece changed (the tests count it: only moved squares change).
+            property int redraws: 0
 
             Piece {
                 anchors.fill: parent
                 piece: board.placement[square.name] || ""
+                onTextChanged: square.redraws++
             }
 
             // A target: a dot on an empty square, a ring on a capture.

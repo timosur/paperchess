@@ -310,4 +310,59 @@ TestCase {
                 }
             ]);
     }
+
+    // Review G1: a dismissed correction is offered again when it comes back after a state without one.
+    function test_a_dismissed_correction_comes_back_after_a_state_without_it() {
+        const correction = {
+            "square": "e8",
+            "piece": "q"
+        };
+        const screen = makeScreen(H.state({
+                "promotionCorrection": correction
+            }));
+        const picker = H.find(screen, "correctionPicker");
+        verify(picker.visible);
+        mouseClick(H.find(picker, "promotionOutside"), 40, 40);
+        verify(!picker.visible);
+        screen.backend.state = H.state({});
+        verify(!picker.visible);
+        screen.backend.state = H.state({
+                "promotionCorrection": {
+                    "square": "e8",
+                    "piece": "q"
+                }
+            });
+        verify(picker.visible, "the identical correction must be offered again");
+    }
+
+    // Review G6: an open promotion picker closes when the position or the legal moves change.
+    function test_the_promotion_picker_closes_when_the_position_changes() {
+        const screen = makeScreen(H.state({
+                "fen": promotionFen,
+                "legalMoves": promotionMoves
+            }));
+        const picker = H.find(screen, "promotionPicker");
+        tap(screen, "square-a7");
+        tap(screen, "square-a8");
+        verify(picker.visible);
+        screen.backend.state = H.state({
+                "fen": promotionFen,
+                "legalMoves": []
+            });
+        verify(!picker.visible);
+        compare(screen.backend.commands.length, 0);
+        // And for a new position with the same moves.
+        screen.backend.state = H.state({
+                "fen": promotionFen,
+                "legalMoves": promotionMoves
+            });
+        tap(screen, "square-a7");
+        tap(screen, "square-a8");
+        verify(picker.visible);
+        screen.backend.state = H.state({
+                "fen": "8/P6k/8/8/8/8/8/1K6 w - - 0 1",
+                "legalMoves": promotionMoves
+            });
+        verify(!picker.visible);
+    }
 }

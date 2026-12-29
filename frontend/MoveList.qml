@@ -12,6 +12,9 @@ Flickable {
     contentWidth: width
     contentHeight: flow.height
     boundsBehavior: Flickable.StopAtBounds
+    // No coasting after a flick: the e-ink screen would redraw the list for every frame of it.
+    flickDeceleration: 1000000
+    maximumFlickVelocity: 600
 
     function scrollToEnd(): void {
         contentY = Math.max(0, contentHeight - height);
