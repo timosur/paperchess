@@ -45,7 +45,7 @@ expect_fail() {
 
 # Baseline: every gate used below passes on the clean copy.
 fresh_copy
-for g in fmt clippy qmllint qmltest package entry armv7 native test; do
+for g in fmt clippy qmllint qmltest package entry armv7 aarch64 native test; do
   if ! out=$("$work/tree/scripts/gates.sh" "$g" 2>&1); then
     echo "FAIL  clean tree: gate '$g' fails"; echo "$out" | tail -20; exit 1
   fi
@@ -93,6 +93,16 @@ if ! "$work/tree/scripts/gates.sh" native >/dev/null 2>&1; then
   echo "FAIL  (c) tablet compile: the injected code must still build natively"; failed=1
 fi
 expect_fail "(c) tablet compile" armv7 "injected tablet-only failure"
+
+# (c2) compiles for the host and for armv7, not for the 64-bit tablets
+fresh_copy
+printf '\n#[cfg(target_arch = "aarch64")]\ncompile_error!("injected aarch64-only failure");\n' >> "$work/tree/backend/src/lib.rs"
+for g in native armv7; do
+  if ! "$work/tree/scripts/gates.sh" "$g" >/dev/null 2>&1; then
+    echo "FAIL  (c2) aarch64 compile: the injected code must still build for $g"; failed=1
+  fi
+done
+expect_fail "(c2) aarch64 compile" aarch64 "injected aarch64-only failure"
 
 # (d) engine hidden: the engine test says so
 fresh_copy

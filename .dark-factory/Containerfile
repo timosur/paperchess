@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 
 # Dark Factory sandbox image of this repository, built by Dark Factory ("Build from repository").
-# Rust with the reMarkable 2 target and its cross compiler, Qt's tools to compile, lint and test
+# Rust with the tablet targets (armv7 for the reMarkable 1 and 2, aarch64 for the Paper Pro, Paper Pro
+# Move and Paper Pure) and their cross compilers, Qt's tools to compile, lint and test
 # QML, Stockfish for engine tests, and OpenSpec. Runs are amd64-only.
 FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node
 
@@ -13,7 +14,7 @@ COPY --from=node /usr/local /usr/local
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        build-essential g++-arm-linux-gnueabihf \
+        build-essential g++-arm-linux-gnueabihf g++-aarch64-linux-gnu \
         qt6-base-dev-tools qt6-declarative-dev-tools qml6-module-qtquick qml6-module-qttest \
         stockfish \
     && rm -rf /var/lib/apt/lists/* \
@@ -24,6 +25,7 @@ RUN apt-get update \
 # time, so cargo keeps its registry cache in the writable $HOME.
 ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc \
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
     PATH=/usr/local/cargo/bin:/usr/lib/qt6/bin:/usr/lib/qt6/libexec:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 RUN curl --fail --location --silent --show-error --output /tmp/rustup-init \
         https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init \
@@ -31,7 +33,7 @@ RUN curl --fail --location --silent --show-error --output /tmp/rustup-init \
     && chmod 0755 /tmp/rustup-init \
     && CARGO_HOME=/usr/local/cargo /tmp/rustup-init -y --no-modify-path --profile minimal \
         --default-toolchain 1.100.1 --component clippy,rustfmt \
-        --target armv7-unknown-linux-gnueabihf \
+        --target armv7-unknown-linux-gnueabihf --target aarch64-unknown-linux-gnu \
     && rm /tmp/rustup-init
 
 USER 1000:1000

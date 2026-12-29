@@ -6,24 +6,28 @@ section 10).
 
 ## The AppLoad folder
 
-`make package` writes `dist/paperchess/`:
+`make package` writes one folder per CPU, `dist/armv7/paperchess/` and `dist/aarch64/paperchess/`
+(`scripts/package.sh <armv7|aarch64>` writes one). Each holds:
 
 ```text
 manifest.json            id "paperchess", name "Paperchess", loadsBackend true, entry "/Main.qml"
 icon.png                 our own drawing (see below)
 resources.rcc            the compiled QML, JS and piece pictures of frontend/, nothing from frontend/tests/
 backend/entry            POSIX sh wrapper (backend/entry in the repository)
-backend/paperchess       the backend, built for armv7-unknown-linux-gnueabihf
-stockfish/stockfish      Stockfish sf_19 for 32-bit ARM, the network embedded
+backend/paperchess       the backend, built for armv7-unknown-linux-gnueabihf or aarch64-unknown-linux-gnu
+stockfish/stockfish      Stockfish sf_19 for 32-bit ARM or AArch64, the network embedded
 stockfish/Copying.txt    the GPL-3.0 text, from the Stockfish source
 stockfish/SOURCE         tag, commit, network, build command, where the source is
 ```
 
-`scripts/package-test.sh <folder>` asserts exactly this file list, that the manifest `id` equals
-`applicationID` in `frontend/Backend.qml`, that both binaries are 32-bit ARM ELF files, that
+`scripts/package-test.sh <folder> <arch>` asserts exactly this file list, that the manifest `id` equals
+`applicationID` in `frontend/Backend.qml`, that both binaries are ELF files for the CPU (`armv7`: 32-bit ARM EABI5 hard-float; `aarch64`: 64-bit AArch64; both static, no interpreter, no `NEEDED`), that
 `resources.rcc` holds `Main.qml`, the twelve piece pictures and no name with `tests`, `stubs`, `tst_`
-or `AppLoad`, and the licence, source-offer and credit files. `scripts/package-test.sh --sources` does the part that needs no build
-and is part of `make check`.
+or `AppLoad`, and the licence, source-offer and credit files. `scripts/package-test.sh --pair <armv7 folder> <aarch64 folder>` asserts that the folders differ only in their two
+binaries and in the build lines of `SOURCE` and `stockfish/SOURCE` (`make package` runs it).
+`scripts/package-test.sh --sources` does the part that needs no build and is part of `make check`:
+the manifest, and the ELF and pair checks on tiny static programs built with the two cross compilers,
+including that an `armv7` binary in the `aarch64` folder fails and is named.
 
 The backend finds the engine by itself: with `PAPERCHESS_ENGINE` unset it uses
 `../stockfish/stockfish` from the folder of its own executable (`backend/`), if that file exists,
@@ -54,6 +58,30 @@ Read from `asivery/rm-appload` at commit `df974a6d641f37492df04013c53df2e5d64034
 Whether a Qt 6 `resources.rcc` and its `QtQuick` imports load in the AppLoad that is installed on
 the tablet **(unverified)**: Manual check 10.2.
 
+## How AppLoad fits the app to the screen
+
+`manifest.json` has `"supportsScaling": false`, `"aspectRatio": "original"` and `"width": 1404`. Read
+from `asivery/rm-appload` at the same commit `df974a6d641f37492df04013c53df2e5d6403488`:
+
+- `src/library.cpp` (`parseAspectRatioAndWidth`): `"original"` means a ratio of 0.75, and the default
+  width is 1620; a numeric `width` replaces it. So the content is 1404×1872 on every tablet.
+- `resources/qml/appload.qml` sets the app's content size to `width × width / aspectRatio`.
+- `resources/qml/window.qml`: with `supportsScaling: false` the root QML is loaded in a `Loader` of that
+  size, centred, under a uniform `Scale` of `min(window width / content width, window height /
+  content height)`. The `Loader` sets the size of the root item, which overrides `Main.qml`'s own.
+- `src/qtfb/common.h` names the screens: reMarkable 2 and Paper Pure 1404×1872, Paper Pro 1620×2160,
+  Paper Pro Move 954×1696. The reMarkable 1's is not named there **(unverified)**.
+
+| Tablet | Screen | Scale | Board on screen | Left over |
+|---|---|---|---|---|
+| reMarkable 2, Paper Pure | 1404×1872 | 1 | 1404 px | none |
+| Paper Pro | 1620×2160 | 1.154 | 1620 px | none |
+| Paper Pro Move | 954×1696 | 0.679 | 954 px | about 212 px above and below |
+
+`frontend/tests/tst_fit.qml` is a fake of that window and checks these sizes, and that a tap on the
+scaled board hits the square under it. It is a model of the AppLoad source, not AppLoad itself: that
+the real one behaves so on a tablet is Manual 4.1 of the `multi-device` change.
+
 ## Stockfish
 
 - Source: `git clone --branch sf_19 https://github.com/official-stockfish/Stockfish.git`, checked
@@ -65,15 +93,26 @@ the tablet **(unverified)**: Manual check 10.2.
   start of that hash). Stockfish's own `make net` would use `tests.stockfishchess.org`, which is not
   needed: the file is put in `src/` before `make build`, where the Makefile finds it valid and
   embeds it.
-- Build: `make build ARCH=armv7 CXX=arm-linux-gnueabihf-g++ EXTRALDFLAGS=-static`, with the
-  sandbox's `arm-linux-gnueabihf-g++` 14. `ARCH=armv7` is hard-float ARMv7 without NEON.
+- Build: `make build ARCH=<arch> CXX=<cross compiler> EXTRALDFLAGS=-static`, with the sandbox's
+  g++ 14. Per CPU:
+
+  | | `armv7` | `aarch64` |
+  |---|---|---|
+  | Rust target | `armv7-unknown-linux-gnueabihf` | `aarch64-unknown-linux-gnu` |
+  | Cross compiler | `arm-linux-gnueabihf-g++` | `aarch64-linux-gnu-g++` |
+  | Stockfish `ARCH` | `armv7` | `armv8` |
+
+  `ARCH=armv7` is hard-float ARMv7 without NEON. `ARCH=armv8` is Stockfish's baseline for 64-bit
+  ARM: NEON, no `dotprod`. Which cores the Paper Pro family has was not checked **(unverified)**,
+  so the baseline is the one that runs on all of them; `armv8-dotprod` waits until a tablet shows it
+  is supported (`/proc/cpuinfo` with `asimddp`, Manual 4.5 of the `multi-device` change).
 - **Static linking** is the one change to the build command. Built dynamically the binary needs
   `GLIBC_2.38`, `libstdc++.so.6` and `libgcc_s.so.1` from the sandbox's newer toolchain, and
   whether the tablet's libc has them is unknown **(unverified)**; a static binary has no such
   dependency. The cost is a few hundred kilobytes. It still has to start on the tablet (Manual 10.3);
   no ARM emulator is available in the sandbox, so it was never run.
 - The sources and the network are kept in `build/cache/` (not tracked), so a second `make package`
-  downloads nothing; the built engine is cached by commit, network and build command.
+  downloads nothing; the built engine is cached per CPU (`build/cache/stockfish-<arch>`) by commit, network and build command, which names the `ARCH`.
 - Downloads: `github.com` (the clone) and `media.githubusercontent.com` (the network). If one is
   unreachable `make package` stops and names the download.
 
@@ -126,13 +165,15 @@ sandbox, so the script was only checked with `sh -n` and `dash -n`.
 
 ## Install
 
-Copy `dist/paperchess/` to `/home/root/xovi/exthome/appload/paperchess/` on the tablet (see the
-README). Running it there is not verified yet: section 10 of the change's `tasks.md` lists the manual
+Copy `dist/armv7/paperchess/` (reMarkable 1 and 2) or `dist/aarch64/paperchess/` (Paper Pro, Paper Pro
+Move, Paper Pure) to `/home/root/xovi/exthome/appload/paperchess/` on the tablet (see the README). Vellum maps
+`armv7` to the reMarkable 1 and 2 and `aarch64` to the Paper Pro family. Only the reMarkable 2 is
+targeted by the first version; the others are untested. Running it there is not verified yet: section 10 of the change's `tasks.md` lists the manual
 checks.
 
 ## The package, and static linking
 
-`make package` leaves exactly these files in `dist/paperchess/`: `LICENSE` (the repo's GPL-3.0),
+`make package` leaves exactly these files in each of `dist/armv7/paperchess/` and `dist/aarch64/paperchess/`: `LICENSE` (the repo's GPL-3.0),
 `SOURCE` (repository, commit with `-dirty` if the tree had changes, the backend build command and `rustc -V`; the repository comes from `PAPERCHESS_REPO_URL` in the `Makefile`), `licenses/LGPL-2.1.txt` and `licenses/glibc-copyright.txt` (the full licence text and glibc's notice), `THIRD_PARTY.md` (notices and
 versions for glibc, libstdc++ and libgcc, which are linked into both binaries, and where their
 source is, and the credit for the piece pictures), `manifest.json`, `icon.png`, `resources.rcc`, `backend/entry`, `backend/paperchess`,
@@ -140,8 +181,8 @@ source is, and the credit for the piece pictures), `manifest.json`, `icon.png`, 
 
 - **Both binaries are static.** The backend is built by `package.sh` with
   `RUSTFLAGS="-C target-feature=+crt-static"` into `build/target-package/`, so `make check`'s
-  dynamic build is untouched. The package test checks both binaries: 32-bit, little endian, ARM,
-  EABI5 hard-float, no `NEEDED` entry, no interpreter. That they start on the tablet is Manual 10.2
+  dynamic build is untouched. The package test checks both binaries: little endian, and 32-bit ARM EABI5 hard-float (`armv7`)
+  or 64-bit AArch64 (`aarch64`), no `NEEDED` entry, no interpreter. That they start on the tablet is Manual 10.2
   and 10.3.
 - `package.sh` stops if Stockfish's sources define a network other than the pinned one (`scripts/one-net.sh` reads the `#define EvalFileDefaultName` lines only, not comments; tested in `package-test.sh --sources`).
 - `backend/entry` installs its signal trap before it starts the backend; a SIGTERM that comes

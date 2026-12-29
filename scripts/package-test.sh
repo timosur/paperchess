@@ -2,11 +2,14 @@
 # The tests of the package.
 #   scripts/package-test.sh --sources       what `make package` will be built from (fast, no build:
 #                                           part of `make check`)
-#   scripts/package-test.sh <package folder> the built folder (run by `make package`)
+#   scripts/package-test.sh <package folder> <armv7|aarch64>
+#                                           the built folder for that CPU (run by `make package`)
+#   scripts/package-test.sh --pair <armv7 folder> <aarch64 folder>
+#                                           the two folders differ only in their binaries
 set -u
 cd "$(dirname "$0")/.." || exit 2
 root=$(pwd)
-mode=${1:?usage: package-test.sh --sources | <package folder>}
+mode=${1:?usage: package-test.sh --sources | --pair <armv7 folder> <aarch64 folder> | <package folder> <armv7|aarch64>}
 QT_BIN=${QT_BIN:-/usr/lib/qt6/bin}
 PATH="$QT_BIN:/usr/lib/qt6/libexec:$PATH"
 
@@ -29,6 +32,9 @@ check_manifest() { # manifest
     [ "$(json_field "$m" name)" = Paperchess ] && pass "manifest name is Paperchess" || fail "manifest name"
     [ "$(json_field "$m" loadsBackend)" = true ] && pass "manifest loadsBackend is true" || fail "manifest loadsBackend"
     entry=$(json_field "$m" entry)
+    [ "$(json_field "$m" supportsScaling)" = false ] && pass "manifest supportsScaling is false" || fail "manifest supportsScaling"
+    [ "$(json_field "$m" aspectRatio)" = original ] && pass "manifest aspectRatio is original" || fail "manifest aspectRatio"
+    [ "$(json_field "$m" width)" = 1404 ] && pass "manifest width is 1404" || fail "manifest width is not 1404"
     [ -n "$entry" ] && [ -f "$root/frontend$entry" ] && pass "manifest entry $entry is a frontend file" \
         || fail "manifest entry '$entry' is no file of frontend/"
 }
@@ -56,22 +62,91 @@ check_png() { # file
         && pass "$(basename "$1") is a PNG" || fail "$1 is not a PNG"
 }
 
-# A static 32-bit little-endian ARM ELF with the EABI5 hard-float ABI: nothing to load but the
-# kernel (no NEEDED library, no program interpreter), so it does not depend on the tablet's libc.
-check_elf() { # file
+# A static little-endian ELF for the CPU, nothing to load but the kernel (no NEEDED library, no
+# program interpreter), so it does not depend on the tablet's libc. armv7: 32-bit ARM EABI5
+# hard-float. aarch64: 64-bit AArch64.
+check_elf() { # file arch
     command -v readelf >/dev/null 2>&1 || { fail "readelf is needed to check $1"; return; }
     h=$(readelf -h "$1" 2>&1)
     ok=1
-    echo "$h" | grep -q 'Class: *ELF32' || { fail "$1 is not a 32-bit ELF"; ok=0; }
     echo "$h" | grep -q "little endian" || { fail "$1 is not little-endian"; ok=0; }
-    echo "$h" | grep -Eq 'Machine: *ARM$' || { fail "$1 is not ARM"; ok=0; }
-    echo "$h" | grep -q 'Version5 EABI' || { fail "$1 is not EABI5"; ok=0; }
-    echo "$h" | grep -q 'hard-float ABI' || { fail "$1 is not hard-float"; ok=0; }
+    case "$2" in
+    armv7)
+        echo "$h" | grep -q 'Class: *ELF32' || { fail "$1 is not a 32-bit ELF"; ok=0; }
+        echo "$h" | grep -Eq 'Machine: *ARM$' || { fail "$1 is not ARM"; ok=0; }
+        echo "$h" | grep -q 'Version5 EABI' || { fail "$1 is not EABI5"; ok=0; }
+        echo "$h" | grep -q 'hard-float ABI' || { fail "$1 is not hard-float"; ok=0; }
+        what="a static 32-bit little-endian ARM EABI5 hard-float ELF" ;;
+    aarch64)
+        echo "$h" | grep -q 'Class: *ELF64' || { fail "$1 is not a 64-bit ELF"; ok=0; }
+        echo "$h" | grep -Eq 'Machine: *AArch64$' || { fail "$1 is not AArch64"; ok=0; }
+        what="a static 64-bit little-endian AArch64 ELF" ;;
+    *) fail "unknown CPU '$2'"; return ;;
+    esac
     if readelf -d "$1" 2>/dev/null | grep -q NEEDED; then
         fail "$1 needs shared libraries: $(readelf -d "$1" | grep NEEDED | tr -s ' ' | tr '\n' ';')"; ok=0
     fi
     if readelf -l "$1" 2>/dev/null | grep -q INTERP; then fail "$1 has a program interpreter"; ok=0; fi
-    [ $ok -eq 1 ] && pass "$1 is a static 32-bit little-endian ARM EABI5 hard-float ELF"
+    [ $ok -eq 1 ] && pass "$1 is $what"
+}
+
+# Every file except the two binaries and the two SOURCE files must be the same in both folders.
+check_pair() { # armv7 folder, aarch64 folder
+    a=$(cd "$1" && find . -type f | sort)
+    b=$(cd "$2" && find . -type f | sort)
+    [ "$a" = "$b" ] && pass "the two folders hold the same file names" || fail "the two folders hold different files"
+    same=1
+    for f in $a; do
+        case "$f" in
+        ./backend/paperchess|./stockfish/stockfish) continue ;;
+        # Only the lines that name the CPU (target, compiler, build command) may differ.
+        ./SOURCE|./stockfish/SOURCE)
+            [ "$(grep -v -E '^(Built with|Backend|Build command|Compiler|Target) ' "$1/$f")" = "$(grep -v -E '^(Built with|Backend|Build command|Compiler|Target) ' "$2/$f")" ] \
+                || { fail "$f differs between the two folders"; same=0; }
+            continue ;;
+        esac
+        cmp -s "$1/$f" "$2/$f" || { fail "$f differs between the two folders"; same=0; }
+    done
+    [ $same -eq 1 ] && pass "the two folders differ only in their binaries and SOURCE files"
+}
+
+# Fixtures for the checks above, built with the cross compilers of the sandbox: tiny static programs.
+make_fixture_elf() { # arch outfile
+    cxx=arm-linux-gnueabihf-g++
+    [ "$1" = aarch64 ] && cxx=aarch64-linux-gnu-g++
+    printf 'int main() { return 0; }\n' > "$tmp/fixture.cpp"
+    "$cxx" -static -o "$2" "$tmp/fixture.cpp" || fail "$cxx cannot build the test binary"
+}
+
+check_elf_checks() {
+    make_fixture_elf armv7 "$tmp/arm32"
+    make_fixture_elf aarch64 "$tmp/arm64"
+    check_elf "$tmp/arm32" armv7
+    check_elf "$tmp/arm64" aarch64
+    # A binary for the wrong CPU fails, and the message names the file.
+    out=$(check_elf "$tmp/arm32" aarch64)
+    echo "$out" | grep -q "^FAIL: $tmp/arm32 " && pass "an armv7 binary in the aarch64 folder fails and is named" \
+        || fail "an armv7 binary checked as aarch64 did not fail by name"
+    out=$(check_elf "$tmp/arm64" armv7)
+    echo "$out" | grep -q "^FAIL: $tmp/arm64 " && pass "an aarch64 binary in the armv7 folder fails and is named" \
+        || fail "an aarch64 binary checked as armv7 did not fail by name"
+    # The pair check: equal but for the binaries, then one other file changed.
+    mkdir -p "$tmp/p1/backend" "$tmp/p2/backend"
+    for d in p1 p2; do printf 'x\n' > "$tmp/$d/manifest.json"; done
+    printf 'Commit 1\nTarget armv7\n' > "$tmp/p1/SOURCE"; printf 'Commit 1\nTarget aarch64\n' > "$tmp/p2/SOURCE"
+    cp "$tmp/arm32" "$tmp/p1/backend/paperchess"; cp "$tmp/arm64" "$tmp/p2/backend/paperchess"
+    out=$(check_pair "$tmp/p1" "$tmp/p2")
+    echo "$out" | grep -q '^FAIL' && fail "check_pair fails on folders that differ only in binaries and SOURCE" \
+        || pass "check_pair accepts folders that differ only in binaries and SOURCE"
+    printf 'Commit 2\nTarget aarch64\n' > "$tmp/p2/SOURCE"
+    out=$(check_pair "$tmp/p1" "$tmp/p2")
+    echo "$out" | grep -q '^FAIL: ./SOURCE differs' && pass "check_pair names a SOURCE that differs in a line that is not a build line" \
+        || fail "check_pair did not name a SOURCE that differs outside its build lines"
+    printf 'Commit 1\nTarget aarch64\n' > "$tmp/p2/SOURCE"
+    printf 'y\n' > "$tmp/p2/manifest.json"
+    out=$(check_pair "$tmp/p1" "$tmp/p2")
+    echo "$out" | grep -q '^FAIL: ./manifest.json differs' && pass "check_pair names a differing file" \
+        || fail "check_pair did not name a differing manifest.json"
 }
 
 check_one_net() { # the guard of package.sh reads the #define lines only
@@ -95,6 +170,7 @@ case "$mode" in
     check_qrc "$tmp/resources.qrc"
     check_png package/icon.png
     check_one_net
+    check_elf_checks
     [ -x backend/entry ] && pass "backend/entry is executable" || fail "backend/entry is not executable"
     head -1 backend/entry | grep -q '^#!/bin/sh$' && pass "backend/entry starts with #!/bin/sh" || fail "backend/entry shebang"
     sh -n backend/entry && pass "backend/entry parses with sh" || fail "sh -n backend/entry"
@@ -111,8 +187,14 @@ case "$mode" in
         fail "rcc is not installed"
     fi
     ;;
+--pair)
+    [ -d "${2:-}" ] && [ -d "${3:-}" ] || { echo "FAIL: usage: package-test.sh --pair <armv7 folder> <aarch64 folder>"; exit 1; }
+    check_pair "$2" "$3"
+    ;;
 *)
     pkg=$mode
+    arch=${2:?usage: package-test.sh <package folder> <armv7|aarch64>}
+    case "$arch" in armv7) sf_arch=armv7 ;; aarch64) sf_arch=armv8 ;; *) echo "FAIL: unknown CPU $arch"; exit 1 ;; esac
     [ -d "$pkg" ] || { echo "FAIL: no folder $pkg"; exit 1; }
     want='LICENSE
 SOURCE
@@ -138,8 +220,8 @@ stockfish/stockfish'
     done
     check_manifest "$pkg/manifest.json"
     check_png "$pkg/icon.png"
-    check_elf "$pkg/backend/paperchess"
-    check_elf "$pkg/stockfish/stockfish"
+    check_elf "$pkg/backend/paperchess" "$arch"
+    check_elf "$pkg/stockfish/stockfish" "$arch"
     cmp -s backend/entry "$pkg/backend/entry" && pass "backend/entry is the wrapper of the repository" || fail "backend/entry differs"
     # The compiled resources: what is in resources.rcc, found in its name table (UTF-16BE).
     perl -e '
@@ -155,7 +237,7 @@ stockfish/stockfish'
     head -5 "$pkg/stockfish/Copying.txt" | grep -q 'GNU GENERAL PUBLIC LICENSE' \
         && grep -q 'Version 3, 29 June 2007' "$pkg/stockfish/Copying.txt" \
         && pass "stockfish/Copying.txt is the GPL-3.0 text" || fail "stockfish/Copying.txt is not the GPL-3.0 text"
-    for needle in 'sf_19' 'edb0d9db6731067ec50ce619ff372b463bc4dd5d' 'make build ARCH=armv7' 'github.com/official-stockfish/Stockfish' 'nn-1a298aa575a0.nnue'; do
+    for needle in 'sf_19' 'edb0d9db6731067ec50ce619ff372b463bc4dd5d' "make build ARCH=$sf_arch" 'github.com/official-stockfish/Stockfish' 'nn-1a298aa575a0.nnue'; do
         grep -q "$needle" "$pkg/stockfish/SOURCE" && pass "stockfish/SOURCE names $needle" || fail "stockfish/SOURCE lacks $needle"
     done
     # Paperchess's own licence and source note, and the notices for the linked libraries.

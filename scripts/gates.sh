@@ -7,8 +7,9 @@ cd "$(dirname "$0")/.."
 QT_BIN=${QT_BIN:-/usr/lib/qt6/bin}
 export PATH="$QT_BIN:$PATH"
 TABLET=armv7-unknown-linux-gnueabihf
+TABLET64=aarch64-unknown-linux-gnu
 
-gate=${1:?usage: gates.sh fmt|clippy|test|qmllint|qmltest|package|entry|armv7|native}
+gate=${1:?usage: gates.sh fmt|clippy|test|qmllint|qmltest|package|entry|armv7|aarch64|native}
 case "$gate" in
   fmt)     (cd backend && cargo fmt --check) ;;
   clippy)  (cd backend && cargo clippy --all-targets -- -D warnings) ;;
@@ -18,6 +19,7 @@ case "$gate" in
   package) scripts/package-test.sh --sources ;;
   entry)   scripts/test-entry.sh ;;
   armv7)   (cd backend && cargo build --release --target "$TABLET") ;;
+  aarch64) (cd backend && cargo build --release --target "$TABLET64") ;;
   native)  (cd backend && cargo build) ;;
   *) echo "unknown gate: $gate" >&2; exit 2 ;;
 esac

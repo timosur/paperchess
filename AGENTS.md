@@ -1,10 +1,10 @@
 # Paperchess
 
-Chess app for the reMarkable 2, started from AppLoad: QML frontend, Rust backend, Stockfish as a separate process. The idea and its order (first version: offline Stockfish by touch and on a Chessnut Air; Lichess later) are in `README.md`; requirements per capability are in `openspec/specs/`. Nothing is built yet: the first change sets up the code and `make check`.
+Chess app for reMarkable tablets, started from AppLoad: QML frontend, Rust backend, Stockfish as a separate process. The idea and its order (first version: offline Stockfish by touch and on a Chessnut Air; Lichess later) are in `README.md`; requirements per capability are in `openspec/specs/`. The first version is built and not yet tried on a tablet; see `README.md`.
 
 ## Facts to build on
 
-- The tablet is 32-bit ARM (`armv7-unknown-linux-gnueabihf`), 1404×1872, greyscale e-ink. It has no Bluetooth. Only the reMarkable 2 is supported.
+- Five tablets are supported: the reMarkable 1 and 2 are 32-bit ARM (`armv7-unknown-linux-gnueabihf`); the Paper Pro, Paper Pro Move and Paper Pure are 64-bit ARM (`aarch64-unknown-linux-gnu`). The reMarkable 2 is 1404×1872, greyscale e-ink. The Chessnut Air protocol was tried on a reMarkable 2 (`docs/chessnut-air.md`); the app itself has not yet been tried on any tablet. The reMarkable 1 and 2 have no Bluetooth; Paperchess uses none. The Chessnut Air works only on the reMarkable 2.
 - AppLoad apps live in `/home/root/xovi/exthome/appload/<name>/`: `manifest.json`, `icon.png`, `resources.rcc` (compiled QML) and `backend/entry`. The backend talks to the frontend over AppLoad's Unix socket (`SOCK_SEQPACKET`, Linux only).
 - The Chessnut Air works over USB: connection, messages and open questions are in `docs/chessnut-air.md`. Read it before touching board code. There is no `hidraw` on the tablet.
 - A release is built with the image `ghcr.io/toltec-dev/rust:v4.0`, as Vellum does. The Dark Factory sandbox has a newer glibc: a binary built there proves that the code compiles for the tablet, not that it starts on it.
@@ -20,7 +20,7 @@ Chess app for the reMarkable 2, started from AppLoad: QML frontend, Rust backend
 ## Rules
 
 - **A saved game is never lost.** Save after every move, by writing a new file and renaming it.
-- **The USB port always goes back to `gadget`**: when the board is disconnected, the app closes, and at the next start after a crash. Switch it to `host` only when the user asks to connect the board.
+- **The USB port always goes back to `gadget`**: when the board is disconnected, the app closes, and at the next start after a crash. This applies where the USB role file exists (only the reMarkable 2); without the file the port is never written. Switch it to `host` only when the user asks to connect the board.
 - The game works fully by touch. A board that is missing, unplugged or shows a different position never loses or changes the game.
 - **No engine help in a Lichess game.** The local engine must not run while one is open.
 - The app works fully offline until the user signs in to Lichess. No telemetry.

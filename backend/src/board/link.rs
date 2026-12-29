@@ -42,6 +42,8 @@ pub enum Phase {
 
 pub struct BoardLink {
     role: UsbRole,
+    /// The role file existed at start (decided once by the caller). Without it nothing is written and `connect` is ignored.
+    available: bool,
     opener: Box<dyn DeviceOpener>,
     device: Option<Box<dyn BoardDevice>>,
     phase: Phase,
@@ -62,9 +64,15 @@ pub struct BoardLink {
 impl BoardLink {
     /// Put the port in `gadget` first: whatever an earlier run left behind is undone before
     /// anything else can fail.
-    pub fn new(role: UsbRole, opener: Box<dyn DeviceOpener>, wait: Duration) -> BoardLink {
+    pub fn new(
+        role: UsbRole,
+        opener: Box<dyn DeviceOpener>,
+        wait: Duration,
+        available: bool,
+    ) -> BoardLink {
         let mut link = BoardLink {
             role,
+            available,
             opener,
             device: None,
             phase: Phase::Disconnected,
@@ -87,6 +95,11 @@ impl BoardLink {
         self.start_repeat = every;
     }
 
+    /// Whether this tablet has the role file (learnt once, at start).
+    pub fn available(&self) -> bool {
+        self.available
+    }
+
     pub fn phase(&self) -> Phase {
         self.phase
     }
@@ -98,6 +111,9 @@ impl BoardLink {
 
     /// Put the port in `gadget`; a failure is remembered and tried again by `poll`.
     fn gadget(&mut self) {
+        if !self.available {
+            return;
+        }
         self.last_gadget_try = Some(Instant::now());
         match self.role.gadget() {
             Ok(()) => self.gadget_pending = false,
@@ -126,7 +142,7 @@ impl BoardLink {
     /// The user asked to connect: `host`, then wait for the board. Does nothing when already
     /// connecting or connected. A role that cannot be written leaves the port as it was.
     pub fn connect(&mut self) {
-        if self.phase != Phase::Disconnected {
+        if !self.available || self.phase != Phase::Disconnected {
             return;
         }
         self.host_failed = false;

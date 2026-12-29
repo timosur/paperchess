@@ -1,5 +1,6 @@
 #!/bin/sh
-# `make package`: build the AppLoad folder dist/paperchess/ (design decision 3, tasks 9.2-9.4).
+# `scripts/package.sh <armv7|aarch64>` (`make package` runs both): build the AppLoad folder
+# dist/<arch>/paperchess/ (multi-device, design decision 2).
 # Downloads happen only here, once, into the gitignored build/cache/; `make check` never gets here.
 set -eu
 cd "$(dirname "$0")/.."
@@ -14,15 +15,22 @@ SF_URL=https://github.com/official-stockfish/Stockfish.git
 NET_NAME=nn-1a298aa575a0.nnue
 NET_SHA256=1a298aa575a085434d29027978dc36867fe9c5bcea9376654b7a8eba1e52dfc2
 NET_URL=https://media.githubusercontent.com/media/official-stockfish/networks/master/$NET_NAME
-CROSS_CXX=arm-linux-gnueabihf-g++
+# ---- per CPU: the Rust target, the cross compiler, Stockfish's ARCH ----
+arch=${1:-}
+case "$arch" in
+    armv7)   TABLET=armv7-unknown-linux-gnueabihf; CROSS_CXX=arm-linux-gnueabihf-g++; SF_ARCH=armv7
+             TARGET_TEXT="32-bit ARM (ARMv7, hard float)" ;;
+    aarch64) TABLET=aarch64-unknown-linux-gnu; CROSS_CXX=aarch64-linux-gnu-g++; SF_ARCH=armv8
+             TARGET_TEXT="64-bit ARM (AArch64, ARMv8 baseline with NEON, no dotprod)" ;;
+    *) echo "usage: scripts/package.sh armv7|aarch64" >&2; exit 2 ;;
+esac
 # -static: the engine does not depend on the tablet's libc or libstdc++ (the sandbox's toolchain
 # is newer than the tablet's, see docs/packaging.md).
-SF_BUILD_ARGS="ARCH=armv7 CXX=$CROSS_CXX EXTRALDFLAGS=-static"
-TABLET=armv7-unknown-linux-gnueabihf
+SF_BUILD_ARGS="ARCH=$SF_ARCH CXX=$CROSS_CXX EXTRALDFLAGS=-static"
 
 cache=$root/build/cache
 src=$cache/stockfish-src
-out=$root/dist/paperchess
+out=$root/dist/$arch/paperchess
 mkdir -p "$cache"
 
 die() { echo "make package: $*" >&2; exit 1; }
@@ -59,7 +67,7 @@ nets=$(scripts/one-net.sh "$src/src")
     || die "the Stockfish source defines networks other than $NET_NAME (found: $(echo $nets)); pin and fetch each one in scripts/package.sh"
 
 # ---- build Stockfish for the tablet (cached by the build command and the commit) ----
-engine=$cache/stockfish-armv7
+engine=$cache/stockfish-$arch
 stamp="$SF_COMMIT $NET_SHA256 $SF_BUILD_ARGS"
 if [ ! -x "$engine" ] || [ "$(cat "$engine.stamp" 2>/dev/null)" != "$stamp" ]; then
     echo "== building Stockfish ($SF_BUILD_ARGS)"
@@ -113,7 +121,7 @@ Network (NNUE)     $NET_NAME, embedded in the binary; sha256 $NET_SHA256
                    the start of its sha256)
 Build command      cd Stockfish/src && make build $SF_BUILD_ARGS
 Compiler           $cxx_version
-Target             32-bit ARM (ARMv7, hard float), statically linked
+Target             $TARGET_TEXT, statically linked
 
 The corresponding source of this exact binary is public: the commit above, together with the
 network named above, at the addresses above.
@@ -136,7 +144,7 @@ This folder was built from the Paperchess source (GPL-3.0, see LICENSE):
 
 Repository   $REPO_URL
 Commit       $commit
-Built with   make package (scripts/package.sh)
+Built with   make package (scripts/package.sh $arch)
 Backend      RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --target $TABLET
              (in backend/, with $(rustc -V))
 
@@ -150,15 +158,16 @@ cat <<'EOF'
 
 Both binaries (`backend/paperchess` and `stockfish/stockfish`) are statically linked with the
 libraries below, which come from the cross toolchain that built them (Debian
-`gcc-14-arm-linux-gnueabihf`). The corresponding source is the source of the Debian packages of
+`gcc-14-arm-linux-gnueabihf` for the `armv7` folder, `gcc-14-aarch64-linux-gnu` for the `aarch64`
+folder; this file is the same in both). The corresponding source is the source of the Debian packages of
 the same versions (`apt-get source <source package>=<version>`, or <https://sources.debian.org>).
 
-| Library | Licence | Version (Debian binary package) | Source package |
+| Library | Licence | Version (Debian binary package): `armv7`; `aarch64` | Source package |
 |---|---|---|---|
 EOF
-printf '| GNU C Library (glibc) | LGPL-2.1-or-later | %s (libc6-dev-armhf-cross) | glibc |\n' "$(pkgv libc6-dev-armhf-cross)"
-printf '| GNU C++ library (libstdc++) | GPL-3.0-or-later with the GCC Runtime Library Exception | %s (libstdc++-14-dev-armhf-cross) | gcc-14 |\n' "$(pkgv libstdc++-14-dev-armhf-cross)"
-printf '| GCC support library (libgcc) | GPL-3.0-or-later with the GCC Runtime Library Exception | %s (libgcc-14-dev-armhf-cross) | gcc-14 |\n' "$(pkgv libgcc-14-dev-armhf-cross)"
+printf '| GNU C Library (glibc) | LGPL-2.1-or-later | %s (libc6-dev-armhf-cross); %s (libc6-dev-arm64-cross) | glibc |\n' "$(pkgv libc6-dev-armhf-cross)" "$(pkgv libc6-dev-arm64-cross)"
+printf '| GNU C++ library (libstdc++) | GPL-3.0-or-later with the GCC Runtime Library Exception | %s (libstdc++-14-dev-armhf-cross); %s (libstdc++-14-dev-arm64-cross) | gcc-14 |\n' "$(pkgv libstdc++-14-dev-armhf-cross)" "$(pkgv libstdc++-14-dev-arm64-cross)"
+printf '| GCC support library (libgcc) | GPL-3.0-or-later with the GCC Runtime Library Exception | %s (libgcc-14-dev-armhf-cross); %s (libgcc-14-dev-arm64-cross) | gcc-14 |\n' "$(pkgv libgcc-14-dev-armhf-cross)" "$(pkgv libgcc-14-dev-arm64-cross)"
 cat <<'EOF'
 
 glibc is under the GNU Lesser General Public License 2.1 or later (the full text is `licenses/LGPL-2.1.txt`, glibc's copyright notice `licenses/glibc-copyright.txt`): you may relink the program
@@ -195,7 +204,7 @@ chmod 644 "$out/licenses/LGPL-2.1.txt" "$out/licenses/glibc-copyright.txt"
 chmod 644 "$out/LICENSE" "$out/SOURCE" "$out/THIRD_PARTY.md"
 
 echo "== testing the package"
-scripts/package-test.sh "$out"
+scripts/package-test.sh "$out" "$arch"
 echo "== the package is in $out"
 du -sh "$out"
 ls -l "$out/stockfish/stockfish" "$out/backend/paperchess"

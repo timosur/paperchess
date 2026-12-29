@@ -108,7 +108,10 @@ impl Backend {
         delay: Option<&str>,
         sock: &Path,
     ) -> Command {
-        std::fs::write(dir.0.join("role"), "host").unwrap();
+        // A test of a tablet without the role file makes `no-role` first: the path stays missing.
+        if !dir.0.join("no-role").exists() {
+            std::fs::write(dir.0.join("role"), "host").unwrap();
+        }
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_paperchess"));
         cmd.arg(sock)
             .env("PAPERCHESS_USB_ROLE", dir.0.join("role"))
@@ -578,6 +581,64 @@ fn connecting_writes_host_shows_the_text_and_falls_back_to_gadget_when_no_board_
     assert_eq!(moves(&play(&mut b, "e2", "e4")), ["e4"]);
     b.ask(json!({"cmd": "disconnectBoard"}));
     assert_eq!(role(&dir), "gadget");
+}
+
+/// A backend on a tablet without the role file: the env path points at a file that is not there.
+fn start_without_role(tag: &str) -> (Dir, Backend) {
+    let dir = Dir::new(tag);
+    std::fs::write(dir.0.join("no-role"), "").unwrap();
+    let b = Backend::start(&dir, Kind::Fake, 100, None);
+    (dir, b)
+}
+
+// Spec scenario "A tablet without the role file"
+#[test]
+fn without_the_role_file_nothing_is_written_and_the_state_says_no_board_is_available() {
+    let (dir, mut b) = start_without_role("norole-start");
+    let s = b.state();
+    assert_eq!(s["boardAvailable"], false);
+    assert_eq!(s["board"], "disconnected");
+    assert_eq!(s["notice"], "");
+    // Longer than the one-second retry of a failed `gadget`.
+    std::thread::sleep(Duration::from_millis(1300));
+    assert_eq!(b.state()["notice"], "");
+    assert!(!dir.0.join("role").exists());
+}
+
+// Spec scenario "A command to connect anyway"
+#[test]
+fn connect_board_without_the_role_file_changes_nothing() {
+    let (dir, mut b) = start_without_role("norole-connect");
+    new_game(&mut b, "white");
+    let s = b.ask(json!({"cmd": "connectBoard"}));
+    assert_eq!(s["board"], "disconnected");
+    assert_eq!(s["notice"], "");
+    assert!(!dir.0.join("role").exists());
+    assert_eq!(moves(&play(&mut b, "e2", "e4")), ["e4"]);
+}
+
+// Spec scenario "Closing and crashing without the role file"
+#[test]
+fn closing_sigterm_and_a_crash_without_the_role_file_write_nothing() {
+    let (dir, b) = start_without_role("norole-close");
+    b.close();
+    assert!(!dir.0.join("role").exists());
+    let (dir, mut b) = start_without_role("norole-term");
+    b.state();
+    assert_eq!(unsafe { libc::kill(b.child.id() as i32, libc::SIGTERM) }, 0);
+    b.wait_exit();
+    assert!(!dir.0.join("role").exists());
+    let (dir, b) = start_without_role("norole-kill");
+    b.crash();
+    assert!(!dir.0.join("role").exists());
+}
+
+// Spec scenario "A reMarkable 2"
+#[test]
+fn with_the_role_file_the_state_says_a_board_is_available() {
+    let dir = Dir::new("role-available");
+    let mut b = Backend::start(&dir, Kind::Fake, 100, None);
+    assert_eq!(b.state()["boardAvailable"], true);
 }
 
 /// Start a game with the engine running and the port in `host`, so that an exit has something

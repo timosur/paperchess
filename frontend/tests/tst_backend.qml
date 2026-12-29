@@ -181,6 +181,18 @@ TestCase {
         compare(backend.state.status, "good");
     }
 
+    // Spec scenario "A state without the field"
+    function test_board_available_is_true_only_when_it_is_exactly_true() {
+        const backend = makeBackend();
+        const loader = loaderOf(backend);
+        for (const [value, want] of [[true, true], [false, false], ["true", false], [1, false], [null, false], [undefined, false]]) {
+            loader.messageReceived(2, JSON.stringify(H.state({
+                        "boardAvailable": value
+                    })));
+            compare(backend.state.boardAvailable, want, String(value));
+        }
+    }
+
     function test_a_good_state_passes_through_unchanged() {
         const backend = makeBackend();
         const loader = loaderOf(backend);

@@ -39,6 +39,7 @@ fn settings(dir: &Dir) -> Settings {
         engine_args: fake_engine(),
         movetime_ms: Some(100),
         role_path: dir.0.join("role"),
+        role_available: true,
         usb: UsbPaths {
             sysfs: dir.0.join("sys"),
             devfs: dir.0.join("dev"),
@@ -457,6 +458,7 @@ fn the_state_has_every_field_of_the_schema() {
         "notice",
         "engine",
         "board",
+        "boardAvailable",
         "boardWait",
         "mismatchSquares",
         "gameInProgress",
@@ -465,7 +467,7 @@ fn the_state_has_every_field_of_the_schema() {
     ] {
         assert!(keys.contains(&k), "missing {k}");
     }
-    assert_eq!(keys.len(), 16);
+    assert_eq!(keys.len(), 17);
     assert!(!keys.contains(&"dirty"));
 }
 
@@ -773,9 +775,10 @@ mod board_link {
     fn a_role_file_that_cannot_be_written_does_not_stop_the_app() {
         let dir = Dir::new();
         fs::create_dir_all(&dir.0).unwrap();
-        // No role file at all.
+        // A role "file" that cannot be written: a folder.
         let s = settings(&dir);
         fs::remove_file(dir.0.join("role")).unwrap();
+        fs::create_dir(dir.0.join("role")).unwrap();
         let mut c = Controller::with_opener(s, Box::new(FakeOpener::new()));
         cmd(&mut c, json!({"cmd": "connectBoard"}));
         assert_eq!(c.status_text(), texts::USB_NOT_SWITCHED);
@@ -793,9 +796,10 @@ mod board_link {
     fn both_notices_are_shown_joined() {
         let dir = Dir::new();
         fs::create_dir_all(&dir.0).unwrap();
-        // No role file (the port cannot be written), and a data folder that is a file.
+        // A role that cannot be written (a folder), and a data folder that is a file.
         let mut s = settings(&dir);
         fs::remove_file(dir.0.join("role")).unwrap();
+        fs::create_dir(dir.0.join("role")).unwrap();
         s.data_dir = dir.0.join("role-is-not-a-dir");
         fs::write(&s.data_dir, "x").unwrap();
         let mut c = Controller::with_opener(s, Box::new(FakeOpener::new()));

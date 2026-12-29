@@ -86,6 +86,9 @@ pub struct Settings {
     pub engine_args: Vec<OsString>,
     pub movetime_ms: Option<u64>,
     pub role_path: PathBuf,
+    /// The role file exists, learnt once at start (`from_env`): the only test of "the board can
+    /// work here". Without it no role is written and the board is not offered.
+    pub role_available: bool,
     pub usb: UsbPaths,
     pub board_wait: Duration,
 }
@@ -93,6 +96,7 @@ pub struct Settings {
 impl Settings {
     pub fn from_env() -> Settings {
         let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+        let role = UsbRole::from_env();
         Settings {
             data_dir: var("PAPERCHESS_DATA_DIR")
                 .map(PathBuf::from)
@@ -104,7 +108,8 @@ impl Settings {
             movetime_ms: var("PAPERCHESS_MOVETIME_MS")
                 .and_then(|v| v.to_str().and_then(|s| s.parse::<u64>().ok()))
                 .map(|ms| ms.clamp(MIN_MOVETIME_MS, MAX_MOVETIME_MS)),
-            role_path: UsbRole::from_env().path().to_path_buf(),
+            role_path: role.path().to_path_buf(),
+            role_available: role.path().exists(),
             usb: UsbPaths::from_env(),
             board_wait: var("PAPERCHESS_BOARD_WAIT_MS")
                 .and_then(|v| v.to_str().and_then(|s| s.parse::<u64>().ok()))
@@ -183,6 +188,7 @@ impl Controller {
             UsbRole::new(&settings.role_path),
             opener,
             settings.board_wait,
+            settings.role_available,
         );
         let (game, notice) = match save::load(&settings.data_dir) {
             Loaded::Restored { game, message } => (game, message),
@@ -729,6 +735,7 @@ impl Controller {
                 Phase::Connecting { .. } => "connecting",
                 Phase::Connected => "connected",
             },
+            "boardAvailable": self.board.available(),
             "boardWait": self.board_wait(),
             "mismatchSquares": self.mismatch_squares(),
             "battery": self.board.battery().map(|b| json!({ "percent": b.percent, "charging": b.charging })),
@@ -764,11 +771,15 @@ pub fn run(socket_path: Option<String>) -> ExitCode {
     };
     let parent_gone = signals::die_with_parent();
     let settings = Settings::from_env();
-    if let Err(e) = UsbRole::new(&settings.role_path).gadget() {
-        eprintln!(
-            "paperchess: could not write gadget to the USB role: {}",
-            e.kind()
-        );
+    // Without the role file (not a reMarkable 2) nothing is written; `BoardLink` uses the same value.
+    let role = UsbRole::new(&settings.role_path);
+    if settings.role_available {
+        if let Err(e) = role.gadget() {
+            eprintln!(
+                "paperchess: could not write gadget to the USB role: {}",
+                e.kind()
+            );
+        }
     }
     // For the wrapper's test: a backend that panics at start. Set by hand it only makes the app
     // stop at once, which the wrapper then covers.

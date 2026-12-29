@@ -73,6 +73,7 @@ function sanitize(value) {
         "notice": text(value.notice),
         "engine": oneOf(value.engine, ["idle", "thinking", "stopped"], "idle"),
         "board": oneOf(value.board, ["disconnected", "connecting", "connected"], "disconnected"),
+        "boardAvailable": value.boardAvailable === true,
         "boardWait": oneOf(value.boardWait, ["none", "makeMove", "mismatch"], "none"),
         "mismatchSquares": list(value.mismatchSquares, 64, SQUARE, null),
         "gameInProgress": value.gameInProgress === true,
