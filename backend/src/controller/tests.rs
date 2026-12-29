@@ -710,7 +710,7 @@ mod board_link {
         assert_eq!(c.status_text(), "Connecting to the board…");
         assert!(!c.poll_board(), "opened, no position yet");
         assert_eq!(c.status_text(), "Connecting to the board…");
-        state.lock().unwrap().reports.push_back(vec![1; 34]);
+        state.lock().unwrap().reports.push_back(a_report());
         assert!(c.poll_board());
         assert_eq!(c.state()["board"], "connected");
         assert_ne!(c.status_text(), texts::BOARD_CONNECTING);
@@ -738,7 +738,7 @@ mod board_link {
         let mut c = started(&dir, opener);
         new_game(&mut c, "white", 11);
         cmd(&mut c, json!({"cmd": "connectBoard"}));
-        state.lock().unwrap().reports.push_back(vec![1; 34]);
+        state.lock().unwrap().reports.push_back(a_report());
         c.poll_board();
         mv(&mut c, "e2", "e4");
         wait_until(&mut c, |c| c.game().moves().len() >= 2);
@@ -833,4 +833,10 @@ mod board_link {
         let saved = crate::save::load(&dir.0);
         assert!(matches!(saved, Loaded::Restored { .. }));
     }
+}
+
+/// A report that decodes as a position.
+fn a_report() -> Vec<u8> {
+    use crate::board::position::{board_from_placement, encode_report};
+    encode_report(&board_from_placement("8/8/8/8/8/8/8/K6k").unwrap()).to_vec()
 }

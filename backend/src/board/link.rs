@@ -10,7 +10,7 @@ use std::os::fd::RawFd;
 use std::time::{Duration, Instant};
 
 use super::device::{BoardDevice, DeviceError, DeviceOpener};
-use super::position::START_SENDING;
+use super::position::{decode_report, START_SENDING};
 use crate::usb_role::UsbRole;
 
 #[cfg(test)]
@@ -18,6 +18,9 @@ mod tests;
 
 /// How long the board has to show up (found, opened and sending) after the user asked.
 pub const DEFAULT_BOARD_WAIT: Duration = Duration::from_secs(10);
+
+/// The most reports read in one look at the board.
+pub const MAX_REPORTS_PER_POLL: usize = 64;
 
 /// How often a failed `gadget` write is tried again.
 const RETRY_GADGET: Duration = Duration::from_secs(1);
@@ -200,9 +203,15 @@ impl BoardLink {
         }
         if let Some(device) = self.device.as_mut() {
             // 8.6 hands the reports to the recognizer; here they only show the board is alive.
-            loop {
+            // At most a batch per wake: a board that floods the loop cannot starve the screen.
+            for _ in 0..MAX_REPORTS_PER_POLL {
                 match device.read_report() {
-                    Ok(Some(_)) => self.phase = Phase::Connected,
+                    Ok(Some(bytes)) => {
+                        // Only a report that decodes as a position shows the board is talking.
+                        if decode_report(&bytes).is_ok() {
+                            self.phase = Phase::Connected;
+                        }
+                    }
                     Ok(None) => break,
                     Err(e) => {
                         self.fail(&e);

@@ -581,20 +581,20 @@ fn wait_for(
         });
     }
     let ms = timeout.as_millis().min(i32::MAX as u128) as libc::c_int;
-    loop {
-        // SAFETY: `fds` is a valid array of `fds.len()` pollfds.
-        let r = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, ms) };
-        if r >= 0 {
-            return Ok(Ready {
-                socket: fds[0].revents != 0,
-                signal: signal.is_some() && fds[1].revents != 0,
-            });
-        }
-        let e = io::Error::last_os_error();
-        if e.kind() != io::ErrorKind::Interrupted {
-            return Err(e);
-        }
+    // SAFETY: `fds` is a valid array of `fds.len()` pollfds.
+    let r = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, ms) };
+    if r >= 0 {
+        return Ok(Ready {
+            socket: fds[0].revents != 0,
+            signal: signal.is_some() && fds[1].revents != 0,
+        });
     }
+    let e = io::Error::last_os_error();
+    if e.kind() == io::ErrorKind::Interrupted {
+        // A signal came in: back to the loop, which looks at the signal pipe first.
+        return Ok(Ready::default());
+    }
+    Err(e)
 }
 
 /// The loop; returns when the socket closes, AppLoad says terminate, a signal arrives or the

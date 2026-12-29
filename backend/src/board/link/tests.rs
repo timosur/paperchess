@@ -103,7 +103,7 @@ fn the_board_that_appears_is_asked_to_send_and_the_first_report_connects() {
     let state = board(&opener);
     assert!(!link.poll(), "opened, nothing reported yet");
     assert_eq!(state.lock().unwrap().written, [START_SENDING.to_vec()]);
-    state.lock().unwrap().reports.push_back(vec![1; 34]);
+    state.lock().unwrap().reports.push_back(a_report());
     assert!(link.poll());
     assert_eq!(link.phase(), Phase::Connected);
     assert_eq!(role.get(), "host");
@@ -121,7 +121,7 @@ fn connect_while_connecting_or_connected_does_nothing() {
     link.connect();
     assert_eq!(link.phase(), Phase::Connecting { since });
     let state = board(&opener);
-    state.lock().unwrap().reports.push_back(vec![1; 34]);
+    state.lock().unwrap().reports.push_back(a_report());
     link.poll();
     link.connect();
     assert_eq!(link.phase(), Phase::Connected);
@@ -133,7 +133,7 @@ fn disconnect_releases_the_device_and_writes_gadget() {
     let (mut link, opener) = link(&role, LONG);
     link.connect();
     let state = board(&opener);
-    state.lock().unwrap().reports.push_back(vec![1; 34]);
+    state.lock().unwrap().reports.push_back(a_report());
     link.poll();
     link.disconnect();
     assert!(state.lock().unwrap().closed);
@@ -153,7 +153,7 @@ fn a_device_error_at_any_point_is_a_disconnect_with_gadget() {
         state.lock().unwrap().fail_next_write = write;
         if read.is_some() {
             link.poll();
-            state.lock().unwrap().reports.push_back(vec![1; 34]);
+            state.lock().unwrap().reports.push_back(a_report());
             link.poll();
             assert_eq!(link.phase(), Phase::Connected);
             state.lock().unwrap().fail_next_read = read;
@@ -234,4 +234,50 @@ fn a_failed_host_write_is_reported_and_a_failed_gadget_write_is_retried_until_it
     assert!(!link.host_failed());
     assert_eq!(fs::read_to_string(&path).unwrap(), "host");
     let _ = fs::remove_file(&path);
+}
+
+/// A report that decodes as a position.
+fn a_report() -> Vec<u8> {
+    use crate::board::position::{board_from_placement, encode_report};
+    encode_report(&board_from_placement("8/8/8/8/8/8/8/K6k").unwrap()).to_vec()
+}
+
+#[test]
+fn a_report_that_is_no_position_does_not_connect() {
+    let role = Role::new("gadget");
+    let (mut link, opener) = link(&role, LONG);
+    link.connect();
+    let state = board(&opener);
+    state
+        .lock()
+        .unwrap()
+        .reports
+        .push_back(vec![0x2a, 0x02, 80, 0]); // a battery report
+    state.lock().unwrap().reports.push_back(vec![9; 34]); // not a position
+    assert!(!link.poll());
+    assert!(matches!(link.phase(), Phase::Connecting { .. }));
+    state.lock().unwrap().reports.push_back(a_report());
+    assert!(link.poll());
+    assert_eq!(link.phase(), Phase::Connected);
+}
+
+#[test]
+fn only_a_batch_of_reports_is_read_per_look() {
+    let role = Role::new("gadget");
+    let (mut link, opener) = link(&role, LONG);
+    link.connect();
+    let state = board(&opener);
+    for _ in 0..(MAX_REPORTS_PER_POLL * 2) {
+        state
+            .lock()
+            .unwrap()
+            .reports
+            .push_back(vec![0x2a, 0x02, 80, 0]);
+    }
+    link.poll();
+    assert_eq!(
+        state.lock().unwrap().reports.len(),
+        MAX_REPORTS_PER_POLL,
+        "the rest waits for the next look"
+    );
 }

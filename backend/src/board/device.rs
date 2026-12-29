@@ -230,6 +230,12 @@ const CONNECT_CODE: c_int = ioc(NONE, 23, 0) as c_int;
 const _: () = {
     let word = std::mem::size_of::<usize>();
     assert!(std::mem::size_of::<Urb>() == if word == 4 { 44 } else { 56 });
+    // Offsets of the fields the kernel reads, from `struct usbdevfs_urb` (32-bit: 12, 16, 40;
+    // 64-bit: 16, 24, 48).
+    let w = word;
+    assert!(std::mem::offset_of!(Urb, buffer) == if w == 4 { 12 } else { 16 });
+    assert!(std::mem::offset_of!(Urb, buffer_length) == if w == 4 { 16 } else { 24 });
+    assert!(std::mem::offset_of!(Urb, usercontext) == if w == 4 { 40 } else { 48 });
     assert!(std::mem::size_of::<IoctlRequest>() == if word == 4 { 12 } else { 16 });
     assert!(IOCTL == if word == 4 { 0xC00C_5512 } else { 0xC010_5512 });
     assert!(SUBMITURB == if word == 4 { 0x802C_550A } else { 0x8038_550A });
