@@ -7,12 +7,12 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
 
 ## 1. Setup
 
-- [ ] 1.1 Create the Rust backend crate (`backend/Cargo.toml`, `src/main.rs`, `src/lib.rs`
+- [x] 1.1 Create the Rust backend crate (`backend/Cargo.toml`, `src/main.rs`, `src/lib.rs`
   with a trivial passing unit test) with `shakmaty = "0.31"`, `libc = "1"`,
   `serde = { version = "1", features = ["derive"] }` and `serde_json = "1"`, and verify
   `cargo test` passes in the crate directory.
-- [ ] 1.2 Add a minimal QML frontend (`frontend/Main.qml`) and verify `qmllint` passes on it.
-- [ ] 1.3 Write the `Makefile` with `check` (cargo fmt --check, cargo clippy -- -D warnings,
+- [x] 1.2 Add a minimal QML frontend (`frontend/Main.qml`) and verify `qmllint` passes on it.
+- [x] 1.3 Write the `Makefile` with `check` (cargo fmt --check, cargo clippy -- -D warnings,
   cargo test, qmllint, qmltestrunner, release cargo build for
   `armv7-unknown-linux-gnueabihf`), `test-gates` (see 1.4) and `package` (a stub for now);
   add `.cargo/config.toml` setting the linker `arm-linux-gnueabihf-gcc` for
@@ -21,7 +21,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   provides the same tools** (Rust 1.100, `arm-linux-gnueabihf-gcc`, Qt 6 tools, Stockfish,
   openspec — see `.dark-factory/Containerfile`); verify `make check` passes on the clean tree
   and the workflow YAML is valid.
-- [ ] 1.4 Add the `make test-gates` target — a **separate target that CI runs in addition to
+- [x] 1.4 Add the `make test-gates` target — a **separate target that CI runs in addition to
   `make check`** (not part of `make check`, to keep `make check` fast and non-recursive): it
   copies the tree to a temporary directory and calls the **individual gate commands** on the
   copy (clippy, qmllint, the armv7 build, the test runner) — never `make check` recursively —
@@ -33,7 +33,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   "A QML lint error fails the check", "The tablet compile is part of the check", "Engine
   missing"). Verify `make test-gates` fails on each injected fault and passes on the clean
   tree.
-- [ ] 1.5 Implement the AppLoad endpoint in the backend crate: connect to the socket path from
+- [x] 1.5 Implement the AppLoad endpoint in the backend crate: connect to the socket path from
   argv[1], 8-byte header framing (`int type; int messageLength`), 10 MiB inbound limit,
   malformed-frame rejection without panic, system types `-1` (terminate), `-2`/`-3` (log and
   continue), and socket-close notification; unit-test with a
@@ -41,7 +41,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   frames, wrong packet sequence, close detection. (Design decision 3; no spec scenario of its
   own — it is the transport for `game-screen` and `chessnut-air` scenarios tested in sections
   5–8.)
-- [ ] 1.6 Update `README.md` to describe what is now built (project layout, `make check`,
+- [x] 1.6 Update `README.md` to describe what is now built (project layout, `make check`,
   `make package`) instead of only the idea, and verify `make check` still passes.
 
 ## 2. Rules and game

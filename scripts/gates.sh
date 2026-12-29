@@ -13,7 +13,7 @@ case "$gate" in
   fmt)     (cd backend && cargo fmt --check) ;;
   clippy)  (cd backend && cargo clippy --all-targets -- -D warnings) ;;
   test)    (cd backend && cargo test -- --nocapture) ;;
-  qmllint) qmllint frontend/*.qml frontend/tests/*.qml ;;
+  qmllint) qmllint --max-warnings 0 frontend/*.qml frontend/tests/*.qml ;;
   qmltest) QT_QPA_PLATFORM=offscreen qmltestrunner -input frontend/tests ;;
   armv7)   (cd backend && cargo build --release --target "$TABLET") ;;
   native)  (cd backend && cargo build) ;;

@@ -45,8 +45,12 @@ expect_fail "(a) clippy warning" clippy "ptr_arg"
 
 # (b) a qmllint error
 fresh_copy
-printf 'import QtQuick\nItem { property int n: undefinedName }\n' > "$work/tree/frontend/Broken.qml"
+printf 'import QtQuick\nItem { property int n: }\n' > "$work/tree/frontend/Broken.qml"
 expect_fail "(b) qmllint error" qmllint "Broken.qml"
+
+# (b2) a qmllint warning also fails ("any warning fails")
+printf 'import QtQuick\nItem { property int n: undefinedName }\n' > "$work/tree/frontend/Broken.qml"
+expect_fail "(b2) qmllint warning" qmllint "Broken.qml"
 
 # (c) compiles for the host, not for the tablet
 fresh_copy
