@@ -15,8 +15,3 @@ serde_json = "1"
 opt-level = "s"
 lto = true
 strip = true
-
-[lints.cargo]
-# `serde` and `serde_json` are first used by the frontend messages and the save file (later
-# sections); the lint cannot be set per dependency and would fail `make check` until then.
-unused_dependencies = "allow"

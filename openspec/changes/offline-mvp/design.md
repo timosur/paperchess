@@ -362,9 +362,16 @@ in tests):
   "colour": "white",
   "strength": 11,
   "startFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-  "moves": ["e4", "e5", "Nf3"]
+  "moves": ["e4", "e5", "Nf3"],
+  "resigned": false
 }
 ```
+
+`resigned` is optional (default `false`; written by the app, absent in files without it): resigning
+is not a move, so without the field a resigned game would come back playable after a restart.
+A file that says `resigned` for a game that is over already is inconsistent and damaged. Unknown
+other fields are damage as well. `moves` are in SAN, as the move list shows them, and `strength`
+must be one of the five levels (2, 6, 11, 16, 20).
 
 The position is **not stored**: it is rebuilt by replaying `moves` from `startFen` with
 `shakmaty`, and the replay doubles as validation — an illegal move, an unknown version,
@@ -374,6 +381,10 @@ to `save.prev` before the new `save` is written (temp file → `fsync(file)` →
 `fsync(dir)`), so a damaged current save always has the state one save earlier to fall back
 to. Rotation on every save is deliberate: it costs one rename and guarantees the "previous
 save" is exactly one save older, with no separate policy.
+
+Implementation note: `save.tmp` is written and synced before the rotation, so a failing write
+leaves `save` in place and the window with no `save` is one rename long; the effects are the
+same as in the order above.
 
 Three edge cases of the rotation are specified and tested (task 4.2):
 

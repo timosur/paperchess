@@ -3,6 +3,7 @@
 pub mod appload;
 pub mod engine;
 pub mod game;
+pub mod save;
 
 use std::process::ExitCode;
 

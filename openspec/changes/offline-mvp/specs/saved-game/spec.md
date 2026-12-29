@@ -82,6 +82,12 @@ strength — so the game continues exactly where it stopped.
 - **THEN** the game is restored to the last saved state; at most the in-flight engine reply is
   lost
 
+#### Scenario: Resigned game stays over after restart
+
+- **WHEN** the user resigned and the app is closed and started again
+- **THEN** the game is shown as resigned with `You resigned — Stockfish wins.`, and no move is
+  accepted until a new game is started
+
 ### Requirement: A damaged save file never panics and loses no more than necessary
 
 The app SHALL validate the save file strictly (known format and version, replayable legal move

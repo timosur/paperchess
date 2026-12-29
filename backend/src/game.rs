@@ -62,6 +62,19 @@ pub enum MoveError {
     TooManyMoves,
 }
 
+/// Why a saved game cannot be restored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestoreError {
+    /// The start position is not a valid FEN or not a legal position.
+    BadStart,
+    /// A move is malformed, illegal or comes after the end of the game.
+    BadMove(MoveError),
+    /// More than [`MAX_PLIES`] moves.
+    TooManyMoves,
+    /// The file says the game was resigned, but it is over already.
+    Inconsistent,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TakeBackError {
     /// No move has been played.
@@ -153,6 +166,53 @@ impl Game {
             .into_position(CastlingMode::Standard)
             .ok()?;
         Some(Game::from_position(user, strength, pos))
+    }
+
+    /// Restore a saved game: replay `moves` (SAN, as the move list shows them) from the
+    /// position `start_fen`, checking every move against the rules. The first move that is
+    /// malformed, illegal, comes after the end of the game, or beyond [`MAX_PLIES`] makes the
+    /// whole restore fail, so no illegal position is ever built. `resigned` marks the game as
+    /// resigned (resigning is not a move, so the list cannot tell).
+    pub fn from_san_moves(
+        user: Color,
+        strength: u8,
+        start_fen: &str,
+        moves: &[String],
+        resigned: bool,
+    ) -> Result<Game, RestoreError> {
+        if moves.len() > MAX_PLIES {
+            return Err(RestoreError::TooManyMoves);
+        }
+        let start: Chess = start_fen
+            .parse::<Fen>()
+            .map_err(|_| RestoreError::BadStart)?
+            .into_position(CastlingMode::Standard)
+            .map_err(|_| RestoreError::BadStart)?;
+        let mut g = Game::from_position(user, strength, start);
+        for m in moves {
+            if g.status() != Status::Playing {
+                return Err(RestoreError::BadMove(MoveError::GameOver));
+            }
+            let san = shakmaty::san::SanPlus::from_ascii(m.as_bytes())
+                .map_err(|_| RestoreError::BadMove(MoveError::BadFormat))?;
+            let mv = san
+                .san
+                .to_move(g.pos())
+                .map_err(|_| RestoreError::BadMove(MoveError::Illegal))?;
+            let from = mv.from().ok_or(RestoreError::BadMove(MoveError::Illegal))?;
+            let by_user = g.pos().turn() == g.user;
+            g.apply(from, castle_aware_to(&mv), mv.promotion(), by_user)
+                .map_err(RestoreError::BadMove)?;
+        }
+        if resigned {
+            g.resign().map_err(|_| RestoreError::Inconsistent)?;
+        }
+        Ok(g)
+    }
+
+    /// The position the game started from, as a FEN (what a save file keeps).
+    pub fn start_fen(&self) -> String {
+        Fen::from_position(&self.positions[0], EnPassantMode::Legal).to_string()
     }
 
     /// Replay a list of moves in UCI notation from the start (a saved game). The first move

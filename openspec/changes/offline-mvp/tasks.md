@@ -106,7 +106,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
 
 ## 4. Saved game
 
-- [ ] 4.1 Implement the save format and atomic write per design decision 7: JSON with
+- [x] 4.1 Implement the save format and atomic write per design decision 7: JSON with
   `version`, `colour`, `strength`, `startFen`, `moves`; save = create the data directory if
   missing, rotate current `save` to `save.prev`, write temp file, `fsync(file)`, rename over
   `save`, `fsync(dir)`; the location is a config value defaulting to
@@ -115,7 +115,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   creation on first save, and that a failed write leaves the old file intact (spec scenarios
   "Save after the user's move", "Crash during saving", "Rotation happens on every save",
   "Directory is created on first save").
-- [ ] 4.2 Implement strict load-time validation: replay `moves` from `startFen` with
+- [x] 4.2 Implement strict load-time validation: replay `moves` from `startFen` with
   `shakmaty`; damaged = unknown version, truncated, garbage, oversized (> 64 KiB) or an
   illegal move; fallback to `save.prev` when present and usable
   (`The saved game could not be read. Started the previous save.`) else a new game
@@ -130,7 +130,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   start").
   Verify `make check` passes. (Wiring restore-on-start into the app flow is task 6.1, once
   the controller exists.)
-- [ ] 4.3 Library-level integration test of the save lifecycle (no app wiring yet): play a
+- [x] 4.3 Library-level integration test of the save lifecycle (no app wiring yet): play a
   recorded move sequence, save, load, assert identical position, turn and move list; assert
   the save path performs no network call; assert the data directory is outside the package
   folder by configuration (spec scenarios "App closed mid-game", "App crashed mid-game",
