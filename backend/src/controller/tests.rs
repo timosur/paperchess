@@ -45,6 +45,8 @@ fn settings(dir: &Dir) -> Settings {
             devfs: dir.0.join("dev"),
         },
         board_wait: Duration::from_secs(60),
+        lichess_url: crate::lichess::DEFAULT_URL.to_string(),
+        lichess: crate::lichess::LichessTimings::default(),
     }
 }
 

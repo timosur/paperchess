@@ -189,7 +189,21 @@ fn saving_and_loading_use_no_network() {
         .filter(|l| !l.trim().is_empty())
         .map(|l| l.split(['=', ' ']).next().unwrap())
         .collect();
-    assert_eq!(deps, ["shakmaty", "libc", "serde", "serde_json"]);
+    // The network crates came with `lichess-play` (task 1.1); `save.rs` still imports none of them
+    // (checked above). A further dependency fails this test until a person looks at it.
+    assert_eq!(
+        deps,
+        [
+            "shakmaty",
+            "libc",
+            "serde",
+            "serde_json",
+            "ureq",
+            "rustls",
+            "ring",
+            "qrcodegen"
+        ]
+    );
 }
 
 #[test]

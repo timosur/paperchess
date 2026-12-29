@@ -32,6 +32,7 @@ use crate::engine::{
     Level, DEFAULT_ENGINE_PATH,
 };
 use crate::game::{EngineState, Game, Status};
+use crate::lichess::LichessTimings;
 use crate::save::{self, Loaded};
 use crate::signals::{self, Signals};
 use crate::texts;
@@ -78,7 +79,9 @@ const MAX_COMMAND_BYTES: usize = 4096;
 /// - `PAPERCHESS_USB_SYSFS`, `PAPERCHESS_USB_DEVFS`: where the board is looked for (defaults
 ///   `/sys/bus/usb/devices` and `/dev/bus/usb`);
 /// - `PAPERCHESS_BOARD_WAIT_MS`: how long the board has to appear after `connectBoard` (default
-///   10000), clamped to 50–60000.
+///   10000), clamped to 50–60000;
+/// - `PAPERCHESS_LICHESS_URL`: the base of Lichess requests, taken only as `http://127.0.0.1:<port>`
+///   (a fake Lichess in tests); anything else is ignored and `https://lichess.org` stays.
 #[derive(Debug, Clone)]
 pub struct Settings {
     pub data_dir: PathBuf,
@@ -91,6 +94,10 @@ pub struct Settings {
     pub role_available: bool,
     pub usb: UsbPaths,
     pub board_wait: Duration,
+    /// The base of every Lichess request (default `https://lichess.org`); see
+    /// [`crate::lichess::url_from_override`].
+    pub lichess_url: String,
+    pub lichess: LichessTimings,
 }
 
 impl Settings {
@@ -115,6 +122,10 @@ impl Settings {
                 .and_then(|v| v.to_str().and_then(|s| s.parse::<u64>().ok()))
                 .map(|ms| Duration::from_millis(ms.clamp(MIN_BOARD_WAIT_MS, MAX_BOARD_WAIT_MS)))
                 .unwrap_or(DEFAULT_BOARD_WAIT),
+            lichess_url: crate::lichess::url_from_override(
+                std::env::var(crate::lichess::URL_ENV).ok().as_deref(),
+            ),
+            lichess: LichessTimings::default(),
         }
     }
 }

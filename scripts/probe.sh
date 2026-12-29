@@ -12,10 +12,13 @@ TABLET=armv7-unknown-linux-gnueabihf
 mkdir -p build/probe
 cp "build/target-package/$TABLET/release/examples/lichess_probe" build/probe/lichess_probe
 chmod 755 build/probe/lichess_probe
-# Only a static ARM executable runs on the tablet whatever its libc is.
-file build/probe/lichess_probe
-case "$(file build/probe/lichess_probe)" in
-    *"ELF 32-bit"*ARM*"statically linked"*) ;;
-    *) echo "make probe: build/probe/lichess_probe is not a static 32-bit ARM ELF" >&2; exit 1 ;;
-esac
+# Only a static ARM executable runs on the tablet whatever its libc is: check the ELF header.
+readelf -h build/probe/lichess_probe | grep -E "Class|Machine"
+if ! readelf -h build/probe/lichess_probe | grep -q "ELF32" \
+    || ! readelf -h build/probe/lichess_probe | grep -q "ARM" \
+    || readelf -lW build/probe/lichess_probe | grep -q "INTERP\|DYNAMIC"; then
+    echo "make probe: build/probe/lichess_probe is not a static 32-bit ARM ELF" >&2
+    exit 1
+fi
+echo "static 32-bit ARM ELF: ok"
 ls -l build/probe/lichess_probe
