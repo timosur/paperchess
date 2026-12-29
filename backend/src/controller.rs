@@ -622,10 +622,21 @@ impl Controller {
         }
         Borrowed(match self.board.phase() {
             Phase::Connecting { .. } => texts::BOARD_CONNECTING,
+            Phase::Connected if self.users_turn_on_the_board() => texts::YOUR_MOVE,
             // Connected, nothing to say: the board follows the game.
             Phase::Connected => "",
             Phase::Disconnected => texts::BOARD_DISCONNECTED,
         })
+    }
+
+    /// The user can move now, and the board shows the game.
+    fn users_turn_on_the_board(&self) -> bool {
+        self.game.status() == Status::Playing
+            && self.game.turn() == self.game.user()
+            && self.game.engine() == EngineState::Idle
+            && self.recognizer.as_ref().is_some_and(|r| {
+                r.is_synced() && !r.awaiting_engine_move() && r.status() == &BoardStatus::Synced
+            })
     }
 
     /// `"mismatch"` when the board shows what the game does not, `"makeMove"` while the engine's

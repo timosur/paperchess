@@ -529,9 +529,11 @@ holds no chess rules and no status texts: it draws what the state message says.
   board is flipped), and whether the move list and the status line changed. The backend sends no
   dirty field.
 - Status priority, chosen by the backend (task 6.1): game-over text, engine stopped, the
-  damaged-save text, promotion default text, board mismatch, "Make Stockfish's
-  move on the board", thinking, connecting, not connected. Every text is a constant of the
-  backend's `texts` module, which tests compare with the spec strings.
+  damaged-save text, promotion default text, board mismatch, "Make Stockfish's move on the
+  board", thinking, "The USB port could not be switched." (a failed `host` write),
+  connecting, "Your move — on the board or on the screen." (a board connected and in sync, the
+  user's turn), empty (a board connected, nothing to say), not connected. Every text is a
+  constant of the backend's `texts` module, which tests compare with the spec strings.
 - Type `3`, event: sent since task 8.6, after the state they belong to; the state carries
   everything and the frontend ignores them. `boardMoved` (a move read from the board),
   `engineMoved` (the engine's move played), `gameOver` (the game ended). The shapes: `{"event":"engineMoved","move":"e5"}` ·

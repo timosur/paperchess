@@ -135,7 +135,11 @@ impl Backend {
         // A test that plays a board makes the file first; the backend reads its reports from it.
         // Short where a test waits for the board to give up; long where a loaded machine must
         // not make the board time out while it is being played.
-        let wait = if dir.0.join("board.in").exists() { "5000" } else { "300" };
+        let wait = if dir.0.join("board.in").exists() {
+            "5000"
+        } else {
+            "300"
+        };
         cmd.env("PAPERCHESS_BOARD_WAIT_MS", wait);
         if dir.0.join("board.in").exists() {
             cmd.env("PAPERCHESS_FAKE_BOARD", dir.0.join("board.in"));
@@ -801,7 +805,7 @@ fn a_game_on_the_board_from_the_first_move_to_the_cable_pulled() {
     assert_eq!(s["status"], "Connecting to the board…");
     board_shows(&dir, START_POSITION, 3);
     let s = b.until(|s| s["board"] == "connected");
-    assert_eq!(s["status"], "");
+    assert_eq!(s["status"], "Your move — on the board or on the screen.");
     assert_eq!(role(&dir), "host");
     // The user moves e2-e4 on the board: played, saved, answered by the engine.
     board_shows(&dir, AFTER_E4, 3);
@@ -824,7 +828,7 @@ fn a_game_on_the_board_from_the_first_move_to_the_cable_pulled() {
     // The user makes the engine's move: the lights go out.
     board_shows(&dir, AFTER_E5, 3);
     let s = b.until(|s| s["boardWait"] == "none");
-    assert_eq!(s["status"], "");
+    assert_eq!(s["status"], "Your move — on the board or on the screen.");
     assert_eq!(board_written(&dir).last().unwrap(), &leds(&[]));
     // The game was saved after the board's move: a restart has it.
     // The cable is pulled: gadget, the text, and touch play still works.

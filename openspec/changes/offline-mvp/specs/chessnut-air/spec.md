@@ -227,6 +227,12 @@ applies.
 - **THEN** the move is not played from the board and the game is unchanged until the engine's
   reply is played
 
+#### Scenario: Board connected, the user's turn
+
+- **WHEN** a board is connected and shows the game, it is the user's turn, and no other text
+  applies (no mismatch, no waiting for the engine's move, the engine is not thinking)
+- **THEN** the status line reads `Your move — on the board or on the screen.`
+
 #### Scenario: Take back with the board connected
 
 - **WHEN** the user takes back while the board is connected

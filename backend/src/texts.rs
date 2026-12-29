@@ -39,6 +39,8 @@ pub const BOARD_CONNECTING: &str = "Connecting to the board…";
 /// Writing the USB role failed (as the status when `host` failed, as a notice when `gadget` is
 /// still to be written).
 pub const USB_NOT_SWITCHED: &str = "The USB port could not be switched.";
+/// A board is connected and in sync, and it is the user's turn.
+pub const YOUR_MOVE: &str = "Your move — on the board or on the screen.";
 pub const MAKE_ENGINE_MOVE: &str = "Make Stockfish's move on the board";
 pub const PROMOTED_TO_QUEEN: &str = "Promoted to a queen — change it on the screen";
 const BOARD_DIFFERS_BEFORE: &str = "Board and game do not match: ";

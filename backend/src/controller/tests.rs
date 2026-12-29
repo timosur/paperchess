@@ -942,7 +942,7 @@ mod board_play {
         p.show(AFTER_E5, 3);
         assert_eq!(p.last_written(), leds(&[]));
         assert_eq!(p.state()["boardWait"], "none");
-        assert_eq!(p.state()["status"], "");
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE);
         // And the next move of the user is read from the new position.
         p.show("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R", 3);
         assert_eq!(p.c.game().moves(), ["e4", "e5", "Nf3"]);
@@ -1167,5 +1167,24 @@ mod board_play {
         assert_eq!(c.game().moves(), ["a8=Q"]);
         assert_eq!(c.state()["status"], texts::PROMOTED_TO_QUEEN);
         assert_eq!(c.state()["promotionCorrection"]["piece"], "q");
+    }
+
+    // Spec scenario "Board connected, the user's turn"
+    #[test]
+    fn a_connected_board_in_sync_on_the_users_turn_says_so() {
+        let mut p = Play::new();
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE);
+        // Not while the engine thinks, nor on a mismatch, nor when the game is over.
+        p.show(AFTER_E4, 3);
+        assert_eq!(p.state()["status"], texts::THINKING);
+        p.engine_replied();
+        assert_eq!(p.state()["status"], texts::MAKE_ENGINE_MOVE);
+        p.show(START, 12);
+        assert!(p.state()["status"]
+            .as_str()
+            .unwrap()
+            .starts_with("Board and game do not match"));
+        cmd(&mut p.c, json!({"cmd": "resign"}));
+        assert_eq!(p.state()["status"], texts::RESIGNED);
     }
 }
