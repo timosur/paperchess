@@ -1,7 +1,7 @@
 # Packaging
 
 What `make package` builds, and what was found out to build it. Everything marked
-**(unverified)** is a question only the tablet can answer (`openspec/changes/offline-mvp/tasks.md`,
+**(unverified)** is a question only the tablet can answer (`openspec/changes/archive/2026-12-29-offline-mvp/tasks.md`,
 section 10).
 
 ## The AppLoad folder
@@ -141,4 +141,4 @@ A personal install needs none of this. Before the package goes to anyone else:
 - [ ] A note on how to build the same package again (the pinned Stockfish commit and net, the
   toolchain versions, the `rustc` version in `SOURCE`, `make package`), and whether the result is
   byte-for-byte the same (it has not been checked).
-- [ ] The tablet checks of section 10 of `openspec/changes/offline-mvp/tasks.md`.
+- [ ] The tablet checks of section 10 of `openspec/changes/archive/2026-12-29-offline-mvp/tasks.md`.
