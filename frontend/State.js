@@ -74,6 +74,7 @@ function sanitize(value) {
         "opponent": text(value.opponent),
         "strength": [2, 6, 11, 16, 20].indexOf(value.strength) >= 0 ? value.strength : 11,
         "gameOver": value.gameOver === true,
+        "check": typeof value.check === "string" && SQUARE.test(value.check) ? value.check : null,
         "engine": oneOf(value.engine, ["idle", "thinking", "stopped"], "idle"),
         "board": oneOf(value.board, ["disconnected", "connecting", "connected"], "disconnected"),
         "boardAvailable": value.boardAvailable === true,

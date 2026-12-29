@@ -440,6 +440,23 @@ fn a_new_game_with_a_stopped_engine_starts_a_fresh_one() {
 }
 
 #[test]
+fn check_names_the_square_of_the_king_in_check() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    assert_eq!(c.state()["check"], Value::Null);
+    for (fen, turn, square) in [
+        ("4k3/8/8/8/8/8/4r3/4K3 w - - 0 1", Color::White, "e1"),
+        ("4k3/4R3/8/8/8/8/8/4K3 b - - 0 1", Color::Black, "e8"),
+        ("R6k/8/6K1/8/8/8/8/8 b - - 0 1", Color::Black, "h8"),
+    ] {
+        c.game = Game::from_fen(turn, 11, fen).unwrap();
+        assert_eq!(c.state()["check"], json!(square), "{fen}");
+    }
+    c.game = Game::from_fen(Color::White, 11, "4k3/8/8/8/8/8/8/4K3 w - - 0 1").unwrap();
+    assert_eq!(c.state()["check"], Value::Null);
+}
+
+#[test]
 fn the_state_has_every_field_of_the_schema() {
     let dir = Dir::new();
     let c = start(&dir);
@@ -466,10 +483,11 @@ fn the_state_has_every_field_of_the_schema() {
         "opponent",
         "strength",
         "gameOver",
+        "check",
     ] {
         assert!(keys.contains(&k), "missing {k}");
     }
-    assert_eq!(keys.len(), 20);
+    assert_eq!(keys.len(), 21);
     assert!(!keys.contains(&"dirty"));
 }
 

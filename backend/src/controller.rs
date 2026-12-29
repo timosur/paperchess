@@ -774,6 +774,11 @@ impl Controller {
             Level::from_skill(g.strength()).map_or("Normal", Level::name),
             g.user() == Color::White,
         );
+        let pos = g.position();
+        let check = pos
+            .is_check()
+            .then(|| pos.board().king_of(pos.turn()))
+            .flatten();
         json!({
             "fen": g.fen(),
             "orientation": side(g.orientation()),
@@ -787,6 +792,7 @@ impl Controller {
             "opponent": opponent,
             "strength": g.strength(),
             "gameOver": !playing,
+            "check": check.map(|sq| sq.to_string()),
             "engine": match g.engine() {
                 EngineState::Idle => "idle",
                 EngineState::Thinking => "thinking",

@@ -17,6 +17,7 @@ function state(overrides) {
         "opponent": "",
         "strength": 11,
         "gameOver": false,
+        "check": null,
         "engine": "idle",
         "board": "disconnected",
         "boardAvailable": true,

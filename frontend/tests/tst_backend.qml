@@ -120,7 +120,8 @@ TestCase {
                     "square": 5,
                     "piece": "k"
                 },
-                "lastMove": [1, 2]
+                "lastMove": [1, 2],
+                "check": "z9"
             },
             {
                 "legalMoves": null,
@@ -131,7 +132,8 @@ TestCase {
                 "notice": 7,
                 "opponent": {},
                 "strength": "11",
-                "gameOver": "yes"
+                "gameOver": "yes",
+                "check": 7
             },
             {
                 "legalMoves": Array.from({
@@ -172,6 +174,8 @@ TestCase {
             compare(typeof s.notice, "string");
             verify([2, 6, 11, 16, 20].indexOf(s.strength) >= 0);
             compare(typeof s.gameOver, "boolean");
+            compare(s.check, null);
+            compare(s.lastMove, null);
             verify(["white", "black"].indexOf(s.orientation) >= 0);
             verify(["idle", "thinking", "stopped"].indexOf(s.engine) >= 0);
             verify(["disconnected", "connecting", "connected"].indexOf(s.board) >= 0);
@@ -223,7 +227,8 @@ TestCase {
                 "piece": "q"
             },
             "mismatchSquares": ["e4", "d5"],
-            "gameInProgress": true
+            "gameInProgress": true,
+            "check": "e8"
         });
         loader.messageReceived(2, JSON.stringify(good));
         for (const key in good)

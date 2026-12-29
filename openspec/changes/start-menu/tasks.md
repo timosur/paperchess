@@ -10,7 +10,7 @@ Names in backticks after a capability are spec scenarios. Every section leaves `
 
 ## 2. Marks and coordinates
 
-- [ ] 2.1 State field `check` from the position, cleaned in `State.js`. Tests: check on either side, checkmate, no check, `game-screen: Hostile marks`.
+- [x] 2.1 State field `check` from the position, cleaned in `State.js`. Tests: check on either side, checkmate, no check, `game-screen: Hostile marks`.
 - [ ] 2.2 `BoardView.qml`: last-move frame, check ring, coordinates (design decision 8). Tests: `game-screen: Stockfish's move`, `Check`, `Take back to the start`, `Flipped board`; a selected square of the last move shows the selection frame.
 - [ ] 2.3 The dirty set includes the marks. Tests: `game-screen: Refresh after a quiet move`, `Refresh after castling`, `Refresh after a check`; the first move of a game marks only its two squares.
 - [ ] 2.4 `README.md`: marks and coordinates. Verify against what `BoardView.qml` draws.
