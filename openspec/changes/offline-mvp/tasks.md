@@ -277,8 +277,8 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   (`id`, `name` Paperchess, `loadsBackend: true`, `entry`, display fields), add `icon.png`,
   and place `backend/entry` (the wrapper from 9.3) plus the real backend binary; verify the
   produced folder contains exactly `manifest.json`, `icon.png`, `resources.rcc`,
-  `backend/entry`, the backend binary, the Stockfish binary, the GPL-3.0 text and
-  `stockfish/SOURCE` (spec scenarios "Package is complete", "Manifest names the app").
+  `backend/entry`, the backend binary, the Stockfish binary, the repo `LICENSE`, `SOURCE`,
+  `THIRD_PARTY.md`, the Stockfish GPL-3.0 text and `stockfish/SOURCE` (spec scenarios "Package is complete", "Manifest names the app").
   `resources.rcc` must **not** include `frontend/tests/`: the test stub has the real AppLoad
   module's name (`net.asivery.AppLoad`) and would shadow it. The `applicationID` in
   `frontend/Backend.qml` (`paperchess`) must equal the `id` in `manifest.json`; the package test

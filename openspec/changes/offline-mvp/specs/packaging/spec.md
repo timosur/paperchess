@@ -20,8 +20,9 @@ the Stockfish binary with its licence files. The backend binary SHALL be built f
 
 - **WHEN** `make package` runs on a clean tree
 - **THEN** the output folder contains `manifest.json`, `icon.png`, `resources.rcc`,
-  `backend/entry`, the real backend binary, the Stockfish binary, the GPL-3.0 text and a
-  `stockfish/SOURCE` file
+  `backend/entry`, the real backend binary, the Stockfish binary, `LICENSE`, `SOURCE`,
+  `THIRD_PARTY.md`, the Stockfish GPL-3.0 text and a `stockfish/SOURCE` file; both binaries are
+  statically linked ARM hard-float ELF files
 
 #### Scenario: Manifest names the app
 

@@ -110,3 +110,20 @@ sandbox, so the script was only checked with `sh -n` and `dash -n`.
 Copy `dist/paperchess/` to `/home/root/xovi/exthome/appload/paperchess/` on the tablet (see the
 README). Running it there is not verified yet: section 10 of the change's `tasks.md` lists the manual
 checks.
+
+## The package, and static linking
+
+`make package` leaves exactly these files in `dist/paperchess/`: `LICENSE` (the repo's GPL-3.0),
+`SOURCE` (repository and commit, `-dirty` if the tree had changes), `THIRD_PARTY.md` (notices and
+versions for glibc, libstdc++ and libgcc, which are linked into both binaries, and where their
+source is), `manifest.json`, `icon.png`, `resources.rcc`, `backend/entry`, `backend/paperchess`,
+`stockfish/stockfish`, `stockfish/Copying.txt` and `stockfish/SOURCE`.
+
+- **Both binaries are static.** The backend is built by `package.sh` with
+  `RUSTFLAGS="-C target-feature=+crt-static"` into `build/target-package/`, so `make check`'s
+  dynamic build is untouched. The package test checks both binaries: 32-bit, little endian, ARM,
+  EABI5 hard-float, no `NEEDED` entry, no interpreter. That they start on the tablet is Manual 10.2
+  and 10.3.
+- `package.sh` stops if Stockfish's sources name a network other than the pinned one.
+- `backend/entry` installs its signal trap before it starts the backend; a SIGTERM that comes
+  first still ends with the port at `gadget`.

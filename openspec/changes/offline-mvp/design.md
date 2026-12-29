@@ -228,8 +228,9 @@ not rely on the wrapper alone:
 3. **`backend/entry`** is a `/bin/sh` wrapper (AppLoad execs it via QProcess, so a shebang
    script works) that writes `gadget` to the role file at **every start** (covers "next start
    after a crash" whatever happened before; the path and the reset-on-restart fact are from
-   `docs/chessnut-air.md`), runs the real binary `backend/paperchess-backend "$@"`, forwards
-   SIGTERM to it, waits, and writes `gadget` again when the backend exits (covers a backend
+   `docs/chessnut-air.md`), runs the real binary `backend/paperchess "$@"`, forwards
+   SIGTERM to it (the trap is installed before the backend starts, so a SIGTERM that comes first
+   still ends at `gadget`), waits, and writes `gadget` again when the backend exits (covers a backend
    panic or a kill of the backend). It is the fallback, not the primary path.
 
 Coverage: panic ✔ (wrapper exit path), backend killed ✔ (wrapper exit path), app close ✔ —
@@ -579,8 +580,10 @@ For the board member (with recommendations; none blocks the plan):
    recommended; task 9.1 checks whether that image carries a C++ cross-compiler.
    Result of 9.1 (`docs/packaging.md`): the image cannot be run in the sandbox and its
    Dockerfile could not be read, so whether it has a C++ cross-compiler is **(unverified)**. The
-   Stockfish binary is built in the sandbox with `-static` so that it does not depend on the
-   tablet's libc (it still has to start there: Manual 10.3).
+   Stockfish binary and the backend are both linked statically (`EXTRALDFLAGS=-static`; `crt-static` in
+   the package build only) so that neither depends on the tablet's libc (they still have to start
+   there: Manual 10.2 and 10.3). The package carries the licence notices that static linking
+   requires (`THIRD_PARTY.md`).
 3. **Promotion default**: pawn left on the last rank becomes a queen, changeable on screen by
    replacing the last move and restarting the engine's search (decision 5) — recommended over
    blocking until the user places a piece.
