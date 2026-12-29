@@ -789,9 +789,15 @@ fn start_does_not_wait_for_the_engine_and_a_queued_search_runs_after_the_handsha
 
 #[test]
 fn a_handshake_that_takes_too_long_is_a_hang() {
-    let (_fake, mut cfg) = Fake::new("true");
-    cfg.startup_timeout = Duration::from_millis(1);
-    // The fake needs more than a millisecond to start bash.
+    let (fake, mut cfg) = Fake::new("true");
+    // An engine that reads its input but never answers `uci`: the timeout is certain, on a
+    // fast or a slow machine.
+    std::fs::write(
+        fake.dir.join("engine.sh"),
+        "#!/bin/bash\nwhile IFS= read -r line; do :; done\n",
+    )
+    .unwrap();
+    cfg.startup_timeout = Duration::from_millis(200);
     let mut engine = Engine::start(cfg).unwrap();
     let g = pending_game();
     let token = ask(&g, &mut engine);
