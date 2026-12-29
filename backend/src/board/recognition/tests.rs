@@ -837,9 +837,8 @@ fn an_engine_castle_made_with_the_king_first_is_held_without_a_mismatch() {
 #[test]
 fn a_reanchor_ends_the_wait() {
     let mut rig = Rig::new(AFTER_E4_BLACK);
-    let (before, after, game) = engine_plays(AFTER_E4_BLACK, "e7e5");
+    let (before, after, _) = engine_plays(AFTER_E4_BLACK, "e7e5");
     rig.r.expect_engine_move(before, after.clone());
     rig.r.reanchor(after);
     assert!(!rig.r.awaiting_engine_move());
-    drop(game);
 }
