@@ -77,7 +77,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
 
 ## 3. Stockfish
 
-- [ ] 3.1 Implement the engine process wrapper: spawn with `PR_SET_PDEATHSIG` (so no engine
+- [x] 3.1 Implement the engine process wrapper: spawn with `PR_SET_PDEATHSIG` (so no engine
   survives the backend) **from the long-lived main/controller thread** — `PR_SET_PDEATHSIG`
   fires when the spawning *thread* exits, so a short-lived helper would kill the engine at
   once (design decisions 2 and 9) — send `uci`/`isready`/`setoption name Hash value 16`/
@@ -87,14 +87,14 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   sent option values Gentle=2, Easy=6, Normal=11, Strong=16, Max=20, and killing the backend
   parent kills the engine (spec scenarios "Engine move is requested and played", "Choosing a
   weaker level", "Backend killed" of `engine`).
-- [ ] 3.2 Implement engine crash handling: when the process exits without `bestmove`, the
+- [x] 3.2 Implement engine crash handling: when the process exits without `bestmove`, the
   state reports crashed — status `Stockfish stopped.` plus a `Restart engine` button — and
   the restart command re-asks for the same position; test by killing the engine process
   (spec scenarios "Engine crashes while thinking", "Engine hangs" restart path).
-- [ ] 3.3 Implement the 20-second hang watchdog: no `bestmove` within 20 s kills the process
+- [x] 3.3 Implement the 20-second hang watchdog: no `bestmove` within 20 s kills the process
   and reports the crashed state; test with a fake engine script that never answers (spec
   scenario "Engine hangs").
-- [ ] 3.4 Implement engine-move validation and game-over cleanup: an illegal `bestmove` is
+- [x] 3.4 Implement engine-move validation and game-over cleanup: an illegal `bestmove` is
   refused and treated as failure; game end while thinking discards the reply and kills the
   engine; the engine's stdout is read on its own thread so game commands are answered while a
   search runs — test that a state request is answered while a search is in flight (spec
