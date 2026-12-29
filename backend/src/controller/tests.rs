@@ -1217,20 +1217,6 @@ mod board_play {
         mv(&mut c, "a1", "a8");
         assert_eq!(c.take_events().len(), 1, "a new game can end again");
     }
-}
-
-#[test]
-fn the_engine_of_the_package_is_found_next_to_the_backend_folder() {
-    let dir = Dir::new();
-    let backend = dir.0.join("backend");
-    fs::create_dir_all(&backend).unwrap();
-    assert_eq!(packaged_engine(&backend), None, "no engine in the package");
-    fs::create_dir_all(dir.0.join("stockfish")).unwrap();
-    fs::write(dir.0.join("stockfish/stockfish"), "x").unwrap();
-    assert_eq!(
-        packaged_engine(&backend),
-        Some(dir.0.join("stockfish/stockfish"))
-    );
 
     // Spec scenario "Piece held above the board": the screen does not change at all.
     #[test]
@@ -1250,4 +1236,18 @@ fn the_engine_of_the_package_is_found_next_to_the_backend_folder() {
         p.show(AFTER_E4, 3);
         assert_eq!(p.c.game().moves(), ["e4"], "and the move is still read");
     }
+}
+
+#[test]
+fn the_engine_of_the_package_is_found_next_to_the_backend_folder() {
+    let dir = Dir::new();
+    let backend = dir.0.join("backend");
+    fs::create_dir_all(&backend).unwrap();
+    assert_eq!(packaged_engine(&backend), None, "no engine in the package");
+    fs::create_dir_all(dir.0.join("stockfish")).unwrap();
+    fs::write(dir.0.join("stockfish/stockfish"), "x").unwrap();
+    assert_eq!(
+        packaged_engine(&backend),
+        Some(dir.0.join("stockfish/stockfish"))
+    );
 }
