@@ -82,6 +82,7 @@ impl Rig {
 
 const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const AFTER_E4: &str = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR";
+const AFTER_E4_BLACK: &str = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
 
 fn uci(m: Option<BoardMove>) -> String {
     m.expect("a move").uci
@@ -732,4 +733,113 @@ fn the_pawn_on_the_last_rank_matches_only_after_a_default_queen_and_until_it_is_
     rig.r.reanchor(rig.pos.board().clone());
     rig.show("Pn2k3/7p/8/8/8/8/8/4K3", MISMATCH_REPORTS);
     assert!(matches!(rig.r.status(), BoardStatus::Mismatch(_)));
+}
+
+// ---- the engine's move waits to be made on the board (task 8.4) ----
+
+/// The game at `fen` after the engine plays `uci`: (before, after as a board, after as a game).
+fn engine_plays(fen: &str, uci: &str) -> (Chess, Board, Chess) {
+    let before = position(fen);
+    let mut after = before.clone();
+    after.play_unchecked(
+        uci.parse::<shakmaty::uci::UciMove>()
+            .unwrap()
+            .to_move(&before)
+            .unwrap(),
+    );
+    (before, after.board().clone(), after)
+}
+
+// Spec scenario "Old position with lights is not a mismatch"
+#[test]
+fn the_old_position_is_expected_while_the_engines_move_waits() {
+    let mut rig = Rig::new(AFTER_E4_BLACK);
+    let (before, after, game) = engine_plays(AFTER_E4_BLACK, "e7e5");
+    rig.r.expect_engine_move(before, after);
+    rig.pos = game;
+    rig.show(placement_of(AFTER_E4_BLACK), 100);
+    assert!(rig.never_mismatch());
+    assert!(rig.r.awaiting_engine_move());
+    assert!(!rig.r.take_engine_move_made());
+}
+
+// Spec scenario "Lights cleared on board change"
+#[test]
+fn the_board_showing_the_position_after_the_engines_move_ends_the_wait() {
+    let mut rig = Rig::new(AFTER_E4_BLACK);
+    let (before, after, game) = engine_plays(AFTER_E4_BLACK, "e7e5");
+    rig.r.expect_engine_move(before, after);
+    rig.pos = game;
+    // The pawn is lifted (in the air), then set down.
+    rig.show("rnbqkbnr/pppp1ppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR", 20);
+    assert!(rig.r.awaiting_engine_move());
+    rig.show("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR", 3);
+    assert!(!rig.r.awaiting_engine_move());
+    assert!(rig.r.take_engine_move_made());
+    assert!(!rig.r.take_engine_move_made(), "said once");
+    assert!(rig.never_mismatch());
+    // The user's move is read from the new position.
+    assert_eq!(
+        uci(rig.show("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R", 3)),
+        "g1f3"
+    );
+}
+
+#[test]
+fn a_board_move_is_not_read_while_the_engines_move_waits() {
+    let mut rig = Rig::new(AFTER_E4_BLACK);
+    let (before, after, game) = engine_plays(AFTER_E4_BLACK, "e7e5");
+    rig.r.expect_engine_move(before, after);
+    rig.pos = game;
+    // The user plays a white move on the board instead: no move, a mismatch after a second.
+    assert!(rig
+        .show(
+            "rnbqkbnr/pppppppp/8/8/4P3/5N2/PPPP1PPP/RNBQKB1R",
+            MISMATCH_REPORTS
+        )
+        .is_none());
+    assert!(matches!(rig.r.status(), BoardStatus::Mismatch(_)));
+}
+
+#[test]
+fn the_mismatch_names_the_squares_that_differ_from_the_position_to_reach() {
+    let mut rig = Rig::new(AFTER_E4_BLACK);
+    let (before, after, game) = engine_plays(AFTER_E4_BLACK, "e7e5");
+    rig.r.expect_engine_move(before, after);
+    rig.pos = game;
+    // d7 went to d5 instead of e7 to e5.
+    rig.show(
+        "rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR",
+        MISMATCH_REPORTS,
+    );
+    assert_eq!(
+        rig.r.status(),
+        &BoardStatus::Mismatch(vec!["d5".into(), "e5".into(), "d7".into(), "e7".into()])
+    );
+}
+
+#[test]
+fn an_engine_castle_made_with_the_king_first_is_held_without_a_mismatch() {
+    let fen = "r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R b KQkq - 0 1";
+    let mut rig = Rig::new(fen);
+    let (before, after, game) = engine_plays(fen, "e8g8");
+    rig.r.expect_engine_move(before, after);
+    rig.pos = game;
+    rig.show(
+        "r5k1/pppppppp/8/8/8/8/PPPPPPPP/R3K2R",
+        CASTLE_HOLD_REPORTS - 1,
+    );
+    assert!(rig.never_mismatch());
+    rig.show("r4rk1/pppppppp/8/8/8/8/PPPPPPPP/R3K2R", 3);
+    assert!(rig.r.take_engine_move_made());
+}
+
+#[test]
+fn a_reanchor_ends_the_wait() {
+    let mut rig = Rig::new(AFTER_E4_BLACK);
+    let (before, after, game) = engine_plays(AFTER_E4_BLACK, "e7e5");
+    rig.r.expect_engine_move(before, after.clone());
+    rig.r.reanchor(after);
+    assert!(!rig.r.awaiting_engine_move());
+    drop(game);
 }

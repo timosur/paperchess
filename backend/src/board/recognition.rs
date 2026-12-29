@@ -74,6 +74,18 @@ pub struct Recognizer {
     /// Squares where this recognizer played a queen by default: a pawn left there still matches
     /// the game's queen. Cleared by [`Recognizer::forget_default_queens`].
     default_queens: Vec<Square>,
+    /// The engine's move was played in the game and not yet on the board: the board is expected
+    /// to show the position before it, then the one after it.
+    pending: Option<Pending>,
+    engine_move_made: bool,
+}
+
+/// The engine's move that waits to be made on the board.
+struct Pending {
+    /// The game before the move (castles in progress are judged against it).
+    before: Chess,
+    /// The board after the move.
+    after: Board,
 }
 
 impl Recognizer {
@@ -87,6 +99,8 @@ impl Recognizer {
             run: 0,
             status: BoardStatus::Synced,
             default_queens: Vec::new(),
+            pending: None,
+            engine_move_made: false,
         }
     }
 
@@ -112,6 +126,31 @@ impl Recognizer {
         self.last = None;
         self.run = 0;
         self.status = BoardStatus::Synced;
+        self.pending = None;
+        self.engine_move_made = false;
+    }
+
+    /// The engine's move was just played in the game: `before` is the game before it and `after`
+    /// the board after it. The board showing the position before is the expected state, not a
+    /// mismatch; when it shows the position after, [`Recognizer::take_engine_move_made`] says so.
+    /// No board move is read meanwhile. Whether the board matched before the move is kept.
+    pub fn expect_engine_move(&mut self, before: Chess, after: Board) {
+        self.accepted = before.board().clone();
+        self.pending = Some(Pending { before, after });
+        self.engine_move_made = false;
+        self.last = None;
+        self.run = 0;
+        self.status = BoardStatus::Synced;
+    }
+
+    /// The engine's move is waiting to be made on the board.
+    pub fn awaiting_engine_move(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// The board showed the position after the engine's move since the last call.
+    pub fn take_engine_move_made(&mut self) -> bool {
+        std::mem::take(&mut self.engine_move_made)
     }
 
     /// The game started over, a move was taken back or the promotion was corrected: a pawn on
@@ -135,6 +174,12 @@ impl Recognizer {
     /// When a position is given and the board is in sync, it is the position the recognizer has
     /// accepted (checked in debug builds): the caller re-anchors after every change of the game.
     pub fn feed(&mut self, report: Board, position: Option<&Chess>) -> Option<BoardMove> {
+        // While the engine's move waits to be made, no board move is read.
+        let position = if self.pending.is_some() {
+            None
+        } else {
+            position
+        };
         let report = with_default_queens(report, &self.accepted, &self.default_queens);
         if !self.needs_sync {
             if let Some(position) = position {
@@ -157,6 +202,15 @@ impl Recognizer {
         }
         if self.run < STABLE_REPORTS {
             // Not settled: what was shown stays until a stable position replaces it.
+            return None;
+        }
+        if self.pending.as_ref().is_some_and(|p| p.after == report) {
+            // The engine's move is on the board.
+            self.accepted = report;
+            self.pending = None;
+            self.needs_sync = false;
+            self.engine_move_made = true;
+            self.status = BoardStatus::Synced;
             return None;
         }
         if report == self.accepted {
@@ -193,10 +247,16 @@ impl Recognizer {
         // piece set down) gets the long hold before it is a mismatch.
         let delay = match position {
             Some(p) if !self.needs_sync && castle_in_progress(p, &report) => CASTLE_HOLD_REPORTS,
+            None => match &self.pending {
+                Some(p) if castle_in_progress(&p.before, &report) => CASTLE_HOLD_REPORTS,
+                _ => MISMATCH_REPORTS,
+            },
             _ => MISMATCH_REPORTS,
         };
+        // The squares to fix are those that differ from where the board should get to.
+        let target = self.pending.as_ref().map_or(&self.accepted, |p| &p.after);
         self.status = if self.run >= delay {
-            BoardStatus::Mismatch(differing_squares(&report, &self.accepted))
+            BoardStatus::Mismatch(differing_squares(&report, target))
         } else {
             BoardStatus::Settling
         };
