@@ -59,7 +59,8 @@ fn authorize_url(redirect_uri: &str) -> String {
 fn lichess_authorize() {
     let agent = agent();
 
-    let (status, location) = status_of(&agent, &authorize_url("http://192.168.1.23:41234/callback"));
+    let (status, location) =
+        status_of(&agent, &authorize_url("http://192.168.1.23:41234/callback"));
     assert_eq!(status, 303, "an http LAN redirect_uri");
     assert!(
         location.as_deref().is_some_and(|l| l.contains("/login")),

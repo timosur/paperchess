@@ -33,7 +33,10 @@ fn the_api_examples_are_there_and_have_the_shape_the_app_reads() {
     assert_eq!(state["type"], "gameState");
     assert!(state["moves"].is_string() && state["wtime"].is_number());
 
-    assert_eq!(load("board-streamBoardGameState-chatLine.json")["type"], "chatLine");
+    assert_eq!(
+        load("board-streamBoardGameState-chatLine.json")["type"],
+        "chatLine"
+    );
     assert_eq!(
         load("board-streamBoardGameState-opponentGone.json")["type"],
         "opponentGone"
@@ -62,11 +65,16 @@ fn anonymous_puzzles_have_a_legal_solution_and_the_fen_is_after_the_last_move() 
         .filter(|n| n.starts_with("puzzle-next-") || n == "puzzles-getNewPuzzle.json")
         .collect();
     names.sort();
-    assert!(names.len() >= 11, "ten anonymous puzzles and the API example: {names:?}");
+    assert!(
+        names.len() >= 11,
+        "ten anonymous puzzles and the API example: {names:?}"
+    );
     for name in names {
         let v = load(&name);
         let puzzle = &v["puzzle"];
-        let fen = puzzle["fen"].as_str().unwrap_or_else(|| panic!("{name}: fen"));
+        let fen = puzzle["fen"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{name}: fen"));
         let mut pos: Chess = fen
             .parse::<Fen>()
             .unwrap_or_else(|e| panic!("{name}: {e}"))
