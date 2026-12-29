@@ -91,6 +91,9 @@ fn accept(listener: &OwnedFd, timeout: Duration) -> Option<OwnedFd> {
 struct Backend {
     child: Child,
     ep: Option<Endpoint>,
+    // The newest state received: an answer to a command may already hold what a test waits for
+    // (a fast engine replies before the answer is sent).
+    last: Option<Value>,
     // The socket of `ep`, for packets the endpoint does not send (valid while `ep` is).
     raw: std::os::fd::RawFd,
 }
@@ -127,6 +130,7 @@ impl Backend {
         Backend {
             child,
             ep: Some(Endpoint::from_fd(fd)),
+            last: None,
             raw,
         }
     }
@@ -173,7 +177,9 @@ impl Backend {
             }
             match self.ep().recv().unwrap() {
                 Event::Message { kind: 2, contents } => {
-                    return Some(serde_json::from_str(&contents).expect("a JSON state"))
+                    let state: Value = serde_json::from_str(&contents).expect("a JSON state");
+                    self.last = Some(state.clone());
+                    return Some(state);
                 }
                 Event::Closed => return None,
                 _ => {}
@@ -181,8 +187,12 @@ impl Backend {
         }
     }
 
-    /// States until one satisfies `done` (the last one is returned), within ten seconds.
+    /// The newest state if it satisfies `done`, else the next states until one does, within ten
+    /// seconds.
     fn until(&mut self, done: impl Fn(&Value) -> bool) -> Value {
+        if let Some(last) = self.last.clone().filter(|s| done(s)) {
+            return last;
+        }
         let end = Instant::now() + Duration::from_secs(10);
         loop {
             let left = end.saturating_duration_since(Instant::now());
@@ -268,7 +278,7 @@ fn each_engine(flow: impl Fn(Kind)) {
 fn new_game_move_reply_take_back_resign_restore() {
     each_engine(|kind| {
         let dir = Dir::new("full");
-        let mut b = Backend::start(&dir, kind, 100, None);
+        let mut b = Backend::start(&dir, kind, 300, Some("0.3"));
         let s = new_game(&mut b, "white");
         assert_eq!(moves(&s), Vec::<String>::new());
         assert_eq!(s["gameInProgress"], false);
