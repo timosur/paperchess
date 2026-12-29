@@ -154,11 +154,12 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   cancelled leaves the pawn home; the corrections and confirmations behave as specified
   (spec scenarios "A move by touch", "Promoting by touch", "Cancelling promotion",
   "Correcting the promotion on screen", "Resign confirmation", "New game confirmation").
-- [x] 5.3 Implement the status-line states and exact texts from the specs (thinking, engine
+- [x] 5.3 Implement the status-line states and the texts from the specs (thinking, engine
   stopped + `Restart engine` button, board disconnected, connecting, make-your-move, board
   differs, game over, damaged save) and the new-game choices (`Play as White`, `Play as
-  Black`, `Gentle`, `Easy`, `Normal`, `Strong`, `Max`); qmltestrunner tests assert each text
-  appears in its state (spec scenarios "Waiting for the engine", "Engine crashed", "Board
+  Black`, `Gentle`, `Easy`, `Normal`, `Strong`, `Max`); qmltestrunner tests inject a state and assert the status line shows its text as
+  sent (the frontend shows `status` as is; that the backend's texts equal the spec strings is
+  checked by the Rust `texts` tests of 6.1), and the new-game labels and strengths (spec scenarios "Waiting for the engine", "Engine crashed", "Board
   disconnected", "Board connecting", "Waiting for the user's board move", "Board differs",
   "Game over texts", "Damaged save texts", "New game choices").
 
@@ -204,7 +205,8 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   Unit-test all of it (spec scenarios "Mismatch waits a second", "Illegal position on the
   board", "User fixes the board by hand", "Connect mid-game with a different position",
   "Board move while the engine thinks", "Take back with the board connected" — the re-anchor
-  half; the lights halves are 8.4).
+  half; the lights halves are 8.4). The backend caps the list of
+  mismatch squares it sends (the frontend keeps at most 64; the text shows the first few).
 - [ ] 7.4 Implement board promotion: piece placed on the last rank decides; pawn still on
   the last rank at stability plays a queen and sets the status
   `Promoted to a queen — change it on the screen`; correcting it on screen replaces the last
@@ -276,6 +278,10 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   produced folder contains exactly `manifest.json`, `icon.png`, `resources.rcc`,
   `backend/entry`, the backend binary, the Stockfish binary, the GPL-3.0 text and
   `stockfish/SOURCE` (spec scenarios "Package is complete", "Manifest names the app").
+  `resources.rcc` must **not** include `frontend/tests/`: the test stub has the real AppLoad
+  module's name (`net.asivery.AppLoad`) and would shadow it. The `applicationID` in
+  `frontend/Backend.qml` (`paperchess`) must equal the `id` in `manifest.json`; the package test
+  checks both.
 - [ ] 9.3 Write `backend/entry`: `/bin/sh` wrapper that writes `gadget` to the role file,
   runs the real backend with argv[1], forwards SIGTERM to it, and writes `gadget` again when
   the backend exits; verify with a shell test that builds the **real backend binary** for the

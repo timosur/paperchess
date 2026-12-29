@@ -750,3 +750,30 @@ fn the_default_data_directory_is_outside_the_package_folder() {
     assert_eq!(DEFAULT_DATA_DIR, "/home/root/.local/share/paperchess/");
     assert!(!Path::new(DEFAULT_DATA_DIR).starts_with("/home/root/xovi/exthome/appload"));
 }
+
+#[test]
+fn a_damaged_backup_is_set_aside_not_overwritten_by_the_rotation() {
+    let tmp = Tmp::new();
+    let g = italian();
+    save(tmp.dir(), &g).unwrap();
+    tmp.write("save.prev", b"the backup, damaged");
+    save(tmp.dir(), &g).unwrap();
+    assert_eq!(tmp.read("save.damaged"), b"the backup, damaged");
+    // The good game is now the backup and the current save.
+    assert!(matches!(load(tmp.dir()), Loaded::Restored { message: None, .. }));
+    assert_eq!(tmp.read("save.prev").len(), tmp.read("save").len());
+}
+
+#[test]
+fn a_symbolic_link_as_the_save_fails_clearly_and_changes_nothing() {
+    let tmp = Tmp::new();
+    let g = italian();
+    save(tmp.dir(), &g).unwrap();
+    save(tmp.dir(), &g).unwrap();
+    let prev_before = tmp.read("save.prev");
+    fs::remove_file(tmp.file("save")).unwrap();
+    std::os::unix::fs::symlink(tmp.file("save.prev"), tmp.file("save")).unwrap();
+    let error = save(tmp.dir(), &g).unwrap_err();
+    assert!(error.to_string().contains("not a regular file"));
+    assert_eq!(tmp.read("save.prev"), prev_before);
+}

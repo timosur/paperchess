@@ -450,20 +450,46 @@ holds no chess rules and no status texts: it draws what the state message says.
   `{"cmd":"newGame","colour":"white"|"black","strength":2|6|11|16|20}` ·
   `{"cmd":"takeBack"}` · `{"cmd":"resign"}` · `{"cmd":"flip"}` · `{"cmd":"restartEngine"}` ·
   `{"cmd":"connectBoard"}` · `{"cmd":"disconnectBoard"}`.
-- Type `2`, state (backend → frontend), one flat object, always complete:
-  `fen` (string) · `orientation` (`"white"|"black"`, the side at the bottom) · `turn` ·
-  `userColour` · `legalMoves` (UCI strings; only the user's moves, only on the user's turn
-  while the game is playing, otherwise `[]`) · `moves` (SAN list) ·
-  `lastMove` (`{"from","to"}` or `null`) · `status` (the whole status-line text, shown as is) ·
+- Type `2`, state (backend → frontend), one flat object, always complete. The frontend
+  cleans it on arrival (`frontend/State.js`: right types, known enum values only, bounded
+  lists, anything else replaced by a safe default):
+  `fen` (string) · `orientation` (`"white"|"black"`, the side at the bottom) ·
+  `turn` (`"white"|"black"`, who is to move; **reserved**, the frontend does not use it) ·
+  `userColour` (the colour of the picker pieces) ·
+  `legalMoves` (UCI, **castling as the king's two-square move** such as `e1g1`, **promotion with a
+  lower-case letter, one entry per promotion piece** such as `e7e8q`, `e7e8r`, `e7e8b`, `e7e8n`;
+  only the user's moves, only on the user's turn while the game is playing, otherwise `[]`) ·
+  `moves` (SAN list) ·
+  `lastMove` (`{"from","to"}` or `null`; **not drawn** — a highlight would redraw four squares
+  after a quiet move and break the dirty set of decision 6) ·
+  `status` (the whole status-line text, shown as is) ·
+  `notice` (string, may be empty: a short text about the last command, such as a failed save;
+  when it is not empty the backend also puts it in `status`; the frontend shows `status` only) ·
   `engine` (`"idle"|"thinking"|"stopped"`) · `board` (`"disconnected"|"connecting"|"connected"`) ·
-  `boardWait` (`"none"|"makeMove"|"mismatch"`) · `mismatchSquares` (square names) ·
-  `gameInProgress` (bool) · `promotionCorrection` (`{"square","piece"}` or `null`; set while the
-  board's promotion to a queen can still be changed on the screen). Task 6.2 adds `dirty`.
-- Status priority, chosen by the backend (task 6.1): game-over text, engine stopped, damaged-save
-  notice, promotion default text, board mismatch, "Make Stockfish's move on the board",
-  thinking, connecting, not connected.
-- Type `3`, event: `{"event":"engineMoved","move":"e5"}` · `{"event":"boardMoved","move":"e4"}` ·
-  `{"event":"gameOver","text":"Checkmate — you win."}`.
+  `boardWait` (`"none"|"makeMove"|"mismatch"`) and `mismatchSquares` (square names, at most 64)
+  (**reserved for sections 7–8**: the status text already says it; sent as `"none"` and `[]`
+  until then) ·
+  `gameInProgress` (bool: true when the game's status is `Playing` **and** either at least one
+  ply was played or the engine is thinking or starting — a fresh game as Black, with the engine
+  about to move, is in progress; a fresh game as White is not) ·
+  `promotionCorrection` (`{"square","piece"}` or `null`; set while the board's promotion to a
+  queen can still be changed on the screen).
+- **After every command the backend sends a full state, refused commands included** (an illegal
+  or stale move, a malformed command, a command in the wrong state). A refused command changes
+  nothing and may set a short `notice`, or none. The frontend never moves a piece on its own:
+  it waits for the state. A move computed from stale `legalMoves` is refused by the backend,
+  which checks every move against the game.
+- **The dirty set** (decision 6, task 6.2) is **computed by the frontend** from two consecutive
+  state messages: the squares whose piece changed (a diff of the two FENs; all 64 when the
+  board is flipped), and whether the move list and the status line changed. The backend sends no
+  dirty field.
+- Status priority, chosen by the backend (task 6.1): game-over text, engine stopped, notice
+  (failed save, damaged-save notice), promotion default text, board mismatch, "Make Stockfish's
+  move on the board", thinking, connecting, not connected. Every text is a constant of the
+  backend's `texts` module, which tests compare with the spec strings.
+- Type `3`, event: **reserved for sections 7–8**; section 6 sends none (the state carries
+  everything). The shapes: `{"event":"engineMoved","move":"e5"}` ·
+  `{"event":"boardMoved","move":"e4"}` · `{"event":"gameOver","text":"Checkmate — you win."}`.
 
 The frontend ignores messages of other types and bodies that are not a JSON object. The
 backend logs and ignores malformed or unknown commands (decision 3).

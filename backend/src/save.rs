@@ -134,6 +134,12 @@ pub fn decode(bytes: &[u8]) -> Result<Game, Damage> {
 /// A current `save` that is not a good save (damaged content, or unreadable) is never rotated
 /// over the backup: a damaged one is set aside as `save.damaged`; one that is not a regular file
 /// (a directory, say) makes the save fail with an error and leaves `save.prev` alone.
+///
+/// A damaged `save.prev` is not overwritten by the rotation either: it is set aside as
+/// `save.damaged` first. The slot holds one file, so a newer damaged file replaces an older one.
+///
+/// A `save` that is a symbolic link is not followed and not replaced: the save fails with the
+/// "not a regular file" error, and nothing changes (the app itself never creates one).
 pub fn save(dir: &Path, game: &Game) -> io::Result<()> {
     save_bytes(dir, &encode(game)?, write_synced)
 }
@@ -170,7 +176,13 @@ fn save_bytes(
     write(&tmp, bytes)?;
     match existing {
         Existing::Nothing => {}
-        Existing::Rotate => fs::rename(&save, &prev)?,
+        Existing::Rotate => {
+            // A backup that is itself damaged is not overwritten: it is set aside (one slot).
+            if matches!(read_slot(&prev), Slot::Damaged) {
+                fs::rename(&prev, dir.join(DAMAGED))?;
+            }
+            fs::rename(&save, &prev)?
+        }
         Existing::SetAside => fs::rename(&save, dir.join(DAMAGED))?,
     }
     fs::rename(&tmp, &save)?;
