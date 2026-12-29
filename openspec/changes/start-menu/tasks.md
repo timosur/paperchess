@@ -21,7 +21,7 @@ Names in backticks after a capability are spec scenarios. Every section leaves `
 - [x] 3.2 The board while the menu is open (design decision 5). Tests with recorded reports: `chessnut-air: Setting up the pieces in the menu`, `Continue with a different board`, `Start with the pieces set up`, `Stockfish replied while the menu was open`; `start-menu: Start does not touch the USB port`, `Back to the screen`, `The board is not found`.
 - [x] 3.3 `MenuScreen.qml` with the layout of design decision 6, `Main.qml` shows it or the game screen, `State.js` cleans `screen`. Tests: `start-menu: Before the first state`, `Unknown screen`, `Continue`, `A finished game`, `Damaged save`, `The board connects`, `The USB port cannot be switched`, `Random colour` (both colours within 64 starts), `Start while a game is in progress`, `Preselected choices`, `A state arrives while choosing`, `Layout`.
 - [x] 3.4 `GameScreen.qml`: `Menu` replaces `New game`; `NewGameDialog.qml`, its texts and its confirmation there are removed, and its tests move to the menu. Tests: `game-screen: New game choices`, `New game confirmation`, `Resign confirmation`, `Buttons are large enough`. `grep -rn NewGameDialog frontend scripts` finds nothing.
-- [ ] 3.5 `README.md`: the menu, how to choose the board, the changed buttons. Verify that no text of the removed dialog is left in it.
+- [x] 3.5 `README.md`: the menu, how to choose the board, the changed buttons. Verify that no text of the removed dialog is left in it.
 
 ## 4. The game-over panel
 
