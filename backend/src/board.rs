@@ -6,5 +6,6 @@
 //! - [`recognition`]: the state machine that turns reports into the user's move, or into the
 //!   mismatch of board and game.
 
+pub mod device;
 pub mod position;
 pub mod recognition;

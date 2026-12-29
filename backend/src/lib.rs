@@ -6,6 +6,8 @@ pub mod controller;
 pub mod engine;
 pub mod game;
 pub mod save;
+pub mod signals;
 pub mod texts;
+pub mod usb_role;
 
 pub use controller::run;
