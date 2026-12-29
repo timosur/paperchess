@@ -44,7 +44,9 @@ mod tests;
 pub const TYPE_COMMAND: i32 = 1;
 /// Message type of a state (backend → frontend).
 pub const TYPE_STATE: i32 = 2;
-/// Message type of an event (backend → frontend): `boardMoved`, `engineMoved`, `gameOver`.
+/// Message type of an event (backend → frontend): `boardMoved`, `engineMoved`, `gameOver`. They
+/// follow the state they belong to; the move comes before the `gameOver` it ends, and `gameOver`
+/// is sent once per game.
 pub const TYPE_EVENT: i32 = 3;
 
 /// The longest the loop waits for the socket before it looks at the engine.
@@ -130,6 +132,8 @@ pub struct Controller {
     lights_on: bool,
     /// Events for the frontend (type 3), sent after the next state.
     events: Vec<Value>,
+    /// `gameOver` went out for the game as it stands.
+    game_over_sent: bool,
 }
 
 /// Why the board has to follow the game.
@@ -178,6 +182,7 @@ impl Controller {
             recognizer: None,
             lights_on: false,
             events: Vec::new(),
+            game_over_sent: false,
         };
         // The crash-after-the-user's-move case: the engine's turn after a restore.
         c.settle();
@@ -241,9 +246,15 @@ impl Controller {
     fn changed(&mut self) {
         self.correction = None;
         self.startup_notice = None;
-        if let Some(text) = self.game.status_text() {
-            self.events
-                .push(json!({ "event": "gameOver", "text": text }));
+        // Once per game, after the move that ended it.
+        match self.game.status_text() {
+            Some(text) if !self.game_over_sent => {
+                self.game_over_sent = true;
+                self.events
+                    .push(json!({ "event": "gameOver", "text": text }));
+            }
+            Some(_) => {}
+            None => self.game_over_sent = false,
         }
         match save::save(&self.settings.data_dir, &self.game) {
             Ok(()) => self.save_failed = false,
@@ -271,11 +282,11 @@ impl Controller {
         if self.game.user_move_uci(&found.uci).is_err() {
             return false;
         }
-        self.changed();
         if let Some(san) = self.game.moves().last() {
             self.events
                 .push(json!({ "event": "boardMoved", "move": san }));
         }
+        self.changed();
         if found.queen_by_default {
             if let Some(square) = found.uci.get(2..4) {
                 self.correction = Some((square.to_string(), 'q'));
@@ -424,11 +435,11 @@ impl Controller {
             let before = self.game.position().clone();
             match apply_event(&mut self.game, engine, event) {
                 Applied::Played => {
-                    self.changed();
                     if let Some(san) = self.game.moves().last() {
                         self.events
                             .push(json!({ "event": "engineMoved", "move": san }));
                     }
+                    self.changed();
                     self.follow_with_board(Cause::Engine(before));
                 }
                 Applied::Stopped(_) | Applied::Dropped => {}

@@ -534,7 +534,8 @@ holds no chess rules and no status texts: it draws what the state message says.
   connecting, "Your move — on the board or on the screen." (a board connected and in sync, the
   user's turn), empty (a board connected, nothing to say), not connected. Every text is a
   constant of the backend's `texts` module, which tests compare with the spec strings.
-- Type `3`, event: sent since task 8.6, after the state they belong to; the state carries
+- Type `3`, event: sent since task 8.6, after the state they belong to, the move before the
+  `gameOver` it ends, `gameOver` once per game; the state carries
   everything and the frontend ignores them. `boardMoved` (a move read from the board),
   `engineMoved` (the engine's move played), `gameOver` (the game ended). The shapes: `{"event":"engineMoved","move":"e5"}` ·
   `{"event":"boardMoved","move":"e4"}` · `{"event":"gameOver","text":"Checkmate — you win."}`.

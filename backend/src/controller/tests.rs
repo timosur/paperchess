@@ -1187,4 +1187,34 @@ mod board_play {
         cmd(&mut p.c, json!({"cmd": "resign"}));
         assert_eq!(p.state()["status"], texts::RESIGNED);
     }
+
+    // The order of the events: the move, then the end of the game it caused, once.
+    #[test]
+    fn the_game_over_event_comes_after_the_move_and_only_once() {
+        let dir = Dir::new();
+        let (device, state) = FakeDevice::new();
+        let mut opener = FakeOpener::new();
+        opener.devices.push_back(device);
+        fs::create_dir_all(&dir.0).unwrap();
+        let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
+        c.game = Game::from_fen(Color::White, 11, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        let report = |p: &str| encode_report(&board_from_placement(p).unwrap()).to_vec();
+        for p in ["7k/8/6K1/8/8/8/8/R7", "R6k/8/6K1/8/8/8/8/8"] {
+            for _ in 0..3 {
+                state.lock().unwrap().reports.push_back(report(p));
+                c.poll_board();
+            }
+        }
+        let events = c.take_events();
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert_eq!(events[0], json!({"event": "boardMoved", "move": "Ra8#"}));
+        assert_eq!(events[1]["event"], "gameOver");
+        c.changed();
+        assert!(c.take_events().is_empty(), "once per game");
+        new_game(&mut c, "white", 11);
+        c.game = Game::from_fen(Color::White, 11, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
+        mv(&mut c, "a1", "a8");
+        assert_eq!(c.take_events().len(), 1, "a new game can end again");
+    }
 }
