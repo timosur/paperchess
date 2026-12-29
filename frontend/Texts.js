@@ -18,6 +18,10 @@ var confirmNewGame = "Start a new game? The current game will be lost.";
 var confirmNewGameYes = "New game";
 var cancel = "Cancel";
 
+// The game-over panel (start-menu design decision 9).
+var gameOverRematch = "Rematch";
+var gameOverLook = "Look at the board";
+
 // The menu (start-menu design decision 6).
 var menuTitle = "Paperchess";
 var menuPlayOn = "Play on";

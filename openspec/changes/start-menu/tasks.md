@@ -25,12 +25,12 @@ Names in backticks after a capability are spec scenarios. Every section leaves `
 
 ## 4. The game-over panel
 
-- [ ] 4.1 `GameOverPanel.qml` (design decision 9). Tests: `game-screen: Rematch`, `Look at the board`, `Taking back a finished game`, `The game ends while the menu is open`, `The last move could not be saved`, `Game over texts` on the status line and the panel; the final position opened from the menu shows no panel; the buttons are at least 120×100 px.
-- [ ] 4.2 `README.md`: the panel. Verify that the button labels match `Texts.js`.
+- [x] 4.1 `GameOverPanel.qml` (design decision 9). Tests: `game-screen: Rematch`, `Look at the board`, `Taking back a finished game`, `The game ends while the menu is open`, `The last move could not be saved`, `Game over texts` on the status line and the panel; the final position opened from the menu shows no panel; the buttons are at least 120×100 px.
+- [x] 4.2 `README.md`: the panel. Verify that the button labels match `Texts.js`.
 
 ## 5. Integration
 
-- [ ] 5.1 Extend `backend/tests/controller_flow.rs`: start → menu → new game as Black → a few moves → menu → restart → continue → resign → rematch, with the fake engine, and with `/usr/games/stockfish` where present (a skip is reported).
+- [x] 5.1 Extend `backend/tests/controller_flow.rs`: start → menu → new game as Black → a few moves → menu → restart → continue → resign → rematch, with the fake engine, and with `/usr/games/stockfish` where present (a skip is reported).
 - [ ] 5.2 `make check` and `make test-gates` pass, and `openspec validate start-menu --strict` reports it valid.
 
 ## 6. Manual checks

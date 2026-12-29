@@ -469,6 +469,64 @@ fn a_user_playing_black_gets_the_engines_first_move() {
     });
 }
 
+/// The user's first legal move in `s`, as `(from, to)`.
+fn first_legal(s: &Value) -> (String, String) {
+    let m = s["legalMoves"][0].as_str().unwrap();
+    (m[..2].to_string(), m[2..4].to_string())
+}
+
+#[test]
+fn start_menu_new_game_as_black_menu_restart_continue_resign_rematch() {
+    each_engine(|kind| {
+        let dir = Dir::new("menu-flow");
+        let mut b = Backend::start(&dir, kind, 100, None);
+        // The app opens on the menu, with no game.
+        let s = b.state();
+        assert_eq!(s["screen"], "menu");
+        assert_eq!(s["gameInProgress"], false);
+        // A new game as Black opens the game screen; the engine opens as White.
+        let s = new_game(&mut b, "black");
+        assert_eq!(s["screen"], "offline");
+        assert_eq!(s["opponent"], "Stockfish · Normal · You play Black");
+        let s = b.until(|s| s["moves"].as_array().unwrap().len() == 1);
+        // A move, answered by the engine (the fake engine knows this one line only).
+        let (from, to) = match kind {
+            Kind::Fake => ("e7".to_string(), "e5".to_string()),
+            Kind::Real => first_legal(&s),
+        };
+        play(&mut b, &from, &to);
+        let s = b.until(|s| s["moves"].as_array().unwrap().len() == 3);
+        let before = moves(&s);
+        // The menu leaves the game as it is.
+        let s = b.ask(json!({"cmd": "menu"}));
+        assert_eq!(s["screen"], "menu");
+        assert_eq!(s["gameInProgress"], true);
+        assert_eq!(moves(&s), before);
+        // A restart opens on the menu again, with the same game.
+        assert_eq!(b.close(), 0);
+        let mut b = Backend::start(&dir, kind, 100, None);
+        let s = b.state();
+        assert_eq!(s["screen"], "menu");
+        assert_eq!(s["gameInProgress"], true);
+        assert_eq!(moves(&s), before);
+        // Continue shows the game; resign ends it.
+        let s = b.ask(json!({"cmd": "continueGame"}));
+        assert_eq!(s["screen"], "offline");
+        assert_eq!(s["orientation"], "black");
+        assert_eq!(s["gameOver"], false);
+        let s = b.ask(json!({"cmd": "resign"}));
+        assert_eq!(s["gameOver"], true);
+        assert_eq!(s["status"], "You resigned — Stockfish wins.");
+        // Rematch: the same colour and strength, the engine opens again.
+        let s = b.ask(json!({"cmd": "newGame", "colour": "black", "strength": 11}));
+        assert_eq!(s["screen"], "offline");
+        assert_eq!(s["gameOver"], false);
+        assert_eq!(moves(&s), Vec::<String>::new());
+        let s = b.until(|s| s["moves"].as_array().unwrap().len() == 1);
+        assert_eq!(s["turn"], "black");
+    });
+}
+
 #[test]
 fn terminate_ends_the_backend_cleanly() {
     let dir = Dir::new("terminate");

@@ -23,6 +23,13 @@ Rectangle {
     // message). It is forgotten when the correction goes away or is another one, so the same
     // correction can be offered again later.
     property string dismissedCorrection: ""
+
+    // The game-over panel opens when the game ends while this screen is shown. A game that
+    // ended behind the menu, or a restart, does not open it: the result was just read there.
+    readonly property bool gameOver: gameState !== null && gameState.gameOver === true
+    readonly property bool onGameScreen: gameState !== null && gameState.screen === "offline"
+    onGameOverChanged: gameOverPanel.visible = gameOver && onGameScreen
+
     onCorrectionChanged: {
         if (correction === null || JSON.stringify(correction) !== dismissedCorrection)
             dismissedCorrection = "";
@@ -67,6 +74,8 @@ Rectangle {
 
     onGameStateChanged: markDirty()
     Component.onCompleted: {
+        // A game that is over at creation is not a game that just ended.
+        gameOverPanel.visible = false;
         if (shown === null)
             markDirty();
     }
@@ -287,6 +296,32 @@ Rectangle {
             screen.dismissedCorrection = JSON.stringify(screen.correction);
         }
         onCancelled: screen.dismissedCorrection = JSON.stringify(screen.correction)
+    }
+
+    GameOverPanel {
+        id: gameOverPanel
+
+        objectName: "gameOverPanel"
+        x: 0
+        y: screen.headerHeight
+        width: screen.boardSize
+        height: screen.boardSize
+        result: screen.gameState && screen.gameState.status ? screen.gameState.status : ""
+        onRematch: {
+            visible = false;
+            screen.send({
+                "cmd": "newGame",
+                "colour": screen.gameState && screen.gameState.userColour === "black" ? "black" : "white",
+                "strength": screen.gameState && screen.gameState.strength ? screen.gameState.strength : 11
+            });
+        }
+        onLookAtBoard: visible = false
+        onMenu: {
+            visible = false;
+            screen.send({
+                "cmd": "menu"
+            });
+        }
     }
 
     ConfirmDialog {

@@ -1,0 +1,181 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtTest
+import ".."
+import "Helpers.js" as H
+
+TestCase {
+    id: testCase
+
+    name: "GameOver"
+    when: windowShown
+    visible: true
+    width: 1404
+    height: 1872
+
+    Component {
+        id: fakeComponent
+
+        FakeBackend {}
+    }
+
+    Component {
+        id: screenComponent
+
+        GameScreen {}
+    }
+
+    readonly property string mate: "Checkmate — Stockfish wins."
+
+    function playing(overrides) {
+        return H.state(Object.assign({
+                "screen": "offline",
+                "gameInProgress": true,
+                "moves": ["f3", "e5", "g4", "Qh4#"]
+            }, overrides));
+    }
+
+    function over(overrides) {
+        return playing(Object.assign({
+                "gameOver": true,
+                "gameInProgress": false,
+                "status": mate
+            }, overrides));
+    }
+
+    function makeScreen(state) {
+        const fake = createTemporaryObject(fakeComponent, testCase);
+        fake.state = state;
+        return createTemporaryObject(screenComponent, testCase, {
+                "backend": fake
+            });
+    }
+
+    function panel(screen) {
+        return H.find(screen, "gameOverPanel");
+    }
+
+    function tap(screen, name) {
+        const item = H.find(screen, name);
+        verify(item !== null && item.visible, name);
+        mouseClick(item);
+    }
+
+    // Spec scenario "Game over texts": the status line and the panel show the result
+    function test_the_panel_opens_with_the_result_when_the_game_ends() {
+        const screen = makeScreen(playing({}));
+        verify(!panel(screen).visible);
+        screen.backend.state = over({});
+        verify(panel(screen).visible);
+        compare(H.find(screen, "gameOverResult").text, mate);
+        compare(H.find(screen, "statusLine").text, mate);
+        compare(H.find(screen, "gameOverRematch").label, "Rematch");
+        compare(H.find(screen, "gameOverLook").label, "Look at the board");
+        compare(H.find(screen, "gameOverMenu").label, "Menu");
+    }
+
+    // The buttons are at least 120×100 px, and the panel lies on the board only
+    function test_buttons_are_large_and_the_panel_leaves_the_header_free() {
+        const screen = makeScreen(playing({}));
+        screen.backend.state = over({});
+        for (const name of ["gameOverRematch", "gameOverLook", "gameOverMenu"]) {
+            const b = H.find(screen, name);
+            verify(b.width >= 120 && b.height >= 100, name);
+        }
+        const p = panel(screen);
+        compare(p.y, screen.headerHeight);
+        compare(p.height, screen.boardSize);
+    }
+
+    // Spec scenario "Rematch"
+    function test_rematch_starts_a_game_with_the_same_colour_and_strength() {
+        const screen = makeScreen(playing({
+                "userColour": "black",
+                "strength": 6
+            }));
+        screen.backend.state = over({
+                "userColour": "black",
+                "strength": 6
+            });
+        tap(screen, "gameOverRematch");
+        verify(!panel(screen).visible);
+        compare(screen.backend.commands, [
+                {
+                    "cmd": "newGame",
+                    "colour": "black",
+                    "strength": 6
+                }
+            ]);
+    }
+
+    // Spec scenario "Look at the board" and "Taking back a finished game"
+    function test_look_at_the_board_closes_the_panel_until_the_game_ends_again() {
+        const screen = makeScreen(playing({}));
+        screen.backend.state = over({});
+        tap(screen, "gameOverLook");
+        verify(!panel(screen).visible);
+        compare(screen.backend.commands.length, 0);
+        // Later states of the same game do not bring it back.
+        screen.backend.state = over({
+                "notice": "The game could not be saved. Play continues."
+            });
+        verify(!panel(screen).visible);
+        // Taking back reopens the game; ending it again shows the panel again.
+        screen.backend.state = playing({});
+        screen.backend.state = over({});
+        verify(panel(screen).visible);
+    }
+
+    function test_the_menu_button_of_the_panel_opens_the_menu() {
+        const screen = makeScreen(playing({}));
+        screen.backend.state = over({});
+        tap(screen, "gameOverMenu");
+        verify(!panel(screen).visible);
+        compare(screen.backend.commands, [
+                {
+                    "cmd": "menu"
+                }
+            ]);
+    }
+
+    // Spec scenario "The game ends while the menu is open"
+    function test_no_panel_when_the_game_ends_behind_the_menu_or_is_opened_finished() {
+        const screen = makeScreen(playing({
+                "screen": "menu"
+            }));
+        screen.backend.state = over({
+                "screen": "menu"
+            });
+        verify(!panel(screen).visible);
+        // Continue / Look at the last game: the final position opens without the panel.
+        screen.backend.state = over({});
+        verify(!panel(screen).visible);
+        // A final position that is the first state shows no panel either.
+        verify(!panel(makeScreen(over({}))).visible);
+    }
+
+    // A rematch (a game in progress again) closes the panel too
+    function test_a_new_game_closes_an_open_panel() {
+        const screen = makeScreen(playing({}));
+        screen.backend.state = over({});
+        screen.backend.state = playing({
+                "moves": []
+            });
+        verify(!panel(screen).visible);
+    }
+
+    // Spec scenario "The last move could not be saved"
+    function test_the_result_and_the_failed_save_notice_show_together() {
+        const screen = makeScreen(playing({}));
+        screen.backend.state = over({
+                "notice": "The game could not be saved. Play continues."
+            });
+        verify(panel(screen).visible);
+        compare(H.find(screen, "gameOverResult").text, mate);
+        const notice = H.find(screen, "noticeLine");
+        verify(notice.visible);
+        compare(notice.text, "The game could not be saved. Play continues.");
+        // The panel does not cover the notice line.
+        verify(panel(screen).y >= notice.y + notice.height);
+    }
+}
