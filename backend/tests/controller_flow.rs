@@ -656,8 +656,14 @@ impl Drop for Wrapper {
                 .ok()
                 .and_then(|t| t.trim().parse::<i32>().ok())
             {
-                // SAFETY: a signal to a pid this test started.
-                unsafe { libc::kill(pid, libc::SIGKILL) };
+                // A pid that is no longer ours (the process ended and the number was reused) is
+                // left alone: its command line must still be the backend's or the engine's.
+                let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+                let ours = String::from_utf8_lossy(&cmdline);
+                if ours.contains("paperchess") || ours.contains("fake_engine.sh") {
+                    // SAFETY: a signal to a pid this test started, checked just above.
+                    unsafe { libc::kill(pid, libc::SIGKILL) };
+                }
             }
         }
     }

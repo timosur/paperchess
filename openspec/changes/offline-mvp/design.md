@@ -316,7 +316,9 @@ it does not become a mismatch: for the comparison with the game, a pawn on the l
 its colour (white on the eighth, black on the first) matches the game's queen on the squares
 where the recognizer played a queen by default, also after `reanchor`. Nowhere else does a pawn
 match another piece: a white pawn on c1 where the game has a bishop is a difference. The squares
-are forgotten on a new game, a take back and a promotion correction.
+are forgotten on a new game, a take back and a promotion correction. They are not saved: after a
+restart the recognizer is anchored on the game again and a pawn left on the last rank is a
+mismatch until it is corrected, which is acceptable.
 
 Connection handling from the doc: send `21 01 00` (start positions) and repeat it until
 positions arrive; parse battery `2a` when it arrives; on disconnect, close the device, write
@@ -505,8 +507,9 @@ holds no chess rules and no status texts: it draws what the state message says.
   `status` (the whole status-line text, shown as is) ·
   `notice` (string, may be empty: the save-failure text while saves fail. It is **not** part of
   `status`: the frontend shows it on a second line under the status, in the 130 px status area
-  (the status keeps its two lines; the notice takes a 44 px strip under them), so a failed save is visible together with any status such as
-  a game-over text) ·
+  (the status keeps its two lines; the notice takes a 44 px strip under them), so a failed save
+  is visible together with any status such as a game-over text; a USB-port failure is a notice
+  too, and both are joined as `<save>  ·  <usb>`) ·
   `engine` (`"idle"|"thinking"|"stopped"`) · `board` (`"disconnected"|"connecting"|"connected"`) ·
   `boardWait` (`"none"|"makeMove"|"mismatch"`: the engine's move waits to be made on the board, or
   the board shows what the game does not) and `mismatchSquares` (square names, at most 8 as
