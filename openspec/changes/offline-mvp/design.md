@@ -577,6 +577,10 @@ For the board member (with recommendations; none blocks the plan):
 2. **Release build path**: if the sandbox-built Stockfish binary does not start on the tablet
    (Manual check 10.3), rebuild it in `ghcr.io/toltec-dev/rust:v4.0` for releases —
    recommended; task 9.1 checks whether that image carries a C++ cross-compiler.
+   Result of 9.1 (`docs/packaging.md`): the image cannot be run in the sandbox and its
+   Dockerfile could not be read, so whether it has a C++ cross-compiler is **(unverified)**. The
+   Stockfish binary is built in the sandbox with `-static` so that it does not depend on the
+   tablet's libc (it still has to start there: Manual 10.3).
 3. **Promotion default**: pawn left on the last rank becomes a queen, changeable on screen by
    replacing the last move and restarting the engine's search (decision 5) — recommended over
    blocking until the user places a piece.

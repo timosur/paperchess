@@ -1,0 +1,139 @@
+#!/bin/sh
+# The tests of the package.
+#   scripts/package-test.sh --sources       what `make package` will be built from (fast, no build:
+#                                           part of `make check`)
+#   scripts/package-test.sh <package folder> the built folder (run by `make package`)
+set -u
+cd "$(dirname "$0")/.." || exit 2
+root=$(pwd)
+mode=${1:?usage: package-test.sh --sources | <package folder>}
+QT_BIN=${QT_BIN:-/usr/lib/qt6/bin}
+PATH="$QT_BIN:/usr/lib/qt6/libexec:$PATH"
+
+failures=0
+fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
+pass() { echo "ok:   $*"; }
+
+json_field() { # file field -> the value of a top-level field, via core Perl
+    perl -MJSON::PP -e 'local $/; my $j = decode_json(<STDIN>); my $v = $j->{$ARGV[0]};
+        print JSON::PP::is_bool($v) ? ($v ? "true" : "false") : (defined $v ? $v : "")' "$2" < "$1"
+}
+
+check_manifest() { # manifest
+    m=$1
+    perl -MJSON::PP -e 'local $/; decode_json(<STDIN>)' < "$m" 2>/dev/null || { fail "$m is not JSON"; return; }
+    app_id=$(sed -n 's/.*property string applicationID: *"\([^"]*\)".*/\1/p' "$root/frontend/Backend.qml")
+    [ -n "$app_id" ] || fail "no applicationID in frontend/Backend.qml"
+    [ "$(json_field "$m" id)" = "$app_id" ] && pass "manifest id equals applicationID ($app_id)" \
+        || fail "manifest id '$(json_field "$m" id)' is not applicationID '$app_id'"
+    [ "$(json_field "$m" name)" = Paperchess ] && pass "manifest name is Paperchess" || fail "manifest name"
+    [ "$(json_field "$m" loadsBackend)" = true ] && pass "manifest loadsBackend is true" || fail "manifest loadsBackend"
+    entry=$(json_field "$m" entry)
+    [ -n "$entry" ] && [ -f "$root/frontend$entry" ] && pass "manifest entry $entry is a frontend file" \
+        || fail "manifest entry '$entry' is no file of frontend/"
+}
+
+check_qrc() { # qrc
+    # An alias with a folder or a test/stub name, or a file from a subfolder of frontend/.
+    bad=$(grep -E 'alias="[^"]*(/|tests|stubs|AppLoad)|/frontend/[^/<]+/' "$1" | head -3)
+    if [ -n "$bad" ]; then
+        fail "the resource list holds test or stub files: $bad"
+    else
+        pass "the resource list holds no tests/ or stub files"
+    fi
+    grep -q 'alias="Main.qml"' "$1" && pass "the resource list has Main.qml" || fail "no Main.qml in the resource list"
+}
+
+check_png() { # file
+    [ "$(head -c 8 "$1" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] \
+        && pass "$(basename "$1") is a PNG" || fail "$1 is not a PNG"
+}
+
+# 32-bit little-endian ARM ELF: class 1 at byte 4, e_machine 0x28 at byte 18.
+check_arm32() { # file
+    h=$(head -c 20 "$1" | od -An -tx1 | tr -d ' \n')
+    case "$h" in
+        7f454c4601*) ;;
+        *) fail "$1 is not a 32-bit ELF"; return ;;
+    esac
+    [ "$(printf %s "$h" | cut -c37-40)" = 2800 ] && pass "$1 is a 32-bit ARM ELF" || fail "$1 is not ARM"
+}
+
+mkdir_tmp() { tmp=$(mktemp -d "${TMPDIR:-/tmp}/paperchess-pkg.XXXXXX"); trap 'rm -rf "$tmp"' EXIT; }
+
+case "$mode" in
+--sources)
+    mkdir_tmp
+    check_manifest package/manifest.json
+    scripts/make-qrc.sh "$tmp" > "$tmp/resources.qrc"
+    check_qrc "$tmp/resources.qrc"
+    check_png package/icon.png
+    [ -x backend/entry ] && pass "backend/entry is executable" || fail "backend/entry is not executable"
+    head -1 backend/entry | grep -q '^#!/bin/sh$' && pass "backend/entry starts with #!/bin/sh" || fail "backend/entry shebang"
+    sh -n backend/entry && pass "backend/entry parses with sh" || fail "sh -n backend/entry"
+    if command -v dash >/dev/null 2>&1; then dash -n backend/entry && pass "backend/entry parses with dash" || fail "dash -n"; fi
+    if grep -n '\[\[\|\$'"'"'\|<(\|function \|local \|=~' backend/entry | grep -v '^[0-9]*:#'; then
+        fail "backend/entry looks like it uses a bashism"
+    else
+        pass "backend/entry uses no bashism that grep can see"
+    fi
+    if command -v rcc >/dev/null 2>&1; then
+        rcc --binary -o "$tmp/resources.rcc" "$tmp/resources.qrc" && pass "rcc compiles the resource list" \
+            || fail "rcc fails on the resource list"
+    else
+        fail "rcc is not installed"
+    fi
+    ;;
+*)
+    pkg=$mode
+    [ -d "$pkg" ] || { echo "FAIL: no folder $pkg"; exit 1; }
+    want='backend/entry
+backend/paperchess
+icon.png
+manifest.json
+resources.rcc
+stockfish/Copying.txt
+stockfish/SOURCE
+stockfish/stockfish'
+    have=$(cd "$pkg" && find . -type f | sed 's|^\./||' | sort)
+    if [ "$have" = "$(printf %s "$want")" ]; then
+        pass "the folder holds exactly the files of the package"
+    else
+        fail "the file list is not the package's: $(echo "$have" | tr '\n' ' ')"
+    fi
+    for x in backend/entry backend/paperchess stockfish/stockfish; do
+        [ -x "$pkg/$x" ] && pass "$x is executable" || fail "$x is not executable"
+    done
+    check_manifest "$pkg/manifest.json"
+    check_png "$pkg/icon.png"
+    check_arm32 "$pkg/backend/paperchess"
+    check_arm32 "$pkg/stockfish/stockfish"
+    cmp -s backend/entry "$pkg/backend/entry" && pass "backend/entry is the wrapper of the repository" || fail "backend/entry differs"
+    # The compiled resources: what is in resources.rcc, found in its name table (UTF-16BE).
+    perl -e '
+        local $/; open(my $f, "<:raw", $ARGV[0]) or die; my $d = <$f>;
+        sub utf16 { my $s = shift; return join "", map { "\0" . $_ } split //, $s }
+        my $bad = 0;
+        for my $n ("tests", "stubs", "tst_", "AppLoad") { if (index($d, utf16($n)) >= 0) { print "FAIL: resources.rcc holds a name with $n\n"; $bad = 1 } }
+        for my $n ("Main.qml", "GameScreen.qml", "Backend.qml") { if (index($d, utf16($n)) < 0) { print "FAIL: resources.rcc lacks $n\n"; $bad = 1 } }
+        print "ok:   resources.rcc holds the app and no tests or stubs\n" unless $bad;
+        exit $bad;
+    ' "$pkg/resources.rcc" || failures=$((failures + 1))
+    # The licence and the source offer next to the engine.
+    head -5 "$pkg/stockfish/Copying.txt" | grep -q 'GNU GENERAL PUBLIC LICENSE' \
+        && grep -q 'Version 3, 29 June 2007' "$pkg/stockfish/Copying.txt" \
+        && pass "stockfish/Copying.txt is the GPL-3.0 text" || fail "stockfish/Copying.txt is not the GPL-3.0 text"
+    for needle in 'sf_19' 'edb0d9db6731067ec50ce619ff372b463bc4dd5d' 'make build ARCH=armv7' 'github.com/official-stockfish/Stockfish' 'nn-1a298aa575a0.nnue'; do
+        grep -q "$needle" "$pkg/stockfish/SOURCE" && pass "stockfish/SOURCE names $needle" || fail "stockfish/SOURCE lacks $needle"
+    done
+    # The net is embedded: the binary holds the network, so it is far bigger than the engine code.
+    size=$(wc -c < "$pkg/stockfish/stockfish")
+    [ "$size" -gt 90000000 ] && pass "the engine binary embeds the network ($size bytes)" || fail "the engine binary is small ($size bytes): no embedded net?"
+    ;;
+esac
+
+if [ "$failures" -ne 0 ]; then
+    echo "$failures failure(s)"
+    exit 1
+fi
+echo "package test passed ($mode)"

@@ -264,7 +264,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
 
 ## 9. Package
 
-- [ ] 9.1 Verify the build prerequisites before wiring them up: read `asivery/rm-appload`
+- [x] 9.1 Verify the build prerequisites before wiring them up: read `asivery/rm-appload`
   source for its Qt version (Qt 6 confirmed 2026-12-28: `appload.pro`, CI installs
   `qt6-base-dev`, links `/usr/lib/qt6/libexec/rcc`) and how it handles `resources.qrc`;
   check whether `ghcr.io/toltec-dev/rust:v4.0` carries a C++ cross-compiler for the fallback
@@ -272,7 +272,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   note that whether a Qt 6 `resources.rcc` and `QtQuick` imports load in the installed
   AppLoad is **(unverified)** until `Manual:` 10.2. Verify by running the image or, if it
   cannot run here, documenting why.
-- [ ] 9.2 Implement `make package`: build the backend for `armv7-unknown-linux-gnueabihf`
+- [x] 9.2 Implement `make package`: build the backend for `armv7-unknown-linux-gnueabihf`
   (release), compile QML with `rcc` into `resources.rcc`, write `manifest.json`
   (`id`, `name` Paperchess, `loadsBackend: true`, `entry`, display fields), add `icon.png`,
   and place `backend/entry` (the wrapper from 9.3) plus the real backend binary; verify the
@@ -283,7 +283,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   module's name (`net.asivery.AppLoad`) and would shadow it. The `applicationID` in
   `frontend/Backend.qml` (`paperchess`) must equal the `id` in `manifest.json`; the package test
   checks both.
-- [ ] 9.3 Write `backend/entry`: `/bin/sh` wrapper that writes `gadget` to the role file,
+- [x] 9.3 Write `backend/entry`: `/bin/sh` wrapper that writes `gadget` to the role file,
   runs the real backend with argv[1], forwards SIGTERM to it, and writes `gadget` again when
   the backend exits; verify with a shell test that builds the **real backend binary** for the
   host (a shell fake cannot set `PR_SET_PDEATHSIG`) and runs the wrapper with it: a backend
@@ -291,13 +291,13 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   wrapper delivers SIGTERM to the backend, which runs its exit path (8.3) — role file in
   `gadget`, no orphan (spec scenarios "Wrapper covers a backend panic", "Wrapper covers a
   killed backend", "Wrapper is killed" — the real AppLoad close is `Manual:` 10.10).
-- [ ] 9.4 Add the Stockfish build to `make package`: fetch or cache the `sf_19` sources,
+- [x] 9.4 Add the Stockfish build to `make package`: fetch or cache the `sf_19` sources,
   build with `make build ARCH=armv7 CXX=arm-linux-gnueabihf-g++` (NNUE net embedded), copy
   the binary, the GPL-3.0 text and a `stockfish/SOURCE` file naming tag `sf_19`, its commit
   and the build command; verify the packaged binary is an ARMv7 ELF and `make check` passes
   (spec scenarios "Licence travels with the binary", "The package works offline" — the
   offline runtime scenario is `Manual:` 10.2).
-- [ ] 9.5 Update `README.md` to describe what is built as a whole: the game and its rules,
+- [x] 9.5 Update `README.md` to describe what is built as a whole: the game and its rules,
   Stockfish as the opponent, the saved game (location, backup, atomic save), the touch screen
   and the Chessnut Air board support, and how to build and install the package; verify
   `make check` still passes and every claim matches the code.

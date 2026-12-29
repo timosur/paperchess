@@ -12,7 +12,7 @@ failed=0
 fresh_copy() {
   rm -rf "$work/tree"
   mkdir "$work/tree"
-  tar -C "$root" --exclude=./backend/target --exclude=./.git --exclude=./dist -cf - . | tar -C "$work/tree" -xmf -
+  tar -C "$root" --exclude=./backend/target --exclude=./.git --exclude=./dist --exclude=./build -cf - . | tar -C "$work/tree" -xmf -
   # The copy builds into its own target directory, started from a copy of the warm one so that
   # the dependencies are not rebuilt. Nothing is ever written back: a shared target directory
   # would keep test binaries of this deleted copy (their CARGO_MANIFEST_DIR points here).
@@ -45,7 +45,7 @@ expect_fail() {
 
 # Baseline: every gate used below passes on the clean copy.
 fresh_copy
-for g in fmt clippy qmllint qmltest armv7 native test; do
+for g in fmt clippy qmllint qmltest package entry armv7 native test; do
   if ! out=$("$work/tree/scripts/gates.sh" "$g" 2>&1); then
     echo "FAIL  clean tree: gate '$g' fails"; echo "$out" | tail -20; exit 1
   fi
@@ -75,6 +75,16 @@ expect_fail "(e) rustfmt difference" fmt "Diff in"
 fresh_copy
 printf 'import QtQuick\nimport QtTest\nTestCase { name: "Injected"; function test_fails() { compare(1, 2) } }\n' > "$work/tree/frontend/tests/tst_injected.qml"
 expect_fail "(f) failing QML test" qmltest "FAIL!"
+
+# (g) the manifest names another app than the QML does
+fresh_copy
+sed -i 's/"id": "paperchess"/"id": "other"/' "$work/tree/package/manifest.json"
+expect_fail "(g) manifest id" package "manifest id"
+
+# (h) a wrapper that does not put the port back in gadget when the backend is killed
+fresh_copy
+perl -0pi -e 's/\ngadget\nexit/\nexit/' "$work/tree/backend/entry"
+expect_fail "(h) wrapper exit path" entry "killed: the role is host"
 
 # (c) compiles for the host, not for the tablet
 fresh_copy

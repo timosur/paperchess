@@ -1,0 +1,112 @@
+# Packaging
+
+What `make package` builds, and what was found out to build it. Everything marked
+**(unverified)** is a question only the tablet can answer (`openspec/changes/offline-mvp/tasks.md`,
+section 10).
+
+## The AppLoad folder
+
+`make package` writes `dist/paperchess/`:
+
+```text
+manifest.json            id "paperchess", name "Paperchess", loadsBackend true, entry "/Main.qml"
+icon.png                 our own drawing (see below)
+resources.rcc            the compiled QML and JS of frontend/, nothing from frontend/tests/
+backend/entry            POSIX sh wrapper (backend/entry in the repository)
+backend/paperchess       the backend, built for armv7-unknown-linux-gnueabihf
+stockfish/stockfish      Stockfish sf_19 for 32-bit ARM, the network embedded
+stockfish/Copying.txt    the GPL-3.0 text, from the Stockfish source
+stockfish/SOURCE         tag, commit, network, build command, where the source is
+```
+
+`scripts/package-test.sh <folder>` asserts exactly this file list, that the manifest `id` equals
+`applicationID` in `frontend/Backend.qml`, that both binaries are 32-bit ARM ELF files, that
+`resources.rcc` holds `Main.qml` and no name with `tests`, `stubs`, `tst_` or `AppLoad`, and the
+licence and source-offer files. `scripts/package-test.sh --sources` does the part that needs no build
+and is part of `make check`.
+
+The backend finds the engine by itself: with `PAPERCHESS_ENGINE` unset it uses
+`../stockfish/stockfish` from the folder of its own executable (`backend/`), if that file exists,
+and `/usr/games/stockfish` otherwise. AppLoad starts `backend/entry` with the app folder as its
+working directory, so nothing depends on the working directory.
+
+## What the AppLoad source says (9.1)
+
+Read from `asivery/rm-appload` at commit `df974a6d641f37492df04013c53df2e5d6403488`:
+
+- **Qt 6.** `.github/workflows/build-release.yml` installs `qt6-base-dev` and links
+  `/usr/lib/qt6/libexec/rcc` as `rcc`; the examples build their `resources.rcc` with
+  `rcc --binary -o resources.rcc application.qrc`. The sandbox has the same `rcc`
+  (`/usr/lib/qt6/libexec/rcc`), and `make package` uses it.
+- **`resources.rcc`** is registered with `QResource::registerResource(<app folder>/resources.rcc,
+  "/<random identifier>")` (`src/library.cpp`, `loadFrontend`), and the root QML is loaded from
+  `qrc:/<random identifier><entry>`. So the `.qrc` puts the files at the root (`prefix="/"`) and the
+  manifest `entry` is `/Main.qml`.
+- **Backend.** `startAppBackend` runs `backend/entry` (relative to the app folder, which is the
+  working directory) with argv[1] set to `/tmp/<id>.sock`, with `LD_PRELOAD` removed from the
+  environment. The manifest fields read are `id`, `name`, `entry`, `loadsBackend`,
+  `supportsScaling`, `supportsRotation`, `canHaveMultipleFrontends` and `aspectRatio`/`width`;
+  an app is valid only with a non-empty `id`, `name` and `entry`.
+- The root QML needs `signal close` and `function unloading()` (`frontend/Main.qml` has both).
+- A `resources.rcc` that holds a module named `net.asivery.AppLoad` would shadow AppLoad's own:
+  the test stub of that name is in `frontend/tests/`, which `scripts/make-qrc.sh` never lists.
+
+Whether a Qt 6 `resources.rcc` and its `QtQuick` imports load in the AppLoad that is installed on
+the tablet **(unverified)**: Manual check 10.2.
+
+## Stockfish
+
+- Source: `git clone --branch sf_19 https://github.com/official-stockfish/Stockfish.git`, checked
+  against commit `edb0d9db6731067ec50ce619ff372b463bc4dd5d`. A git commit hash covers the whole
+  tree, so it is the pin of the source (a tarball hash would only add a second name for it).
+- Network: `nn-1a298aa575a0.nnue` (98,511,183 bytes) from
+  `https://media.githubusercontent.com/media/official-stockfish/networks/master/`, checked against
+  the sha256 `1a298aa575a085434d29027978dc36867fe9c5bcea9376654b7a8eba1e52dfc2` (the name is the
+  start of that hash). Stockfish's own `make net` would use `tests.stockfishchess.org`, which is not
+  needed: the file is put in `src/` before `make build`, where the Makefile finds it valid and
+  embeds it.
+- Build: `make build ARCH=armv7 CXX=arm-linux-gnueabihf-g++ EXTRALDFLAGS=-static`, with the
+  sandbox's `arm-linux-gnueabihf-g++` 14. `ARCH=armv7` is hard-float ARMv7 without NEON.
+- **Static linking** is the one change to the build command. Built dynamically the binary needs
+  `GLIBC_2.38`, `libstdc++.so.6` and `libgcc_s.so.1` from the sandbox's newer toolchain, and
+  whether the tablet's libc has them is unknown **(unverified)**; a static binary has no such
+  dependency. The cost is a few hundred kilobytes. It still has to start on the tablet (Manual 10.3);
+  no ARM emulator is available in the sandbox, so it was never run.
+- The sources and the network are kept in `build/cache/` (not tracked), so a second `make package`
+  downloads nothing; the built engine is cached by commit, network and build command.
+- Downloads: `github.com` (the clone) and `media.githubusercontent.com` (the network). If one is
+  unreachable `make package` stops and names the download.
+
+## The release image `ghcr.io/toltec-dev/rust:v4.0` (design decision 2, open question 2)
+
+- **Cannot be run here:** the sandbox has no `docker` or `podman`, and no way to pull from `ghcr.io`.
+- **Whether it carries a C++ cross-compiler: (unverified).** The published `toltec-dev/toolchain`
+  repository (<https://github.com/toltec-dev/toolchain>) holds the Dockerfiles of those images;
+  fetching it from the sandbox did not finish (the clone stalled and `api.github.com` was
+  unreachable), so nothing could be read from it. The Rust image is built on the toltec C/C++
+  toolchain images, which ship `arm-remarkable-linux-gnueabihf-gcc`, but that is from memory and
+  not checked. Until Manual check 10.3 (and open question 2) says otherwise, the Stockfish binary
+  is cross-built with the sandbox's compiler, statically.
+
+## The icon
+
+`package/icon.png` is drawn by `scripts/make-icon.pl` (core Perl, `Compress::Zlib`): a 128×128
+greyscale chessboard with a black frame. It is our own work, no third-party art; run
+`perl scripts/make-icon.pl package/icon.png` to make it again.
+
+## The wrapper
+
+`backend/entry` writes `gadget` to the role file, runs `backend/paperchess "$1"`, passes
+SIGTERM/SIGHUP/SIGINT on to it, waits, and writes `gadget` again whatever way the backend ended.
+`PAPERCHESS_USB_ROLE` overrides the role file, as for the backend. `scripts/test-entry.sh` runs it
+with the real backend built for this machine (part of `make check`): a backend that panics
+(`PAPERCHESS_TEST_PANIC=1`, which makes the backend panic at start), a backend killed with SIGKILL,
+the wrapper killed with SIGKILL (the kernel's SIGTERM reaches the backend), SIGTERM to the wrapper,
+and a closed socket each end with `gadget` and no process left. `shellcheck` is not installed in the
+sandbox, so the script was only checked with `sh -n` and `dash -n`.
+
+## Install
+
+Copy `dist/paperchess/` to `/home/root/xovi/exthome/appload/paperchess/` on the tablet (see the
+README). Running it there is not verified yet: section 10 of the change's `tasks.md` lists the manual
+checks.
