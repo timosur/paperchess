@@ -5,6 +5,7 @@ var START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 // A state message with every field, for the tests to change what they need.
 function state(overrides) {
     var s = {
+        "screen": "menu",
         "fen": START_FEN,
         "orientation": "white",
         "turn": "white",
@@ -13,6 +14,11 @@ function state(overrides) {
         "moves": [],
         "lastMove": null,
         "status": "",
+        "notice": "",
+        "opponent": "",
+        "strength": 11,
+        "gameOver": false,
+        "check": null,
         "engine": "idle",
         "board": "disconnected",
         "boardAvailable": true,

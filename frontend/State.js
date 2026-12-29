@@ -62,6 +62,7 @@ function sanitize(value) {
         return null;
     var sides = ["white", "black"];
     return {
+        "screen": oneOf(value.screen, ["menu", "offline"], "menu"),
         "fen": typeof value.fen === "string" && FEN.test(value.fen) ? value.fen : START_FEN,
         "orientation": oneOf(value.orientation, sides, "white"),
         "turn": oneOf(value.turn, sides, "white"),
@@ -71,6 +72,10 @@ function sanitize(value) {
         "lastMove": squarePair(value.lastMove),
         "status": text(value.status),
         "notice": text(value.notice),
+        "opponent": text(value.opponent),
+        "strength": [2, 6, 11, 16, 20].indexOf(value.strength) >= 0 ? value.strength : 11,
+        "gameOver": value.gameOver === true,
+        "check": typeof value.check === "string" && SQUARE.test(value.check) ? value.check : null,
         "engine": oneOf(value.engine, ["idle", "thinking", "stopped"], "idle"),
         "board": oneOf(value.board, ["disconnected", "connecting", "connected"], "disconnected"),
         "boardAvailable": value.boardAvailable === true,

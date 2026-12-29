@@ -4,7 +4,7 @@
 // is not here: the backend sends it ready-made in the state message, and the frontend shows
 // it as it is.
 
-var buttonNewGame = "New game";
+var buttonMenu = "Menu";
 var buttonTakeBack = "Take back";
 var buttonResign = "Resign";
 var buttonFlip = "Flip board";
@@ -18,9 +18,29 @@ var confirmNewGame = "Start a new game? The current game will be lost.";
 var confirmNewGameYes = "New game";
 var cancel = "Cancel";
 
-var playAsWhite = "Play as White";
-var playAsBlack = "Play as Black";
+// The game-over panel (start-menu design decision 9).
+var gameOverRematch = "Rematch";
+var gameOverLook = "Look at the board";
+
+// The menu (start-menu design decision 6).
+var menuTitle = "Paperchess";
+var menuPlayOn = "Play on";
+var menuScreen = "Screen";
+var menuBoard = "Chessnut Air";
+var menuBoardConnecting = "Connecting…";
+var menuBoardConnected = "Connected";
+var menuContinue = "Continue";
+var menuLookAtLastGame = "Look at the last game";
+var menuNewGame = "New game against Stockfish";
+var colourWhite = "White";
+var colourBlack = "Black";
+var colourRandom = "Random";
 var start = "Start";
+
+// The second line of `Continue`: `Stockfish · Normal · You play White · Move 14`.
+function continueLine(opponent, plies) {
+    return opponent + " · Move " + (Math.floor(plies / 2) + 1);
+}
 
 // The five strength levels and the `Skill Level` each one sends (design decision 2).
 var levels = [

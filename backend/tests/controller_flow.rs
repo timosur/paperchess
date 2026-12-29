@@ -469,6 +469,64 @@ fn a_user_playing_black_gets_the_engines_first_move() {
     });
 }
 
+/// The user's first legal move in `s`, as `(from, to)`.
+fn first_legal(s: &Value) -> (String, String) {
+    let m = s["legalMoves"][0].as_str().unwrap();
+    (m[..2].to_string(), m[2..4].to_string())
+}
+
+#[test]
+fn start_menu_new_game_as_black_menu_restart_continue_resign_rematch() {
+    each_engine(|kind| {
+        let dir = Dir::new("menu-flow");
+        let mut b = Backend::start(&dir, kind, 100, None);
+        // The app opens on the menu, with no game.
+        let s = b.state();
+        assert_eq!(s["screen"], "menu");
+        assert_eq!(s["gameInProgress"], false);
+        // A new game as Black opens the game screen; the engine opens as White.
+        let s = new_game(&mut b, "black");
+        assert_eq!(s["screen"], "offline");
+        assert_eq!(s["opponent"], "Stockfish · Normal · You play Black");
+        let s = b.until(|s| s["moves"].as_array().unwrap().len() == 1);
+        // A move, answered by the engine (the fake engine knows this one line only).
+        let (from, to) = match kind {
+            Kind::Fake => ("e7".to_string(), "e5".to_string()),
+            Kind::Real => first_legal(&s),
+        };
+        play(&mut b, &from, &to);
+        let s = b.until(|s| s["moves"].as_array().unwrap().len() == 3);
+        let before = moves(&s);
+        // The menu leaves the game as it is.
+        let s = b.ask(json!({"cmd": "menu"}));
+        assert_eq!(s["screen"], "menu");
+        assert_eq!(s["gameInProgress"], true);
+        assert_eq!(moves(&s), before);
+        // A restart opens on the menu again, with the same game.
+        assert_eq!(b.close(), 0);
+        let mut b = Backend::start(&dir, kind, 100, None);
+        let s = b.state();
+        assert_eq!(s["screen"], "menu");
+        assert_eq!(s["gameInProgress"], true);
+        assert_eq!(moves(&s), before);
+        // Continue shows the game; resign ends it.
+        let s = b.ask(json!({"cmd": "continueGame"}));
+        assert_eq!(s["screen"], "offline");
+        assert_eq!(s["orientation"], "black");
+        assert_eq!(s["gameOver"], false);
+        let s = b.ask(json!({"cmd": "resign"}));
+        assert_eq!(s["gameOver"], true);
+        assert_eq!(s["status"], "You resigned — Stockfish wins.");
+        // Rematch: the same colour and strength, the engine opens again.
+        let s = b.ask(json!({"cmd": "newGame", "colour": "black", "strength": 11}));
+        assert_eq!(s["screen"], "offline");
+        assert_eq!(s["gameOver"], false);
+        assert_eq!(moves(&s), Vec::<String>::new());
+        let s = b.until(|s| s["moves"].as_array().unwrap().len() == 1);
+        assert_eq!(s["turn"], "black");
+    });
+}
+
 #[test]
 fn terminate_ends_the_backend_cleanly() {
     let dir = Dir::new("terminate");
@@ -570,15 +628,19 @@ fn connecting_writes_host_shows_the_text_and_falls_back_to_gadget_when_no_board_
     let mut b = Backend::start(&dir, Kind::Fake, 100, None);
     let s = b.ask(json!({"cmd": "connectBoard"}));
     assert_eq!(s["board"], "connecting");
-    assert_eq!(s["status"], "Connecting to the board…");
+    assert_eq!(s["notice"], "Connecting to the board…");
     assert_eq!(role(&dir), "host");
     // The wait is 300 ms here (10 s on the tablet): then the port goes back and the text says so.
     let s = b.until(|s| s["board"] == "disconnected");
-    assert_eq!(s["status"], "Board is not connected. Touch play works.");
+    assert_eq!(
+        s["notice"],
+        "Board not found. Check the cable. Touch play works."
+    );
     assert_eq!(role(&dir), "gadget");
     // The game is still there by touch.
     new_game(&mut b, "white");
-    assert_eq!(moves(&play(&mut b, "e2", "e4")), ["e4"]);
+    // The engine's reply may already be in the answer.
+    assert_eq!(moves(&play(&mut b, "e2", "e4"))[0], "e4");
     b.ask(json!({"cmd": "disconnectBoard"}));
     assert_eq!(role(&dir), "gadget");
 }
@@ -869,7 +931,7 @@ fn a_game_on_the_board_from_the_first_move_to_the_cable_pulled() {
     let mut b = Backend::start(&dir, Kind::Fake, 100, None);
     new_game(&mut b, "white");
     let s = b.ask(json!({"cmd": "connectBoard"}));
-    assert_eq!(s["status"], "Connecting to the board…");
+    assert_eq!(s["notice"], "Connecting to the board…");
     board_shows(&dir, START_POSITION, 3);
     let s = b.until(|s| s["board"] == "connected");
     assert_eq!(s["status"], "Your move — on the board or on the screen.");
@@ -901,7 +963,8 @@ fn a_game_on_the_board_from_the_first_move_to_the_cable_pulled() {
     // The cable is pulled: gadget, the text, and touch play still works.
     board_line(&dir, "ERR");
     let s = b.until(|s| s["board"] == "disconnected");
-    assert_eq!(s["status"], "Board is not connected. Touch play works.");
+    assert_eq!(s["notice"], "Board is not connected. Touch play works.");
+    assert_eq!(s["status"], "Your move");
     assert_eq!(role(&dir), "gadget");
     let s = play(&mut b, "g1", "f3");
     assert_eq!(moves(&s).len(), 3);
@@ -919,7 +982,8 @@ fn with_no_board_the_state_says_so_and_nothing_is_written() {
     let s = new_game(&mut b, "white");
     assert_eq!(s["board"], "disconnected");
     assert_eq!(s["boardWait"], "none");
-    assert_eq!(s["status"], "Board is not connected. Touch play works.");
+    assert_eq!(s["status"], "Your move");
+    assert_eq!(s["notice"], "");
     play(&mut b, "e2", "e4");
     let s = b.until(|s| s["moves"].as_array().unwrap().len() == 2);
     assert_eq!(s["notice"], "");

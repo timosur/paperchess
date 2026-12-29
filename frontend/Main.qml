@@ -21,8 +21,17 @@ Rectangle {
         id: backend
     }
 
+    // The backend names the screen; the menu shows for anything else and before the first state.
+    MenuScreen {
+        id: menuScreen
+
+        anchors.fill: parent
+        backend: backend
+    }
+
     GameScreen {
         anchors.fill: parent
+        visible: !menuScreen.open
         backend: backend
     }
 }

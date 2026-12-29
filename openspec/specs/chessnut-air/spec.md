@@ -37,19 +37,25 @@ backend dies with its parent; every start restores `gadget` in any case.
 #### Scenario: Board unplugged
 
 - **WHEN** the board's USB cable is pulled while connected
-- **THEN** the app switches the port back to `gadget`, the status line reads
+- **THEN** the app switches the port back to `gadget`, the notice line reads
   `Board is not connected. Touch play works.`, and the game continues by touch
 
 #### Scenario: User connects the board
 
-- **WHEN** the user taps `Connect board`
-- **THEN** the port switches to `host`, the app waits for the board, and the status line
+- **WHEN** the user taps `Connect board`, or `Chessnut Air` in the menu
+- **THEN** the port switches to `host`, the app waits for the board, and the notice line
   reads `Connecting to the board…`
+
+#### Scenario: Board not found
+
+- **WHEN** the user asked to connect the board and it does not answer in time
+- **THEN** the port is back in `gadget`, the notice line reads
+  `Board not found. Check the cable. Touch play works.`, and the game continues by touch
 
 #### Scenario: The USB port cannot be switched
 
-- **WHEN** writing `host` to the role file fails after the user taps `Connect board`
-- **THEN** the port stays as it was, the status line reads `The USB port could not be switched.`
+- **WHEN** writing `host` to the role file fails after the user asked to connect the board
+- **THEN** the port stays as it was, the notice line reads `The USB port could not be switched.`
   and the game continues by touch
 - **WHEN** writing `gadget` fails (at start, on a disconnect, on a device error or at exit)
 - **THEN** the app writes it again at most once a second until it works, and shows
@@ -301,3 +307,27 @@ The app SHALL offer connecting the Chessnut Air only on a tablet that has the US
 
 - **WHEN** the frontend gets a state without `boardAvailable`, or with a value that is not `true` or `false`
 - **THEN** it does not show `Connect board`
+
+### Requirement: No move is read while the menu is open
+
+While the menu is open the app SHALL keep a connected board connected and SHALL NOT read moves from it. When the game screen opens, the board SHALL match the game once before a move is read from it, unless Stockfish's move still waits to be made on the board.
+
+#### Scenario: Setting up the pieces in the menu
+
+- **WHEN** a game is in progress, the menu is open, and the user moves pieces on the connected board so that they show a legal move of that game for five seconds
+- **THEN** the saved game is unchanged
+
+#### Scenario: Continue with a different board
+
+- **WHEN** the user then taps `Continue`
+- **THEN** the move is not played, and the mismatch text is shown after a second
+
+#### Scenario: Start with the pieces set up
+
+- **WHEN** the board shows the starting position and the user taps `Start` as White
+- **THEN** the status line reads `Your move — on the board or on the screen.` and a move on the board is played
+
+#### Scenario: Stockfish replied while the menu was open
+
+- **WHEN** Stockfish plays its reply while the menu is open and the user taps `Continue`
+- **THEN** the lights show the move, the status line reads `Make Stockfish's move on the board`, and making it brings board and game in sync

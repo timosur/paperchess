@@ -120,14 +120,20 @@ TestCase {
                     "square": 5,
                     "piece": "k"
                 },
-                "lastMove": [1, 2]
+                "lastMove": [1, 2],
+                "check": "z9"
             },
             {
                 "legalMoves": null,
                 "moves": {},
                 "fen": {},
                 "status": null,
-                "promotionCorrection": 3
+                "promotionCorrection": 3,
+                "notice": 7,
+                "opponent": {},
+                "strength": "11",
+                "gameOver": "yes",
+                "check": 7
             },
             {
                 "legalMoves": Array.from({
@@ -137,6 +143,11 @@ TestCase {
                     "length": 100000
                 }, () => "e4"),
                 "status": "s".repeat(100000)
+            },
+            {
+                "strength": 12,
+                "gameOver": 1,
+                "opponent": "o".repeat(100000)
             },
             {},
             {
@@ -158,6 +169,13 @@ TestCase {
             verify(s.status.length <= 300);
             compare(typeof s.gameInProgress, "boolean");
             compare(s.gameInProgress, false);
+            compare(typeof s.opponent, "string");
+            verify(s.opponent.length <= 300);
+            compare(typeof s.notice, "string");
+            verify([2, 6, 11, 16, 20].indexOf(s.strength) >= 0);
+            compare(typeof s.gameOver, "boolean");
+            compare(s.check, null);
+            compare(s.lastMove, null);
             verify(["white", "black"].indexOf(s.orientation) >= 0);
             verify(["idle", "thinking", "stopped"].indexOf(s.engine) >= 0);
             verify(["disconnected", "connecting", "connected"].indexOf(s.board) >= 0);
@@ -193,6 +211,22 @@ TestCase {
         }
     }
 
+    // Spec scenario "Unknown screen"
+    function test_an_unknown_screen_becomes_the_menu() {
+        const backend = makeBackend();
+        const loader = loaderOf(backend);
+        for (const [value, want] of [["menu", "menu"], ["offline", "offline"], ["lichess", "menu"], ["", "menu"], [3, "menu"], [null, "menu"], [["offline"], "menu"]]) {
+            loader.messageReceived(2, JSON.stringify(H.state({
+                        "screen": value
+                    })));
+            compare(backend.state.screen, want, JSON.stringify(value));
+        }
+        const bare = H.state({});
+        delete bare.screen;
+        loader.messageReceived(2, JSON.stringify(bare));
+        compare(backend.state.screen, "menu");
+    }
+
     function test_a_good_state_passes_through_unchanged() {
         const backend = makeBackend();
         const loader = loaderOf(backend);
@@ -209,7 +243,8 @@ TestCase {
                 "piece": "q"
             },
             "mismatchSquares": ["e4", "d5"],
-            "gameInProgress": true
+            "gameInProgress": true,
+            "check": "e8"
         });
         loader.messageReceived(2, JSON.stringify(good));
         for (const key in good)

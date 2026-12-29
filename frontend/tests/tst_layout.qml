@@ -45,16 +45,24 @@ TestCase {
         const buttons = H.find(screen, "buttons");
         const list = H.find(screen, "moveList");
         // Top to bottom, in order, one under the other, nothing overlapping.
-        compare(status.y, 0);
+        const opponent = H.find(screen, "opponentLine");
+        const notice = H.find(screen, "noticeLine");
+        compare(opponent.y, 0);
+        compare(opponent.height, 46);
+        compare(status.y, 46);
+        compare(status.height, 86);
         compare(status.width, 1404);
-        compare(board.y, status.y + status.height);
+        compare(notice.y, 132);
+        compare(notice.height, 44);
+        compare(board.y, 176);
+        compare(list.height, 142);
         compare(board.width, 1404);
         compare(board.height, 1404);
         compare(buttons.y, board.y + board.height);
         compare(list.y, buttons.y + buttons.height);
         compare(list.y + list.height, 1872);
         // All of them are visible and inside the screen: no page scrolling is needed.
-        for (const item of [status, board, buttons, list]) {
+        for (const item of [opponent, status, board, buttons, list]) {
             verify(item.visible);
             verify(item.x >= 0 && item.x + item.width <= screen.width, item.objectName);
             verify(item.y >= 0 && item.y + item.height <= screen.height, item.objectName);
@@ -106,7 +114,7 @@ TestCase {
         list.contentY = 0;
         compare(list.contentY, 0);
         compare(screen.y, 0);
-        compare(H.find(screen, "board").y, 130);
+        compare(H.find(screen, "board").y, 176);
         compare(H.find(screen, "move-1").text, "1. Nf3 Nf6");
     }
 
@@ -120,7 +128,7 @@ TestCase {
                 }));
             compare(H.find(screen, "button-board").visible, available);
             let shown = 0;
-            for (const name of ["newGame", "takeBack", "resign", "flip", "board", "restartEngine"]) {
+            for (const name of ["menu", "takeBack", "resign", "flip", "board", "restartEngine"]) {
                 const b = H.find(screen, "button-" + name);
                 if (!b.visible)
                     continue;
@@ -138,7 +146,7 @@ TestCase {
                 "engine": "stopped",
                 "gameInProgress": true
             }));
-        for (const name of ["button-newGame", "button-takeBack", "button-resign", "button-flip", "button-board", "button-restartEngine"]) {
+        for (const name of ["button-menu", "button-takeBack", "button-resign", "button-flip", "button-board", "button-restartEngine"]) {
             const b = H.find(screen, name);
             verify(b !== null, name);
             verify(b.visible, name);
@@ -163,7 +171,7 @@ TestCase {
                     "piece": "q"
                 }
             }));
-        const names = ["confirmYes", "confirmCancel", "choice-white", "choice-black", "level-Gentle", "level-Easy", "level-Normal", "level-Strong", "level-Max", "newGameStart", "newGameCancel"];
+        const names = ["confirmYes", "confirmCancel"];
         for (const name of names) {
             const b = H.find(screen, name);
             verify(b !== null, name);

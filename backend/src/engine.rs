@@ -68,6 +68,17 @@ impl Level {
         }
     }
 
+    /// The name the screens show.
+    pub fn name(self) -> &'static str {
+        match self {
+            Level::Gentle => "Gentle",
+            Level::Easy => "Easy",
+            Level::Normal => "Normal",
+            Level::Strong => "Strong",
+            Level::Max => "Max",
+        }
+    }
+
     pub fn from_skill(skill: u8) -> Option<Level> {
         Level::ALL.into_iter().find(|l| l.skill() == skill)
     }
