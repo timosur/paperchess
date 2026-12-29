@@ -16,6 +16,7 @@ The Chessnut Air has been [tried on the tablet](docs/chessnut-air.md): it reads 
 ## What is built
 
 - `backend/`: the Rust crate. For now it holds the AppLoad endpoint (`src/appload.rs`): it connects to the socket path AppLoad passes as argv[1], reads and writes AppLoad messages (8-byte header, then the contents), rejects malformed or oversized frames without panicking, and notices when the socket closes.
+- `backend/src/game.rs`: the game state, with no I/O: legal moves and promotion (via `shakmaty`), the end conditions (mate, stalemate, repetition, 50-move rule, insufficient material) with their status texts, new game, take back, resign, flip and the SAN move list. It models a pending or stopped engine, but there is no engine process yet.
 - `frontend/`: the QML frontend. `Main.qml` is a placeholder; tests are in `frontend/tests/`.
 - `scripts/`: the gate commands (`gates.sh`) and the check of the gates themselves (`test-gates.sh`).
 - `.github/workflows/check.yml`: CI runs `make check` and `make test-gates` in the Dark Factory sandbox image, built from `.dark-factory/Containerfile`.

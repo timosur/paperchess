@@ -1,0 +1,448 @@
+//! The game: position, move list, end conditions and the operations around them (new game,
+//! take back, resign, flip). Pure state, no I/O: the engine, the save file and the frontend
+//! are other modules.
+//!
+//! Everything that comes from outside (move strings, saved moves) is untrusted: it is parsed
+//! and checked against the rules, a bad one is refused and leaves the game unchanged. Nothing
+//! here panics on such input.
+
+use shakmaty::fen::Fen;
+use shakmaty::uci::UciMove;
+use shakmaty::zobrist::Zobrist64;
+use shakmaty::{CastlingMode, Chess, Color, EnPassantMode, Move, Position, Role, Square};
+
+#[cfg(test)]
+mod tests;
+
+/// How the game stands. `Playing` until one of the end conditions holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Playing,
+    /// The side to move is mated; `winner` is the other one.
+    Checkmate {
+        winner: Color,
+    },
+    Stalemate,
+    ThreefoldRepetition,
+    FiftyMoveRule,
+    InsufficientMaterial,
+    Resigned,
+}
+
+/// What the engine is doing, as far as the game state knows. There is no engine process here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EngineState {
+    /// Not the engine's turn (or the game is over).
+    Idle,
+    /// The engine has to reply: a reply is pending.
+    Thinking,
+    /// The engine crashed or was stopped; no reply is pending.
+    Stopped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveError {
+    /// The game has ended.
+    GameOver,
+    /// It is not the turn of the side that tried to move.
+    NotYourTurn,
+    /// The string is not a move in UCI notation (`e2e4`, `e7e8q`).
+    BadFormat,
+    /// Not a legal move in this position.
+    Illegal,
+    /// A pawn reaches the last rank and no promotion piece was chosen.
+    NeedsPromotion,
+    /// There is no pending engine reply for this token (it was discarded or is stale).
+    NoPendingReply,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TakeBackError {
+    /// No move has been played.
+    NothingToTakeBack,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResignError {
+    GameOver,
+}
+
+#[derive(Debug, Clone)]
+struct Ply {
+    san: String,
+    uci: String,
+    by_user: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct Game {
+    user: Color,
+    strength: u8,
+    orientation: Color,
+    /// `positions[i]` is the position after `i` plies; `positions[0]` is the start.
+    positions: Vec<Chess>,
+    /// Zobrist hash of every position in `positions` (repetition and the same moves possible).
+    hashes: Vec<u64>,
+    plies: Vec<Ply>,
+    resigned: bool,
+    engine: EngineState,
+    /// Identifies the pending reply; changes every time a reply becomes pending.
+    pending: u64,
+}
+
+fn hash_of(pos: &Chess) -> u64 {
+    u64::from(pos.zobrist_hash::<Zobrist64>(EnPassantMode::Legal))
+}
+
+impl Game {
+    /// A new game from the standard start. When the user plays Black, the engine moves first
+    /// and its reply is pending.
+    pub fn new(user: Color, strength: u8) -> Game {
+        Game::from_position(user, strength, Chess::default())
+    }
+
+    fn from_position(user: Color, strength: u8, start: Chess) -> Game {
+        let mut g = Game {
+            user,
+            strength,
+            orientation: user,
+            hashes: vec![hash_of(&start)],
+            positions: vec![start],
+            plies: Vec::new(),
+            resigned: false,
+            engine: EngineState::Idle,
+            pending: 0,
+        };
+        g.engine = g.engine_after_move();
+        if g.engine == EngineState::Thinking {
+            g.pending += 1;
+        }
+        g
+    }
+
+    /// A game from a FEN, for tests of positions that are long to reach by moves.
+    #[cfg(test)]
+    pub fn from_fen(user: Color, strength: u8, fen: &str) -> Option<Game> {
+        let pos: Chess = fen
+            .parse::<Fen>()
+            .ok()?
+            .into_position(CastlingMode::Standard)
+            .ok()?;
+        Some(Game::from_position(user, strength, pos))
+    }
+
+    /// Replay a list of moves in UCI notation from the start (a saved game). The first move
+    /// that is malformed or illegal makes the whole restore fail; the moves alternate between
+    /// White and Black, so who played them follows from `user`. `orientation` is kept as saved.
+    pub fn from_uci_moves(
+        user: Color,
+        strength: u8,
+        orientation: Color,
+        moves: &[String],
+    ) -> Result<Game, MoveError> {
+        let mut g = Game::new(user, strength);
+        for m in moves {
+            let uci: UciMove = m.parse().map_err(|_| MoveError::BadFormat)?;
+            let (from, to, promotion) = match uci {
+                UciMove::Normal {
+                    from,
+                    to,
+                    promotion,
+                } => (from, to, promotion),
+                _ => return Err(MoveError::BadFormat),
+            };
+            let by_user = g.pos().turn() == g.user;
+            g.apply(from, to, promotion, by_user)?;
+        }
+        g.orientation = orientation;
+        Ok(g)
+    }
+
+    fn pos(&self) -> &Chess {
+        // `positions` always holds the start position.
+        &self.positions[self.positions.len() - 1]
+    }
+
+    // ---- reading the state ----
+
+    pub fn user(&self) -> Color {
+        self.user
+    }
+
+    pub fn strength(&self) -> u8 {
+        self.strength
+    }
+
+    /// The side shown at the bottom of the board.
+    pub fn orientation(&self) -> Color {
+        self.orientation
+    }
+
+    pub fn turn(&self) -> Color {
+        self.pos().turn()
+    }
+
+    pub fn fen(&self) -> String {
+        Fen::from_position(self.pos(), EnPassantMode::Legal).to_string()
+    }
+
+    pub fn legal_move_count(&self) -> usize {
+        self.pos().legal_moves().len()
+    }
+
+    pub fn engine(&self) -> EngineState {
+        self.engine
+    }
+
+    /// Token of the pending engine reply, if one is pending.
+    pub fn pending_reply(&self) -> Option<u64> {
+        (self.engine == EngineState::Thinking).then_some(self.pending)
+    }
+
+    /// The moves in SAN (with `+`/`#`), in order.
+    pub fn moves(&self) -> Vec<&str> {
+        self.plies.iter().map(|p| p.san.as_str()).collect()
+    }
+
+    /// The moves in UCI notation, in order (what a save file keeps).
+    pub fn uci_moves(&self) -> Vec<&str> {
+        self.plies.iter().map(|p| p.uci.as_str()).collect()
+    }
+
+    /// The move list as text: `1. e4 e5 2. Nf3`.
+    pub fn move_list(&self) -> String {
+        let mut out = String::new();
+        for (i, p) in self.plies.iter().enumerate() {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            if i % 2 == 0 {
+                out.push_str(&format!("{}. ", i / 2 + 1));
+            }
+            out.push_str(&p.san);
+        }
+        out
+    }
+
+    pub fn status(&self) -> Status {
+        if self.resigned {
+            return Status::Resigned;
+        }
+        let pos = self.pos();
+        if pos.is_checkmate() {
+            return Status::Checkmate {
+                winner: !pos.turn(),
+            };
+        }
+        if pos.is_stalemate() {
+            return Status::Stalemate;
+        }
+        if pos.is_insufficient_material() {
+            return Status::InsufficientMaterial;
+        }
+        let last = self.hashes[self.hashes.len() - 1];
+        if self.hashes.iter().filter(|h| **h == last).count() >= 3 {
+            return Status::ThreefoldRepetition;
+        }
+        if pos.halfmoves() >= 100 {
+            return Status::FiftyMoveRule;
+        }
+        Status::Playing
+    }
+
+    /// The status line for an ended game; `None` while the game is on.
+    pub fn status_text(&self) -> Option<&'static str> {
+        match self.status() {
+            Status::Playing => None,
+            Status::Checkmate { winner } if winner == self.user => Some("Checkmate — you win."),
+            Status::Checkmate { .. } => Some("Checkmate — Stockfish wins."),
+            Status::Stalemate => Some("Stalemate — draw."),
+            Status::ThreefoldRepetition => Some("Draw — threefold repetition."),
+            Status::FiftyMoveRule => Some("Draw — 50-move rule."),
+            Status::InsufficientMaterial => Some("Draw — insufficient material."),
+            Status::Resigned => Some("You resigned — Stockfish wins."),
+        }
+    }
+
+    // ---- moves ----
+
+    /// The user's move. A pawn move to the last rank needs `promotion`; without it the move is
+    /// refused (`NeedsPromotion`) and nothing changes.
+    pub fn user_move(
+        &mut self,
+        from: Square,
+        to: Square,
+        promotion: Option<Role>,
+    ) -> Result<(), MoveError> {
+        if self.status() != Status::Playing {
+            return Err(MoveError::GameOver);
+        }
+        if self.turn() != self.user {
+            return Err(MoveError::NotYourTurn);
+        }
+        self.apply(from, to, promotion, true)
+    }
+
+    /// The user's move in UCI notation (`e2e4`, `e7e8q`).
+    pub fn user_move_uci(&mut self, uci: &str) -> Result<(), MoveError> {
+        let (from, to, promotion) = parse_uci(uci)?;
+        self.user_move(from, to, promotion)
+    }
+
+    /// The engine's reply, as its `bestmove` in UCI notation. `token` is the one from
+    /// [`Game::pending_reply`]; a reply for a token that is no longer pending (taken back,
+    /// resigned, engine stopped, new game) is refused and changes nothing.
+    pub fn engine_move_uci(&mut self, token: u64, uci: &str) -> Result<(), MoveError> {
+        if self.pending_reply() != Some(token) {
+            return Err(MoveError::NoPendingReply);
+        }
+        let (from, to, promotion) = parse_uci(uci)?;
+        self.apply(from, to, promotion, false)
+    }
+
+    fn apply(
+        &mut self,
+        from: Square,
+        to: Square,
+        promotion: Option<Role>,
+        by_user: bool,
+    ) -> Result<(), MoveError> {
+        let pos = self.pos();
+        let m = find_move(pos, from, to, promotion)?;
+        let mut next = pos.clone();
+        let san = shakmaty::san::SanPlus::from_move_and_play_unchecked(&mut next, m);
+        let uci = UciMove::from_move(m, CastlingMode::Standard).to_string();
+        self.hashes.push(hash_of(&next));
+        self.positions.push(next);
+        self.plies.push(Ply {
+            san: san.to_string(),
+            uci,
+            by_user,
+        });
+        self.engine = self.engine_after_move();
+        if self.engine == EngineState::Thinking {
+            self.pending += 1;
+        }
+        Ok(())
+    }
+
+    /// The engine state once a move has been played: a reply is pending when it is the
+    /// engine's turn and the game goes on; a stopped engine stays stopped.
+    fn engine_after_move(&self) -> EngineState {
+        if self.engine == EngineState::Stopped {
+            return EngineState::Stopped;
+        }
+        if self.status() == Status::Playing && self.turn() != self.user {
+            EngineState::Thinking
+        } else {
+            EngineState::Idle
+        }
+    }
+
+    // ---- operations ----
+
+    /// Undo the user's last move and the engine's reply to it (two plies). When the engine
+    /// has not replied (the game ended on the user's move, the reply is pending, or the
+    /// engine crashed) only the user's move goes; when only the engine's first move exists
+    /// (the user plays Black) that one goes and the engine moves again. A pending reply is
+    /// discarded. A resignation is withdrawn, the position being restored.
+    pub fn take_back(&mut self) -> Result<(), TakeBackError> {
+        let Some(last) = self.plies.last() else {
+            return Err(TakeBackError::NothingToTakeBack);
+        };
+        let mut remove = 1;
+        if !last.by_user && self.plies.len() >= 2 {
+            remove = 2;
+        }
+        for _ in 0..remove {
+            self.plies.pop();
+            self.positions.pop();
+            self.hashes.pop();
+        }
+        self.resigned = false;
+        // Any reply that was pending is dropped: it carries the old token.
+        if self.engine == EngineState::Thinking {
+            self.engine = EngineState::Idle;
+        }
+        self.engine = self.engine_after_move();
+        // The engine moves again (as Black after taking back its first move) or stays idle.
+        self.pending += 1;
+        Ok(())
+    }
+
+    /// Resign: the game ends as a loss for the user. Any pending reply is discarded.
+    pub fn resign(&mut self) -> Result<(), ResignError> {
+        if self.status() != Status::Playing {
+            return Err(ResignError::GameOver);
+        }
+        self.resigned = true;
+        if self.engine == EngineState::Thinking {
+            self.engine = EngineState::Idle;
+        }
+        self.pending += 1;
+        Ok(())
+    }
+
+    /// Show the board from the other side. The game does not change.
+    pub fn flip(&mut self) {
+        self.orientation = !self.orientation;
+    }
+
+    /// The engine crashed or was stopped: no reply is pending until it is restarted.
+    pub fn engine_stopped(&mut self) {
+        self.engine = EngineState::Stopped;
+        self.pending += 1;
+    }
+
+    /// The engine was restarted: it replies when it is its turn.
+    pub fn engine_restarted(&mut self) {
+        self.engine = EngineState::Idle;
+        self.engine = self.engine_after_move();
+        self.pending += 1;
+    }
+}
+
+fn parse_uci(uci: &str) -> Result<(Square, Square, Option<Role>), MoveError> {
+    match uci.parse::<UciMove>() {
+        Ok(UciMove::Normal {
+            from,
+            to,
+            promotion,
+        }) => Ok((from, to, promotion)),
+        _ => Err(MoveError::BadFormat),
+    }
+}
+
+/// The legal move from `from` to `to` (standard castling is the king moving two squares).
+fn find_move(
+    pos: &Chess,
+    from: Square,
+    to: Square,
+    promotion: Option<Role>,
+) -> Result<Move, MoveError> {
+    let moves = pos.legal_moves();
+    let matching = |m: &&Move| m.from() == Some(from) && castle_aware_to(m) == to;
+    let candidates: Vec<&Move> = moves.iter().filter(matching).collect();
+    if let Some(m) = candidates.iter().find(|m| m.promotion() == promotion) {
+        return Ok(**m);
+    }
+    if promotion.is_none() && candidates.iter().any(|m| m.promotion().is_some()) {
+        return Err(MoveError::NeedsPromotion);
+    }
+    Err(MoveError::Illegal)
+}
+
+/// Where the moving piece lands: for castling the king's square (`g1`), not the rook's.
+fn castle_aware_to(m: &Move) -> Square {
+    match m {
+        Move::Castle { king, rook } => {
+            let file = if rook.file() > king.file() {
+                shakmaty::File::G
+            } else {
+                shakmaty::File::C
+            };
+            Square::from_coords(file, king.rank())
+        }
+        _ => m.to(),
+    }
+}

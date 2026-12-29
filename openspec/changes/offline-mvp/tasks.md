@@ -46,20 +46,20 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
 
 ## 2. Rules and game
 
-- [ ] 2.1 Implement the game state in the backend crate (position, side to move, move list
+- [x] 2.1 Implement the game state in the backend crate (position, side to move, move list
   in SAN, history of position hashes, half-move clock) using `shakmaty`; unit-test: start
   position legal moves count 20, illegal move rejected leaves state unchanged (spec
   `chess-game`: "Illegal move rejected"), castling preconditions (legal and each failing
   precondition illegal — "Castling is legal when allowed and illegal when not"), en passant
   ("En passant capture"), promotion choice and refusal before choice ("Promotion choice").
-- [ ] 2.2 Implement game-end detection: checkmate, stalemate, insufficient material via
+- [x] 2.2 Implement game-end detection: checkmate, stalemate, insufficient material via
   `shakmaty`; threefold repetition via the recorded position hashes; 50-move via
   `halfmoves()`; unit-test each with a recorded move sequence and assert the exact status
   text (`Checkmate — you win.`, `Checkmate — Stockfish wins.`, `Stalemate — draw.`,
   `Draw — threefold repetition.`, `Draw — 50-move rule.`, `Draw — insufficient material.`) —
   spec scenarios "Checkmate", "Stalemate", "Threefold repetition", "50-move rule",
   "Insufficient material".
-- [ ] 2.3 Implement new game (colour, strength), take back (two plies), resign and flip;
+- [x] 2.3 Implement new game (colour, strength), take back (two plies), resign and flip;
   unit-test: take back restores position and shortens the list; take back with empty history
   changes nothing; take back after the game ended on the user's move restores playability and
   clears the end text; take back while the engine is thinking discards the pending reply (the
@@ -71,7 +71,7 @@ per task). Tests use recorded messages for the board and `/usr/games/stockfish` 
   when there is nothing to take back", "Take back after the game ended on the user's move",
   "Take back while the engine is thinking", "Take back as Black with only the engine's first
   move", "Take back after an engine crash", "Resign during a game", "Flip during a game").
-- [ ] 2.4 Implement SAN move-list generation; unit-test: `1. e4 e5` after two moves, and the
+- [x] 2.4 Implement SAN move-list generation; unit-test: `1. e4 e5` after two moves, and the
   list survives take back (spec scenarios "Moves accumulate", "Move list after restore").
   Verify `make check` passes.
 

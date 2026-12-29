@@ -1,6 +1,7 @@
 //! Backend of Paperchess: talks to the QML frontend through AppLoad.
 
 pub mod appload;
+pub mod game;
 
 use std::process::ExitCode;
 
