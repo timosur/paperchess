@@ -31,7 +31,7 @@ Names in backticks after a capability are spec scenarios. Every section leaves `
 ## 5. Integration
 
 - [x] 5.1 Extend `backend/tests/controller_flow.rs`: start → menu → new game as Black → a few moves → menu → restart → continue → resign → rematch, with the fake engine, and with `/usr/games/stockfish` where present (a skip is reported).
-- [ ] 5.2 `make check` and `make test-gates` pass, and `openspec validate start-menu --strict` reports it valid.
+- [x] 5.2 `make check` and `make test-gates` pass, and `openspec validate start-menu --strict` reports it valid.
 
 ## 6. Manual checks
 
