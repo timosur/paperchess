@@ -1478,6 +1478,129 @@ mod board_play {
             );
         }
     }
+
+    // ---- the board while the menu is open: start-menu task 3.2 ----
+
+    const AFTER_NF3: &str = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R";
+
+    /// A game with e4 e5 played on the board, then the menu.
+    fn in_the_menu() -> Play {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        p.engine_replied();
+        p.show(AFTER_E5, 3);
+        cmd(&mut p.c, json!({"cmd": "menu"}));
+        assert_eq!(p.state()["screen"], "menu");
+        p
+    }
+
+    // Spec scenarios "Setting up the pieces in the menu" and "Continue with a different board"
+    #[test]
+    fn pieces_set_up_in_the_menu_are_no_move_and_continue_shows_the_mismatch() {
+        let mut p = in_the_menu();
+        p.show(AFTER_NF3, 50); // a legal move of the game, for five seconds
+        assert_eq!(p.c.game().moves(), ["e4", "e5"]);
+        assert_eq!(p.state()["board"], "connected", "the board stays connected");
+        assert!(matches!(
+            crate::save::load(&p.dir.0),
+            Loaded::Restored { game, .. } if game.moves() == vec!["e4", "e5"]
+        ));
+        cmd(&mut p.c, json!({"cmd": "continueGame"}));
+        p.show(AFTER_NF3, 12);
+        assert_eq!(p.c.game().moves(), ["e4", "e5"], "the move is not played");
+        assert!(p.state()["status"]
+            .as_str()
+            .unwrap()
+            .starts_with("Board and game do not match"));
+    }
+
+    #[test]
+    fn continuing_with_the_board_as_it_was_reads_moves_after_one_match() {
+        let mut p = in_the_menu();
+        cmd(&mut p.c, json!({"cmd": "continueGame"}));
+        p.show(AFTER_E5, 3);
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE_ON_BOARD);
+        p.show(AFTER_NF3, 3);
+        assert_eq!(p.c.game().moves(), ["e4", "e5", "Nf3"]);
+    }
+
+    // Spec scenario "Start with the pieces set up"
+    #[test]
+    fn start_with_the_pieces_set_up_reads_the_next_board_move() {
+        let mut p = in_the_menu();
+        p.show(START, 3);
+        new_game(&mut p.c, "white", 11);
+        assert_eq!(p.state()["screen"], "offline");
+        p.show(START, 3);
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE_ON_BOARD);
+        p.show(AFTER_E4, 3);
+        assert_eq!(p.c.game().moves(), ["e4"]);
+    }
+
+    // Spec scenario "Stockfish replied while the menu was open"
+    #[test]
+    fn stockfish_replying_in_the_menu_is_lit_and_made_on_the_board_after_continue() {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        cmd(&mut p.c, json!({"cmd": "menu"}));
+        p.engine_replied();
+        assert_eq!(p.last_written(), leds(&["e7", "e5"]));
+        cmd(&mut p.c, json!({"cmd": "continueGame"}));
+        p.show(AFTER_E4, 5);
+        assert_eq!(p.state()["status"], texts::MAKE_ENGINE_MOVE);
+        assert_eq!(p.last_written(), leds(&["e7", "e5"]), "still lit");
+        p.show(AFTER_E5, 3);
+        assert_eq!(p.last_written(), leds(&[]));
+        assert_eq!(p.state()["status"], texts::YOUR_MOVE_ON_BOARD);
+    }
+
+    // Spec scenario "Back to the screen"
+    #[test]
+    fn choosing_the_screen_in_the_menu_disconnects_the_board_and_writes_gadget() {
+        let mut p = in_the_menu();
+        cmd(&mut p.c, json!({"cmd": "disconnectBoard"}));
+        assert_eq!(p.state()["board"], "disconnected");
+        assert_eq!(fs::read_to_string(p.dir.0.join("role")).unwrap(), "gadget");
+        assert_eq!(p.state()["screen"], "menu");
+    }
+
+    // Spec scenario "Start does not touch the USB port"
+    #[test]
+    fn the_menu_at_start_leaves_the_port_in_gadget_and_asks_for_no_board() {
+        let dir = Dir::new();
+        fs::create_dir_all(&dir.0).unwrap();
+        fs::write(dir.0.join("role"), "host").unwrap();
+        let mut c = Controller::with_opener(settings(&dir), Box::new(FakeOpener::new()));
+        assert_eq!(c.state()["screen"], "menu");
+        assert_eq!(c.state()["board"], "disconnected");
+        assert_eq!(fs::read_to_string(dir.0.join("role")).unwrap(), "gadget");
+        new_game(&mut c, "white", 11);
+        assert_eq!(fs::read_to_string(dir.0.join("role")).unwrap(), "gadget");
+    }
+
+    // Spec scenario "The board is not found"
+    #[test]
+    fn a_board_not_found_from_the_menu_leaves_gadget_the_text_and_both_buttons_working() {
+        let dir = Dir::new();
+        fs::create_dir_all(&dir.0).unwrap();
+        let mut s = settings(&dir);
+        s.board_wait = Duration::from_millis(50);
+        let mut c = Controller::with_opener(s, Box::new(FakeOpener::new()));
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        assert_eq!(c.state()["board"], "connecting");
+        std::thread::sleep(Duration::from_millis(80));
+        c.poll_board();
+        let s = c.state();
+        assert_eq!(s["board"], "disconnected");
+        assert_eq!(s["notice"], texts::BOARD_NOT_FOUND);
+        assert_eq!(s["screen"], "menu");
+        assert_eq!(fs::read_to_string(dir.0.join("role")).unwrap(), "gadget");
+        cmd(&mut c, json!({"cmd": "continueGame"}));
+        assert_eq!(c.state()["screen"], "offline");
+        cmd(&mut c, json!({"cmd": "menu"}));
+        new_game(&mut c, "black", 6);
+        assert_eq!(c.state()["screen"], "offline");
+    }
 }
 
 #[test]
