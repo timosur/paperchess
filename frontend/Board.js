@@ -51,16 +51,22 @@ function allSquares() {
 }
 
 // What a screen shows, for the dirty set: the position, the side at the bottom, the move list
-// and the status line.
-function snapshot(fen, orientation, moves, status) {
-    return { "fen": fen, "orientation": orientation, "moves": JSON.stringify(moves), "status": status };
+// and the three lines of the header.
+function snapshot(fen, orientation, moves, status, opponent, notice) {
+    return { "fen": fen, "orientation": orientation, "moves": JSON.stringify(moves), "status": status, "opponent": opponent, "notice": notice };
 }
 
 // The areas to redraw when the screen goes from snapshot `prev` to `next` (`prev` null: the
 // first draw, everything). Squares are named; a flipped board redraws all of them.
 function dirtySet(prev, next) {
     if (prev === null)
-        return { "squares": allSquares(), "moveList": true, "status": true };
+        return { "squares": allSquares(), "moveList": true, "opponent": true, "status": true, "notice": true };
     var squares = prev.orientation !== next.orientation ? allSquares() : changedSquares(prev.fen, next.fen);
-    return { "squares": squares, "moveList": prev.moves !== next.moves, "status": prev.status !== next.status };
+    return {
+        "squares": squares,
+        "moveList": prev.moves !== next.moves,
+        "opponent": prev.opponent !== next.opponent,
+        "status": prev.status !== next.status,
+        "notice": prev.notice !== next.notice
+    };
 }

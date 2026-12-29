@@ -140,4 +140,32 @@ TestCase {
         compare(screen.dirty.moveList, true);
         compare(screen.dirty.status, true);
     }
+
+    // The header lines have their own dirty flags: only the line that changed is marked.
+    function test_the_dirty_set_names_each_header_line() {
+        const screen = makeScreen(H.state({
+                "opponent": "Stockfish · Normal · You play White",
+                "status": "Your move",
+                "notice": ""
+            }));
+        compare(screen.dirty.opponent, true, "the first draw marks everything");
+        compare(screen.dirty.notice, true);
+        const base = {
+            "opponent": "Stockfish · Normal · You play White",
+            "status": "Your move",
+            "notice": ""
+        };
+        screen.backend.state = H.state(base);
+        compare(screen.dirty.opponent, false);
+        compare(screen.dirty.status, false);
+        compare(screen.dirty.notice, false);
+        for (const key of ["opponent", "status", "notice"]) {
+            const changed = Object.assign({}, base);
+            changed[key] = "something else";
+            screen.backend.state = H.state(changed);
+            for (const other of ["opponent", "status", "notice"])
+                compare(screen.dirty[other], other === key, key + " changed, " + other);
+            screen.backend.state = H.state(base);
+        }
+    }
 }

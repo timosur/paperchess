@@ -143,7 +143,7 @@ TestCase {
         fuzzyCompare(r.width, 954, 0.5);
         fuzzyCompare(r.height, 954, 0.5);
         // The content is 954×1271 and centred: the same band above and below it stays empty.
-        const content = rectOf(win, "statusLine");
+        const content = rectOf(win, "opponentLine");
         const bottom = rectOf(win, "moveList");
         const band = (1696 - 1872 * 954 / 1404) / 2;
         fuzzyCompare(content.y, band, 0.5);

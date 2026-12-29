@@ -322,9 +322,9 @@ TestCase {
         compare(status.text, "Checkmate — you win.");
         verify(notice.visible);
         compare(notice.text, "The game could not be saved. Play continues.");
-        // Both fit in the 130 px status area, the notice in the strip under two lines.
-        compare(status.height, 130);
-        verify(notice.y >= 86 && notice.y + notice.height <= 130);
+        // The notice has its own strip under the status.
+        compare(notice.y, status.y + status.height);
+        compare(notice.height, 44);
         verify(notice.contentWidth <= notice.width);
         // Without a notice it goes away.
         screen.backend.state = H.state({
@@ -359,9 +359,66 @@ TestCase {
         const status = H.find(screen, "statusLine");
         compare(status.text, text);
         verify(!status.truncated, "the status must not be elided: Move the pieces to match…");
-        verify(status.contentHeight <= status.height - 44, status.contentHeight + " leaves no room for the notice");
+        verify(status.contentHeight <= status.height, status.contentHeight + " > " + status.height);
         const notice = H.find(screen, "noticeLine");
         verify(notice.visible);
-        verify(notice.y >= status.contentHeight, "the notice starts under the status text");
+        verify(notice.y >= status.y + status.contentHeight, "the notice starts under the status text");
+    }
+
+    // Spec scenario "Opponent line": the first line, whatever the status and the notice are.
+    function test_opponent_line() {
+        const screen = makeScreen(H.state({
+                "opponent": "Stockfish · Strong · You play Black",
+                "userColour": "black",
+                "status": "Stockfish is thinking…",
+                "notice": "Board is not connected. Touch play works."
+            }));
+        const line = H.find(screen, "opponentLine");
+        compare(line.text, "Stockfish · Strong · You play Black");
+        verify(line.visible);
+        verify(!line.truncated);
+        compare(line.y, 0);
+        screen.backend.state = H.state({
+                "opponent": "Stockfish · Gentle · You play White",
+                "status": "Checkmate — you win.",
+                "gameOver": true
+            });
+        compare(line.text, "Stockfish · Gentle · You play White");
+    }
+
+    // Spec scenario "The user's turn by touch": the largest text of the header.
+    function test_the_status_is_the_largest_text() {
+        const screen = makeScreen(H.state({
+                "opponent": "Stockfish · Normal · You play White",
+                "status": "Your move",
+                "notice": "Board is not connected. Touch play works."
+            }));
+        const status = H.find(screen, "statusLine");
+        compare(status.text, "Your move");
+        compare(status.font.pixelSize, 48);
+        verify(status.font.pixelSize > H.find(screen, "opponentLine").font.pixelSize);
+        verify(status.font.pixelSize > H.find(screen, "noticeLine").font.pixelSize);
+    }
+
+    // Spec scenario "The longest texts fit": all three lines whole, no overlap.
+    function test_the_longest_texts_fit_all_three_lines() {
+        const text = "Board and game do not match: a1, b1, c1, d1, e1, f1, g1, h1. Move the pieces to match, or play on the screen.";
+        const screen = makeScreen(H.state({
+                "opponent": "Stockfish · Strong · You play Black",
+                "status": text,
+                "notice": "The game could not be saved. Play continues.  ·  The USB port could not be switched."
+            }));
+        const opponent = H.find(screen, "opponentLine");
+        const status = H.find(screen, "statusLine");
+        const notice = H.find(screen, "noticeLine");
+        verify(!opponent.truncated);
+        verify(!status.truncated, "status elided");
+        verify(!notice.truncated, "notice elided");
+        verify(status.font.pixelSize >= 34);
+        verify(status.contentHeight <= status.height, status.contentHeight + " > " + status.height);
+        verify(notice.contentWidth <= notice.width);
+        verify(opponent.y + opponent.height <= status.y);
+        verify(status.y + status.height <= notice.y);
+        verify(notice.y + notice.height <= H.find(screen, "board").y);
     }
 }

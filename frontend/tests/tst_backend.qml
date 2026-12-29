@@ -127,7 +127,11 @@ TestCase {
                 "moves": {},
                 "fen": {},
                 "status": null,
-                "promotionCorrection": 3
+                "promotionCorrection": 3,
+                "notice": 7,
+                "opponent": {},
+                "strength": "11",
+                "gameOver": "yes"
             },
             {
                 "legalMoves": Array.from({
@@ -137,6 +141,11 @@ TestCase {
                     "length": 100000
                 }, () => "e4"),
                 "status": "s".repeat(100000)
+            },
+            {
+                "strength": 12,
+                "gameOver": 1,
+                "opponent": "o".repeat(100000)
             },
             {},
             {
@@ -158,6 +167,11 @@ TestCase {
             verify(s.status.length <= 300);
             compare(typeof s.gameInProgress, "boolean");
             compare(s.gameInProgress, false);
+            compare(typeof s.opponent, "string");
+            verify(s.opponent.length <= 300);
+            compare(typeof s.notice, "string");
+            verify([2, 6, 11, 16, 20].indexOf(s.strength) >= 0);
+            compare(typeof s.gameOver, "boolean");
             verify(["white", "black"].indexOf(s.orientation) >= 0);
             verify(["idle", "thinking", "stopped"].indexOf(s.engine) >= 0);
             verify(["disconnected", "connecting", "connected"].indexOf(s.board) >= 0);

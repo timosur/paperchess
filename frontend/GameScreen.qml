@@ -1,4 +1,4 @@
-// The whole screen at 1404×1872 portrait: status line, board, buttons, move list (design
+// The whole screen at 1404×1872 portrait: header (opponent, status, notice), board, buttons, move list (design
 // decision 6), and the dialogs on top. It shows what the backend's state message says and sends
 // commands; it has no chess rules. `backend` is Backend.qml, or a stand-in in the tests.
 pragma ComponentBehavior: Bound
@@ -28,10 +28,14 @@ Rectangle {
             dismissedCorrection = "";
     }
 
-    readonly property int statusHeight: 130
+    // The header: opponent line, status line, notice line (design decision 7).
+    readonly property int opponentHeight: 46
+    readonly property int statusHeight: 86
+    readonly property int noticeHeight: 44
+    readonly property int headerHeight: opponentHeight + statusHeight + noticeHeight
     readonly property int boardSize: 1404
     readonly property int buttonRowHeight: 150
-    readonly property int moveListHeight: 188
+    readonly property int moveListHeight: 142
 
     width: 1404
     height: 1872
@@ -43,14 +47,16 @@ Rectangle {
     property var dirty: ({
             "squares": [],
             "moveList": false,
-            "status": false
+            "opponent": false,
+            "status": false,
+            "notice": false
         })
     property var shown: null
 
     // Read from the state itself (not from the children, whose bindings may not have caught up).
     function snapshotNow(): var {
         const s = gameState;
-        return Board.snapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", s && s.moves ? s.moves : [], s && s.status ? s.status : "");
+        return Board.snapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", s && s.moves ? s.moves : [], s && s.status ? s.status : "", s && s.opponent ? s.opponent : "", s && s.notice ? s.notice : "");
     }
 
     function markDirty(): void {
@@ -82,42 +88,61 @@ Rectangle {
         newGameDialog.visible = true;
     }
 
+    // What the game is: `Stockfish · Strong · You play Black`, for the whole game.
+    Text {
+        id: opponentLine
+
+        objectName: "opponentLine"
+        x: 0
+        y: 0
+        width: screen.width
+        height: screen.opponentHeight
+        leftPadding: 24
+        rightPadding: 24
+        elide: Text.ElideRight
+        verticalAlignment: Text.AlignVCenter
+        font.pixelSize: 28
+        text: screen.gameState && screen.gameState.opponent ? screen.gameState.opponent : ""
+    }
+
+    // What to do or know now: the largest text, two lines at most. Long texts shrink to 34 px.
     Text {
         id: statusLine
 
         objectName: "statusLine"
         x: 0
-        y: 0
+        y: screen.opponentHeight
         width: screen.width
         height: screen.statusHeight
-        topPadding: 0
-        // The status keeps its two lines; a notice takes the strip under them.
-        bottomPadding: screen.notice !== "" ? 44 : 0
         leftPadding: 24
         rightPadding: 24
         wrapMode: Text.WordWrap
         maximumLineCount: 2
         elide: Text.ElideRight
         verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 34
+        font.pixelSize: 48
+        minimumPixelSize: 34
+        fontSizeMode: Text.Fit
         text: screen.gameState && screen.gameState.status ? screen.gameState.status : ""
     }
 
-    // A short text beside the status (a failed save), visible with any status.
+    // What does not stop play (a failed save, the board's state), at most two messages.
     Text {
         id: noticeLine
 
         objectName: "noticeLine"
         visible: screen.notice !== ""
         x: 0
-        y: screen.statusHeight - 44
+        y: screen.opponentHeight + screen.statusHeight
         width: screen.width
-        height: 44
+        height: screen.noticeHeight
         leftPadding: 24
         rightPadding: 24
         elide: Text.ElideRight
         verticalAlignment: Text.AlignVCenter
         font.pixelSize: 28
+        minimumPixelSize: 22
+        fontSizeMode: Text.Fit
         font.italic: true
         text: screen.notice
     }
@@ -127,7 +152,7 @@ Rectangle {
 
         objectName: "board"
         x: 0
-        y: screen.statusHeight
+        y: screen.headerHeight
         width: screen.boardSize
         height: screen.boardSize
         fen: screen.gameState && screen.gameState.fen ? screen.gameState.fen : Board.START_FEN
@@ -153,7 +178,7 @@ Rectangle {
 
         objectName: "buttons"
         x: 0
-        y: screen.statusHeight + screen.boardSize
+        y: screen.headerHeight + screen.boardSize
         width: screen.width
         height: screen.buttonRowHeight
         // The visible buttons share the row: four always, Connect board where the tablet can
@@ -226,7 +251,7 @@ Rectangle {
 
         objectName: "moveList"
         x: 0
-        y: screen.statusHeight + screen.boardSize + screen.buttonRowHeight
+        y: screen.headerHeight + screen.boardSize + screen.buttonRowHeight
         width: screen.width
         height: screen.moveListHeight
         moves: screen.gameState && screen.gameState.moves ? screen.gameState.moves : []
