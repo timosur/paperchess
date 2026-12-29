@@ -15,7 +15,7 @@ taps `Sign in to Lichess` or a stored token and a stored Lichess marker exist at
 #### Scenario: Offline start without a token
 
 - **WHEN** the app starts with no token file and no `lichess.json`
-- **THEN** no thread for the network exists, no socket is opened and the offline game screen
+- **THEN** no thread for the network exists, no socket is opened and the start menu
   is shown
 
 #### Scenario: The menu alone opens nothing
@@ -146,7 +146,7 @@ into the saved-game files, never into a log or an error text.
 
 - **WHEN** the exchange succeeds and `GET /api/account` returns the user name `Alice`
 - **THEN** the token file exists with mode `0600` and the menu shows `Signed in as Alice`, with
-  `Play a game`, `Puzzles`, `Sign out` and `Back to offline game`
+  `Play a game`, `Puzzles`, `Sign out` and `Back to menu`
 
 #### Scenario: The exchange fails
 

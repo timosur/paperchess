@@ -69,22 +69,24 @@ recorded as fixtures and tests (task 0.1), and a **probe binary** is run on the 
 
 ### 1. Shape: modes in the controller, one state message
 
-The controller gets a `Mode`: `Offline` (today's behaviour), `LichessMenu`, `SignIn`, `Seek`,
-`Game`, `Puzzle`. The offline `Game` and its save stay in the controller untouched in every mode
+The controller's `Screen` (`Menu`, `Offline`, from the change `start-menu`) becomes a `Mode` and gains
+`LichessMenu`, `SignIn`, `Seek`, `Game`, `Puzzle`. **Offline mode** in this document means `Menu` or
+`Offline`: the start menu and the game against Stockfish. The offline `Game` and its save stay in the controller untouched in every mode
 (decision 9). The state message of `offline-mvp` stays one flat object, always complete, sent
-after every command, and gains two fields (`State.js` is extended the same way: unknown
+after every command, and gains one field and new values of another (`State.js` is extended the same way: unknown
 values replaced by safe defaults):
 
-- `screen`: `"offline" | "lichessMenu" | "signIn" | "seek" | "game" | "puzzle"`. The frontend
-  shows the screen the backend names; so a restart lands on the right screen.
-- `lichess`: `null` in `offline`, else an object for the screen (field lists in decision 14).
+- `screen`: `"menu" | "offline" | "lichessMenu" | "signIn" | "seek" | "game" | "puzzle"`. The frontend
+  shows the screen the backend names; so a restart lands on the right screen: the
+  start menu, or a Lichess game that is still running. An unknown value shows the start menu.
+- `lichess`: `null` in offline mode, else an object for the screen (field lists in decision 14).
 
 In `game` and `puzzle` the existing top-level fields (`fen`, `orientation`, `legalMoves`,
 `moves`, `status`, `notice`, `board`, `boardWait`, `mismatchSquares`, `lastMove`, `userColour`,
 `promotionCorrection`) describe the Lichess game or the puzzle, so `BoardView` and the dirty-set
 code are reused. `MoveList` is **not shown** on any Lichess screen (the game screen has no room,
 decision 14); `moves` is still sent and the info strip shows the last move. `engine` is `"idle"`
-there. New commands (type 1): `lichess` (open the menu), `lichessBack` (to the offline game;
+there. New commands (type 1): `lichess` (open the Lichess menu from the start menu), `lichessBack` (to the start menu;
 refused while a seek is open, or a game is open and its lock has not ended, decision 9; a puzzle is left
 with `puzzleBack` first), `signIn`,
 `signInCancel`, `signOut`, `seek` (`{"control":"10+0","rated":false}`; `rated` defaults to
@@ -224,7 +226,7 @@ The loop stays single-threaded and owns all state. Network I/O is blocking and l
   new threads never spawn processes. The `PR_SET_PDEATHSIG` calls happen before any thread
   exists, as today. `shutdown()` keeps its order (`gadget` first, then board, engine, save) and
   only sets the stop flags; the threads are not joined (the process exits). **`shutdown()` and
-  `save_now()` write the offline save only in `Offline` mode and only when the offline game changed
+  `save_now()` write the offline save only in offline mode and only when the offline game changed
   since its last successful save** (a `dirty` flag set by a failed save); in every Lichess mode they
   write nothing to `save*` (decision 9), on the SIGTERM path and the socket-closed path alike.
 - **The `Lichess` module has no global state**: a `Net` handle (threads, inbox, wake fd, base
@@ -518,10 +520,10 @@ output for a fixed text and checks the finder patterns; `Manual:` M3 scans the r
   has the game).
 - **The offline `Game` stays in memory and on disk untouched** while Lichess screens are open;
   `changed()` and `save::save` are only called from the offline command paths, which are refused
-  outside `Offline` mode. **`shutdown()` and `save_now()` are guarded the same way** (review finding
+  outside offline mode. **`shutdown()` and `save_now()` are guarded the same way** (review finding
   M-2): `Controller::shutdown()` calls `save_now()`, and `save()` rotates `save` into `save.prev`;
-  both therefore write only in `Offline` mode and only when the offline game changed since its last
-  successful save (`dirty`). In `Seek`, `Game`, `Puzzle` and the menu modes they write nothing to
+  both therefore write only in offline mode and only when the offline game changed since its last
+  successful save (`dirty`). In `LichessMenu`, `SignIn`, `Seek`, `Game` and `Puzzle` they write nothing to
   `save*`, on the SIGTERM path, the terminate message and the socket-closed path alike. Tests:
   `save_untouched` (play offline moves, play a Lichess game to the end, assert the bytes and
   modification time of `save` and `save.prev` did not change) and `shutdown_in_lichess_mode`
@@ -541,7 +543,7 @@ output for a fixed text and checks the finder patterns; `Manual:` M3 scans the r
     continue. Not in the list → the game has ended or is not this account's: open its stream
     once to show the result if the server still answers it (a finished game's stream returns
     `gameFull` with its final status and closes, API spec "The server closes the stream when the
-    game ends, or if the game has already ended"); `404` → delete the marker, go to the menu with
+    game ends, or if the game has already ended"); `404` → delete the marker, go to the start menu with
     `That Lichess game is no longer running.`
   - `phase: seeking`: the seek connection died with the app, so the seek is gone, **but** a
     match may have happened just before. If `nowPlaying` has exactly one game with `source ==
@@ -549,7 +551,7 @@ output for a fixed text and checks the finder patterns; `Manual:` M3 scans the r
     app opens its stream as a **candidate**, and adopts it only if `gameFull.clock.initial` and
     `clock.increment` equal the marker's `time` × 60 000 and `increment` × 1 000 ms (**review finding
     m-8**; `account/playing` carries no clock, the stream does); then it stores `phase: game`.
-    Otherwise (no game, several, or a mismatch) the marker is deleted and the menu is shown with
+    Otherwise (no game, several, or a mismatch) the marker is deleted and the start menu is shown with
     `The seek ended when the app closed.` **Residual risk:** a second lobby game with the same time
     control, rating mode and moment, started on another device of the same account, could be adopted by
     mistake; it is a game of the same user and the app plays it as theirs.
@@ -613,14 +615,14 @@ output for a fixed text and checks the finder patterns; `Manual:` M3 scans the r
 
 ### 10. The engine stays off
 
-- **Rule.** The local engine runs only in `Offline` mode, and only when no **locking** marker exists
+- **Rule.** The local engine runs only in offline mode, and only when no **locking** marker exists
   (decision 9: a marker whose lock has ended is deleted, not kept). Entering `seek` or `puzzle` (the
   first tap that can lead to a Lichess game or puzzle) kills the engine process (`Engine::kill`) and
-  marks the offline game's reply as pending; leaving back to `Offline` runs `settle()`, which asks the
+  marks the offline game's reply as pending; leaving to the start menu runs `settle()`, which asks the
   engine again (the same path as "the crash after the user's move" after a restart).
-  `ensure_engine()` returns `false` whenever `mode != Offline || locking_marker`, so no code path can
+  `ensure_engine()` returns `false` whenever the mode is not offline or a locking marker exists, so no code path can
   start it; `settle()` is guarded the same way, and `restart_engine` and `newGame` are refused outside
-  `Offline`.
+  offline mode.
 - **Leaving is blocked** while a seek, or a game that has not finished and whose lock has not ended, is open. A
   puzzle holds nothing and is left with `Back` (to the Lichess menu, decision 16), after which the
   engine may run again. A refused `lichessBack` shows no button (texts in decision 14). So the offline game cannot be used as an engine
@@ -794,14 +796,18 @@ position (`Recogniser::reanchor`), so the old offline position is never compared
 All screens are portrait full screen. A change of screen refreshes the whole screen once (one
 unavoidable full e-ink refresh); inside a screen only the areas named below change. Every
 button is at least 120 px wide and 100 px tall (most are 150 px tall). The status area (130 px,
-two lines of 34 px plus a 44 px notice strip) is the offline one. State text sent by
+two lines of 34 px plus a 44 px notice strip) has no opponent line; the bars
+name the players. The board on these screens is not moved by the taller header of `start-menu`. State text sent by
 the backend is shown as is.
+
+**Start menu** — `Play on Lichess`, 1260×160 at x 72, y 1450, in the space `start-menu` leaves free
+(its design decision 6). It sends `lichess`. Nothing else in that menu changes.
 
 **Lichess menu (`lichessMenu`)** — title `Lichess` (56 px, y 140–240). Signed out: text
 `Sign in to play on Lichess. Offline play does not need an account.` and the buttons
-`Sign in to Lichess` and `Back to offline game` (1356×160, x 24, y 330 and 530). Signed in:
+`Sign in to Lichess` and `Back to menu` (1356×160, x 24, y 330 and 530). Signed in:
 `Signed in as <name>` (name not fetched: `Signed in.`), buttons `Play a game`, `Puzzles`, `Sign out`,
-`Back to offline game` (y 330, 530, 730, 930). Refresh: the status line and the one text line.
+`Back to menu` (y 330, 530, 730, 930). Refresh: the status line and the one text line.
 Error: `No connection to Lichess.` in the status. Expired token: `Your Lichess sign-in is no longer
 valid.` and `Sign in again` replaces `Sign in to Lichess`. Rate limited: the wait text of decision 4.
 
@@ -845,7 +851,7 @@ and the 401/429 texts. Refresh: status line, and the area of the choices/waiting
 fit:
 
 ```text
-y    0–130   status + notice strip (as offline)
+y    0–130   status + notice strip
 y  130–226   opponent bar:  `<name> (1832)`           left       |  clock box 360×96 at x 1020
 y  226–1522  board 1296×1296 at x 54
 y 1522–1618  own bar:       `You (1710)`              left       |  clock box 360×96 at x 1020
@@ -889,7 +895,7 @@ changed, the button row only when a label changes. The frontend's dirty set gain
 only shows it. The box of the side to move is drawn inverted (white on black), the other plain,
 so the turn is visible without colour.
 
-**Puzzle (`puzzle`)** — board 1404 px at y 130 as offline:
+**Puzzle (`puzzle`)** — board 1404 px at y 130:
 
 ```text
 y    0–130   status
@@ -959,7 +965,7 @@ with `lastMove e5f4`, `solution c6f3 f4f3 b7f3`, has black to move and `c6f3` le
   `Not the solution. Try again.`; `Try again` restarts the puzzle, `Next puzzle` fetches
   another.
 - **Not reported** to Lichess (`puzzle:write` is not requested), nothing is stored, a puzzle is
-  gone when the app closes (the next start shows the offline game). No engine runs.
+  gone when the app closes (the next start shows the start menu). No engine runs.
 - **Failures.** Fetch error, `401`, `429` and no connection use the texts of decision 14 and
   leave the previous puzzle as it was. The game stream and the event stream are not used.
 

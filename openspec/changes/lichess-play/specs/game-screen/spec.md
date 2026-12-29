@@ -2,23 +2,23 @@
 
 ## Purpose
 
-The Lichess screens on the 1404×1872 e-ink screen: menu, sign-in, seek, game and puzzle, with their layout, touch targets, refresh areas and texts. The layout and the exact texts are in `design.md`, decision 14.
+The Lichess screens on the 1404×1872 e-ink screen: Lichess menu, sign-in, seek, game and puzzle, with their layout, touch targets, refresh areas and texts. The layout and the exact texts are in `design.md`, decision 14.
 
 ## ADDED Requirements
 
-### Requirement: The offline screen reaches Lichess with one button
+### Requirement: The Lichess screens are named by the backend
 
-The offline button row SHALL get a `Lichess` button (at least 120×100 px) that opens the Lichess menu. The menu SHALL show `Back to offline game` unless a seek, a game or a puzzle is open. The frontend SHALL show the screen named by the backend's `screen` field and nothing else decides it.
+The frontend SHALL show the screen named by the backend's `screen` field and nothing else decides it. The Lichess menu SHALL show `Back to menu`, which leads to the start menu.
 
-#### Scenario: The button row
+#### Scenario: Back to the start menu
 
-- **WHEN** the offline screen is rendered at 1404×1872 with and without `Restart engine`
-- **THEN** every button, `Lichess` included, is at least 120 px wide and 100 px tall and nothing overlaps
+- **WHEN** the user taps `Back to menu` in the Lichess menu
+- **THEN** the start menu is shown, with the saved game against Stockfish as it was
 
 #### Scenario: A screen is chosen by the backend
 
-- **WHEN** a state with `screen` `game` arrives, then one with `screen` `offline`
-- **THEN** the game screen and then the offline screen are shown, and an unknown `screen` value shows the offline screen
+- **WHEN** a state with `screen` `game` arrives, then one with `screen` `menu`
+- **THEN** the Lichess game screen and then the start menu are shown, and an unknown `screen` value shows the start menu
 
 ### Requirement: The Lichess game screen fits two clocks
 
@@ -75,4 +75,4 @@ The sign-in screen SHALL show the QR code (574×574 px with its quiet zone), bot
 #### Scenario: Leaving is not offered while a game runs
 
 - **WHEN** the state says a game is open
-- **THEN** no `Back to offline game` or `Sign out` button is shown
+- **THEN** no `Back to menu` or `Sign out` button is shown

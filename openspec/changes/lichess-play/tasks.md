@@ -7,8 +7,8 @@ fixtures, a fake DNS server, the fake board device and the fake engine. Each tas
 scenarios it covers (`capability: scenario`); every scenario is named in the section that makes its
 test possible. What only the tablet, the real Lichess, a phone or a board can show is a `Manual:`
 check: M0 in section 0 (a gate before any sign-in code) and M1–M9 in section 11. The sections build
-on the merged offline MVP and on `offline-mvp` being archived first (its specs are the base of the
-added requirements here). Task numbers are referred to from `design.md`.
+on the merged offline MVP and the built change `start-menu`, and on both being archived first, in that
+order (their specs are the base of the added requirements here). Task numbers are referred to from `design.md`.
 
 ## 0. Verify first (the risky facts, before any Lichess code)
 
@@ -129,15 +129,15 @@ added requirements here). Task numbers are referred to from `design.md`.
   and error correction M; an error if the text does not fit. Tests: size 33 for the longest possible text
   (`http://255.255.255.255:65535/s/` + 22 characters = 53 bytes) and for a short one, the matrix equals
   `qrcodegen`'s, finder patterns present, a 70-byte text is an error (no panic).
-- [ ] 3.6 State message and texts: `screen` and `lichess` fields (menu, signIn), the commands `lichess`, `lichessBack`,
+- [ ] 3.6 State message and texts: the `lichess` field and the new values of `screen` (lichessMenu, signIn), the commands `lichess`, `lichessBack`,
   `signIn`, `signInCancel`, `signOut`; `texts.rs` constants for every text of design 14 (menu, sign-in, token,
   rate-limit); `Mode` in the controller with the offline paths unchanged. Tests: every text constant equals its spec
   string, `lichess-auth: The sign-in screen` (state contents), `lichess-network: Rate limited…` text rounding (`about 1
   min`, `about 3 min`), `lichess-auth: The sign-in screen` with `Cancel` returning to the menu.
-- [ ] 3.7 Frontend: `State.js` accepts `screen` and `lichess` (bounds: 33 rows of 33 chars, 300-char texts, known
+- [ ] 3.7 Frontend: `State.js` accepts the new `screen` values and `lichess` (bounds: 33 rows of 33 chars, 300-char texts, known
   phases only), `LichessMenu.qml`, `SignInScreen.qml` with `Qr.js` (runs of dark modules → `Rectangle`s, 14 px per
-  module, 4-module margin), the `Lichess` button in the offline row (`Texts.js` strings). QML tests with the
-  `FakeBackend`: `game-screen: The button row`, `A screen is chosen by the backend`, `The QR code`, `Hostile state`,
+  module, 4-module margin), the `Play on Lichess` button in `MenuScreen.qml` (`Texts.js` strings). QML tests with the
+  `FakeBackend`: `start-menu: The Lichess button`, `No connection from the button`, `game-screen: Back to the start menu`, `A screen is chosen by the backend`, `The QR code`, `Hostile state`,
   the sign-in layout at 1404×1872 (positions of design 14), every button ≥ 120×100, the QR drawn once.
 
 ## 4. Event stream, seek, marker, engine rule
@@ -148,12 +148,12 @@ added requirements here). Task numbers are referred to from `design.md`.
   ended`; `lichess-game: The lock limits` (table 30/80/140/70/270 min), `An old seeking marker at start`, `An expired
   game marker at start, no network`, `The first state does not wait for the check` (a fake server that answers after 5 s: the first state message arrives within 200 ms, the result follows), `The clock is behind and there is no network`, `The clock jumps forward` (the pure clock with injected times; the deadline outcome is finished in 6.2), `Time counted while the app runs`.
 - [ ] 4.2 Engine rule and the save guard: `ensure_engine`/`settle`/`restart_engine`/`newGame` guarded by
-  `mode == Offline && no locking marker`; entering `seek` or `puzzle` kills the engine and keeps the offline reply
+  offline mode (`Menu` or `Offline`) and no locking marker; entering `seek` or `puzzle` kills the engine and keeps the offline reply
   pending; leaving runs `settle()`; the startup path skips `settle()` while a locking marker exists; `shutdown()` and
-  `save_now()` write only in `Offline` mode and only when the offline game is dirty; a debug assertion in the loop.
+  `save_now()` write only in offline mode and only when the offline game is dirty; a debug assertion in the loop.
   Extend `backend/tests/fake_engine.sh` (pid file `$ENGINE_PIDFILE`, removed by a trap; `go` lines in `$ENGINE_LOG`).
   Tests: `engine: The engine is stopped when a seek starts` (pid file gone and `/proc/<pid>` absent), `The engine stays
-  off after a restart with a running game`, `Offline commands are refused`, `Back to offline play`, `The lock ends`;
+  off after a restart with a running game`, `start-menu: A running Lichess game opens before the menu`, `Offline commands are refused`, `Back to offline play`, `The lock ends`;
   `saved-game: A move in a Lichess game saves nothing offline`, `Closing the app during a Lichess game` (socket close and
   SIGTERM), `A failed offline save is still retried`. Also run the first with `/usr/games/stockfish` when present
   (skipped with a message when missing). `The engine stays off for the whole game`, `A puzzle` and `Offline game and a

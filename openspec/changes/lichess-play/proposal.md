@@ -45,7 +45,7 @@ out.
   the sign-in depend on its result.
 - **Existing capabilities extended** (added requirements in `engine`, `game-screen`,
   `chessnut-air`, `saved-game`): no local engine while a Lichess game, seek or puzzle is open; a
-  `Lichess` button and the Lichess screens; the offline game and its save file are never touched
+  `Play on Lichess` button in the start menu and the Lichess screens; the offline game and its save file are never touched
   by Lichess play.
 
 Out of scope, deliberately:
@@ -78,12 +78,15 @@ Stockfish never needs the network and is never changed by this change.
 
 ### Modified Capabilities
 
-`openspec/specs/` is still empty (the `offline-mvp` change is not archived), so the four
-extensions below are written as **added requirements** in the capability names `offline-mvp`
-uses; they merge into those capabilities when both changes are archived, in order.
+`openspec/specs/` is still empty (`offline-mvp` and `start-menu` are not archived), so the five
+extensions below are written as **added requirements** (and one modified requirement of `start-menu`) in the capability names `offline-mvp`
+and `start-menu` use; they merge into those capabilities when the changes are archived, in the order `offline-mvp`, `start-menu`,
+`lichess-play`.
 
 - `engine`: no engine while a Lichess game, seek or puzzle is open, or while its lock lasts.
-- `game-screen`: the `Lichess` button and the screens of this change (layout, targets, refresh,
+- `start-menu` (from the change `start-menu`): the `Play on Lichess` button, and a running Lichess
+  game opening before the menu.
+- `game-screen`: the screens of this change (layout, targets, refresh,
   states, texts).
 - `chessnut-air`: recognition parameters per mode (stable reports, promotion rule) and the
   mismatch text with a running clock.
@@ -94,7 +97,7 @@ uses; they merge into those capabilities when both changes are archived, in orde
 
 - New backend modules under `backend/src/lichess/` (client, NDJSON reader, OAuth listener, token
   file, game, puzzle, QR); the controller gains a mode and a network inbox; `texts.rs` gains the
-  Lichess texts; the state message gains `screen` and `lichess`; new QML screens.
+  Lichess texts; the state message gains `lichess` and new values of `screen`; new QML screens.
 - New dependencies from crates.io: `ureq` 3.6 (no default features), `rustls` 0.23 (feature
   `ring`), `ring` 0.17, `webpki-roots` 1.0 (through `ureq`), `qrcodegen` 1.8. Licences are MIT, Apache-2.0, ISC and
   CDLA-Permissive-2.0 (the CA data in `webpki-roots`). The static ARM backend grows by about

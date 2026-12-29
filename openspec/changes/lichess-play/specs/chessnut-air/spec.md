@@ -41,5 +41,5 @@ The board SHALL be compared with the position of the mode it is in (the offline 
 
 #### Scenario: Back to offline play
 
-- **WHEN** the user leaves the Lichess game with the board connected
+- **WHEN** the user leaves the Lichess game with the board connected and taps `Continue` in the start menu
 - **THEN** the board is a mismatch against the offline game until it matches, and no move is read from the old position

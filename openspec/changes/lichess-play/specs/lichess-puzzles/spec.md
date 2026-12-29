@@ -80,7 +80,7 @@ A wrong move SHALL be taken back and the status SHALL be `Not the solution. Try 
 #### Scenario: The app closes mid-puzzle
 
 - **WHEN** the app is closed during a puzzle and started again
-- **THEN** the offline game screen is shown, no puzzle state was saved, and the engine may run
+- **THEN** the start menu is shown, no puzzle state was saved, and the engine may run
 
 ### Requirement: Puzzles hold nothing that can be lost
 

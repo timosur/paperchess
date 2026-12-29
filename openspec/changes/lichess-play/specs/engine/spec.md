@@ -32,7 +32,7 @@ The local engine process SHALL NOT run, and SHALL NOT be started, while the cont
 
 #### Scenario: Back to offline play
 
-- **WHEN** the user taps `Done` after the game and then `Back to offline game`
+- **WHEN** the user taps `Done` after the game and then `Back to menu`
 - **THEN** the engine is started and asked for the pending reply, as after a restart
 
 #### Scenario: The lock ends

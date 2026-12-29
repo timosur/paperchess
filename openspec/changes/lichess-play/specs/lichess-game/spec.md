@@ -220,12 +220,12 @@ The game with the stored id in `nowPlaying` SHALL be continued from `gameFull`.
 #### Scenario: The seek is gone after a restart
 
 - **WHEN** the marker says `seeking` and `account/playing` lists no game
-- **THEN** the marker is deleted and the menu shows `The seek ended when the app closed.`
+- **THEN** the marker is deleted and the start menu shows `The seek ended when the app closed.`
 
 #### Scenario: A game that is not the seek's
 
 - **WHEN** the marker says `seeking` with `time` 10, `increment` 5, `rated` false, and the only lobby game in `nowPlaying` has `gameFull.clock` 15 + 10, or is rated
-- **THEN** the game is not adopted, the marker is deleted and the menu shows `The seek ended when the app closed.`
+- **THEN** the game is not adopted, the marker is deleted and the start menu shows `The seek ended when the app closed.`
 
 #### Scenario: The game ended while the app was closed
 
@@ -235,7 +235,7 @@ The game with the stored id in `nowPlaying` SHALL be continued from `gameFull`.
 #### Scenario: The game is unknown
 
 - **WHEN** the stored game is not in `nowPlaying` and its stream answers `404`
-- **THEN** the marker is deleted and the menu shows `That Lichess game is no longer running.`
+- **THEN** the marker is deleted and the start menu shows `That Lichess game is no longer running.`
 
 #### Scenario: Restart without a network
 
@@ -256,7 +256,7 @@ The game with the stored id in `nowPlaying` SHALL be continued from `gameFull`.
 
 ### Requirement: A running seek or game cannot be left, until the lock ends
 
-While a seek is open, or a game is open and its lock has not ended, `lichessBack` SHALL be refused, no `Back to offline game` button SHALL be shown and no offline command SHALL be accepted. A puzzle is left with `Back` first.
+While a seek is open, or a game is open and its lock has not ended, `lichessBack` SHALL be refused, no `Back to menu` button SHALL be shown and no offline command SHALL be accepted. A puzzle is left with `Back` first.
 
 #### Scenario: Leaving is refused
 
@@ -275,7 +275,7 @@ A `game` marker SHALL lock offline play and the engine until the server confirms
 #### Scenario: An old seeking marker at start
 
 - **WHEN** the app starts with a `seeking` marker whose lock time is over 25 minutes, with no network
-- **THEN** one `account/playing` request fails, the marker is deleted, the offline game is shown with `The seek ended when the app closed.`, and the engine may run
+- **THEN** one `account/playing` request fails, the marker is deleted, the start menu is shown with `The seek ended when the app closed.`, and the engine may run
 
 #### Scenario: The first state does not wait for the check
 
@@ -285,7 +285,7 @@ A `game` marker SHALL lock offline play and the engine until the server confirms
 #### Scenario: An expired game marker at start, no network
 
 - **WHEN** the app starts with a `game` marker of a 10+5 game whose lock time is over 80 minutes, with no network
-- **THEN** one `account/playing` request fails, the marker is deleted, the offline game is shown with `This Lichess game must have ended by now. Open lichess.org to see the result.`, and the pending offline reply is requested from the engine
+- **THEN** one `account/playing` request fails, the marker is deleted, the start menu is shown with `This Lichess game must have ended by now. Open lichess.org to see the result.`, and the pending offline reply is requested from the engine
 
 #### Scenario: The deadline with the game still listed
 
@@ -295,7 +295,7 @@ A `game` marker SHALL lock offline play and the engine until the server confirms
 #### Scenario: The deadline with no network
 
 - **WHEN** the lock time of a 10+5 game reaches 80 minutes and the check cannot connect, or answers an error
-- **THEN** the lock is released, the marker is deleted and the game screen shows `This Lichess game must have ended by now. Open lichess.org to see the result.` with `Done`, which leads to the offline game
+- **THEN** the lock is released, the marker is deleted and the game screen shows `This Lichess game must have ended by now. Open lichess.org to see the result.` with `Done`, which leads to the start menu
 
 #### Scenario: No network inside the lock
 
