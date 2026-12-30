@@ -713,7 +713,6 @@ fn the_lock_ends() {
 /// saved-game: A failed offline save is not dropped when a seek starts
 #[test]
 fn a_failed_save_is_written_before_a_seek_starts() {
-    use std::os::unix::fs::PermissionsExt;
     let rig = Rig::new("save-first");
     rig.sign_in();
     let mut c = rig.start();
@@ -721,7 +720,8 @@ fn a_failed_save_is_written_before_a_seek_starts() {
         &mut c,
         json!({"cmd":"newGame","colour":"white","strength":1800}),
     );
-    fs::set_permissions(&rig.dir, fs::Permissions::from_mode(0o500)).expect("chmod");
+    // a directory in the temp file's place: the save fails, also for root
+    fs::create_dir(rig.file("save.tmp")).expect("blocker");
     send(&mut c, json!({"cmd":"move","from":"e2","to":"e4"}));
     assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
     send(&mut c, json!({"cmd":"menu"}));
@@ -732,7 +732,7 @@ fn a_failed_save_is_written_before_a_seek_starts() {
     assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
     assert!(!c.lichess_mode());
     // room again
-    fs::set_permissions(&rig.dir, fs::Permissions::from_mode(0o700)).expect("chmod");
+    fs::remove_dir(rig.file("save.tmp")).expect("room again");
     send(&mut c, json!({"cmd":"play"}));
     assert_eq!(c.state()["screen"], "seek");
     c.shutdown();
