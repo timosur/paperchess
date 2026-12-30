@@ -75,6 +75,26 @@ pub const LICHESS_UNREACHABLE: &str = "Could not reach Lichess.";
 pub const LICHESS_CLOCK_WRONG: &str =
     "The tablet's date or time looks wrong. Lichess cannot be reached.";
 
+// ---- Lichess: sign-in ----
+
+pub const SIGNIN_WAITING: &str = "Waiting for you…";
+pub const SIGNIN_LOG_IN: &str = "Log in on Lichess, then tap Authorize.";
+pub const SIGNING_IN: &str = "Signing in…";
+pub const SIGNIN_DENIED: &str = "Sign-in was cancelled on Lichess.";
+pub const SIGNIN_REFUSED: &str = "Lichess refused the sign-in. Start again.";
+pub const SIGNIN_TIMED_OUT: &str = "Sign-in timed out. Start again.";
+pub const SIGNIN_NO_ADDRESS: &str =
+    "The tablet has no network address. Connect it to Wi-Fi and try again.";
+pub const SIGNIN_COULD_NOT_START: &str = "Sign-in could not start on this tablet.";
+pub const SIGNIN_NOTHING_REACHED: &str = "Nothing has reached the tablet yet. Your phone must be on the same Wi-Fi as the tablet. A computer can use the USB cable and the second address.";
+pub const SIGNIN_UNREACHABLE: &str = "Could not reach Lichess. Check the Wi-Fi and try again.";
+pub const SIGNED_IN: &str = "Signed in.";
+
+/// `Signed in as Alice`
+pub fn signed_in_as(name: &str) -> String {
+    format!("Signed in as {name}")
+}
+
 /// While Lichess has asked the app to wait (minutes, rounded up):
 /// `Lichess asked the app to wait. Trying again in about 3 min.`
 pub fn rate_limited(minutes: u64) -> String {
