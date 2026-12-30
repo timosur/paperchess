@@ -7,6 +7,7 @@ Every section leaves `make check` passing (no warning). Tests use the real engin
 - [x] 1.1 Run `echo uci | /usr/games/stockfish` and record the `UCI_Elo` and `Skill Level` lines in a comment of the engine test. Read the Stockfish source text (`sf_19` if reachable, else the installed version's documentation) for the calibration (anchor, time control) and fix the wording of the note (design 3) and of the `README.md` text; mark in the change what stays unverified. A test asserts that the installed engine reports `UCI_Elo` with min ≤ 1500 and max ≥ 2500 (so the steps are inside the range), and says so when it skips.
 - [x] 1.2 Test (real engine): with `UCI_LimitStrength true` and `UCI_Elo 1320` the engine returns a legal move from the start position, and so with `3190`; with `UCI_LimitStrength false` and `Skill Level 2` and `20` likewise.
 - [ ] 1.3 Test (real engine, `#[ignore]`d, not part of `make check`; run once by hand): 20 games of `Under 1320` against `1320` at 100 ms per move; record the score in a comment. If `Under 1320` scores 50 % or more, change its skill value (try 0) and repeat, and set the final value in design 1.
+  - **Result (2026-12-30, open):** `Skill Level 2` scored 17/20 against `1320`, `Skill Level 0` 13/20 (noise: Elo 1320 is Skill 0 in Stockfish's code). Nothing weaker than skill 0 exists, so the premise of design 1 fails. Question asked: weaken the button to a plain `1320`, or keep the label. Box stays open until it is answered.
 
 ## 2. Engine: strength type and UCI options
 

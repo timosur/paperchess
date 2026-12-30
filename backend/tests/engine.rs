@@ -134,8 +134,8 @@ fn first_move(path: &str, options: &[&str]) -> String {
 
 /// The twenty moves White has from the start position.
 const START_MOVES: [&str; 20] = [
-    "a2a3", "a2a4", "b2b3", "b2b4", "c2c3", "c2c4", "d2d3", "d2d4", "e2e3", "e2e4", "f2f3",
-    "f2f4", "g2g3", "g2g4", "h2h3", "h2h4", "b1a3", "b1c3", "g1f3", "g1h3",
+    "a2a3", "a2a4", "b2b3", "b2b4", "c2c3", "c2c4", "d2d3", "d2d4", "e2e3", "e2e4", "f2f3", "f2f4",
+    "g2g3", "g2g4", "h2h3", "h2h4", "b1a3", "b1c3", "g1f3", "g1h3",
 ];
 
 // Task 1.2.
@@ -150,6 +150,184 @@ fn engine_plays_a_legal_move_with_every_strength_option() {
     ];
     for options in cases {
         let mv = first_move(path, options);
-        assert!(START_MOVES.contains(&mv.as_str()), "{options:?} gave {mv:?}");
+        assert!(
+            START_MOVES.contains(&mv.as_str()),
+            "{options:?} gave {mv:?}"
+        );
     }
+}
+
+// ---- Task 1.3: does `Under 1320` play below 1320? ----
+
+/// The `Skill Level` of the `Under 1320` button (design 1). Override with
+/// `PAPERCHESS_UNDER_SKILL` to try another value.
+const UNDER_1320_SKILL: u32 = 0;
+
+/// A running engine with its options set, for one side of a game.
+struct Player {
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    lines: std::io::Lines<std::io::BufReader<std::process::ChildStdout>>,
+}
+
+impl Player {
+    fn new(path: &str, options: &[String]) -> Player {
+        let mut child = Command::new(path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("start engine");
+        let stdin = child.stdin.take().expect("stdin");
+        let stdout = child.stdout.take().expect("stdout");
+        let mut p = Player {
+            child,
+            stdin,
+            lines: std::io::BufRead::lines(std::io::BufReader::new(stdout)),
+        };
+        p.send("uci");
+        p.wait_for("uciok");
+        for o in options {
+            p.send(&format!("setoption name {o}"));
+        }
+        p.send("isready");
+        p.wait_for("readyok");
+        p
+    }
+
+    fn send(&mut self, line: &str) {
+        writeln!(self.stdin, "{line}").expect("write");
+    }
+
+    fn wait_for(&mut self, prefix: &str) -> String {
+        for line in self.lines.by_ref() {
+            let line = line.expect("read");
+            if line.starts_with(prefix) {
+                return line;
+            }
+        }
+        panic!("engine ended before {prefix:?}");
+    }
+
+    fn best_move(&mut self, moves: &[String], movetime_ms: u32) -> String {
+        self.send(&format!("position startpos moves {}", moves.join(" ")));
+        self.send(&format!("go movetime {movetime_ms}"));
+        let line = self.wait_for("bestmove");
+        line.split_whitespace().nth(1).unwrap_or("").to_string()
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// One game; `a` has White when `a_white`. Returns the score of `a` (1, 0.5, 0).
+fn play_game(a: &mut Player, b: &mut Player, a_white: bool, movetime_ms: u32) -> f64 {
+    use shakmaty::{uci::UciMove, Chess, Color, EnPassantMode, KnownOutcome, Outcome, Position};
+    let mut pos = Chess::default();
+    let mut moves: Vec<String> = Vec::new();
+    let mut seen: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    a.send("ucinewgame");
+    b.send("ucinewgame");
+    loop {
+        if let Outcome::Known(outcome) = pos.outcome() {
+            return match outcome {
+                KnownOutcome::Draw => 0.5,
+                KnownOutcome::Decisive { winner } => {
+                    if (winner == Color::White) == a_white {
+                        1.0
+                    } else {
+                        0.0
+                    }
+                }
+            };
+        }
+        let key = format!(
+            "{}",
+            shakmaty::fen::Fen::from_position(&pos, EnPassantMode::Legal)
+        );
+        let key = key.rsplitn(3, ' ').last().unwrap_or("").to_string();
+        let n = seen.entry(key).or_insert(0);
+        *n += 1;
+        if *n >= 3 || moves.len() >= 300 {
+            return 0.5; // threefold repetition or a game that goes on: a draw
+        }
+        let white_to_move = pos.turn() == Color::White;
+        let player = if white_to_move == a_white {
+            &mut *a
+        } else {
+            &mut *b
+        };
+        let text = player.best_move(&moves, movetime_ms);
+        let mv = text
+            .parse::<UciMove>()
+            .ok()
+            .and_then(|m| m.to_move(&pos).ok())
+            .unwrap_or_else(|| panic!("illegal move {text:?} after {moves:?}"));
+        pos.play_unchecked(mv);
+        moves.push(text);
+    }
+}
+
+/// 20 games of `Under 1320` against `UCI_Elo 1320`, 10 with each colour, at 100 ms per move
+/// (`PAPERCHESS_UNDER_MOVETIME_MS` changes the time). Run by hand:
+/// `cargo test --test engine under_1320 -- --ignored --nocapture`.
+///
+/// It prints the score and does not assert: see the result below.
+///
+/// Result (Stockfish 17.1, 100 ms per move, 20 games, 10 with each colour, run 2026-12-30):
+/// `Skill Level 2` scored 17/20 against `UCI_Elo 1320`, so it plays clearly *above* 1320.
+/// `Skill Level 0` scored 13/20, which is noise around 10/20 (the standard deviation of 20
+/// games is about 2): `UCI_Elo 1320` maps to skill 0 in Stockfish's own code (`Skill` in
+/// `search.h`, the polynomial is clamped at 0), so the two are the same player. Stockfish has
+/// nothing weaker than skill 0, so no `Under 1320` can be shown to score below 50 %.
+#[test]
+#[ignore = "plays 20 games: run by hand, not part of make check"]
+fn under_1320_against_1320_score() {
+    let Some(path) = engine_path() else { return };
+    let skill = std::env::var("PAPERCHESS_UNDER_SKILL")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(UNDER_1320_SKILL);
+    let movetime: u32 = std::env::var("PAPERCHESS_UNDER_MOVETIME_MS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(100);
+    let under = vec![
+        "Hash value 16".to_string(),
+        "Threads value 1".to_string(),
+        "UCI_LimitStrength value false".to_string(),
+        format!("Skill Level value {skill}"),
+    ];
+    let elo = vec![
+        "Hash value 16".to_string(),
+        "Threads value 1".to_string(),
+        "UCI_LimitStrength value true".to_string(),
+        "UCI_Elo value 1320".to_string(),
+    ];
+    // Four games at a time: each game is two engine processes, one thread each.
+    let results: Vec<f64> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..4)
+            .map(|worker| {
+                let (path, under, elo) = (path, &under, &elo);
+                s.spawn(move || {
+                    let mut out = Vec::new();
+                    let mut a = Player::new(path, under);
+                    let mut b = Player::new(path, elo);
+                    for game in (worker..20).step_by(4) {
+                        out.push(play_game(&mut a, &mut b, game % 2 == 0, movetime));
+                    }
+                    out
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect()
+    });
+    let score: f64 = results.iter().sum();
+    println!("Under 1320 (Skill Level {skill}) vs UCI_Elo 1320, {movetime} ms: {score}/20");
 }
