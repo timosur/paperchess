@@ -138,14 +138,14 @@ fn every_committed_puzzle_is_valid_and_the_file_is_small() {
     assert!(b.rows.len() >= 2500, "{}", b.rows.len());
     let mut ids = std::collections::BTreeSet::new();
     let mut fens = std::collections::BTreeSet::new();
-    let mut buckets = [0usize; 11];
+    let mut buckets = [0usize; 10];
     for r in &b.rows {
         let p = r.puzzle().unwrap_or_else(|e| panic!("{}: {e}", r.id));
         assert!(ids.insert(r.id.clone()), "duplicate id {}", r.id);
         assert!(fens.insert(r.fen.clone()), "duplicate FEN {}", r.id);
         assert_eq!(p.solution.len() % 2, 1);
-        let k = ((r.rating.max(400) - 400) / 200) as usize;
-        buckets[k.min(10)] += 1;
+        let k = ((r.rating.max(600) - 600) / 200) as usize;
+        buckets[k.min(9)] += 1;
     }
     assert!(buckets.iter().all(|n| *n >= 100), "{buckets:?}");
 }

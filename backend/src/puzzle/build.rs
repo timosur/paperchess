@@ -5,7 +5,7 @@
 //!
 //! Rules, all constants below: keep a row when `Popularity ≥ 90`, `NbPlays ≥ 2000`,
 //! `RatingDeviation ≤ 90`, the move count is even from 2 to 8, and at least one theme is in
-//! the whitelist. Rating buckets of 200 from 400 to 2599; within a bucket the quota is filled
+//! the whitelist. Rating buckets of 200 from 600 to 2599; within a bucket the quota is filled
 //! round-robin over the themes. Rows are sorted by `PuzzleId` first, so the same input gives
 //! the same bytes. One puzzle per FEN. Every kept puzzle is validated with the app's own code.
 
@@ -20,12 +20,12 @@ pub const MAX_DEVIATION: u8 = 90;
 /// Even move count, from 2 to 8 (the opponent's move, then 1 to 4 of the user's with replies).
 pub const MIN_MOVES: usize = 2;
 pub const MAX_MOVES: usize = 8;
-/// Rating buckets of 200 from 400 to 2599 (11 buckets).
-pub const BUCKET_FROM: u16 = 400;
+/// Rating buckets of 200 from 600 to 2599 (10 buckets; below 600 the database has too few popular puzzles, see docs/puzzles.md).
+pub const BUCKET_FROM: u16 = 600;
 pub const BUCKET_SIZE: u16 = 200;
-pub const BUCKET_COUNT: usize = 11;
-/// The quota of a bucket: about 3,000 puzzles over 11 buckets.
-pub const QUOTA: usize = 273;
+pub const BUCKET_COUNT: usize = 10;
+/// The quota of a bucket: about 3,000 puzzles over 10 buckets.
+pub const QUOTA: usize = 300;
 /// A bucket with fewer puzzles than this fails the build.
 pub const MIN_PER_BUCKET: usize = 100;
 

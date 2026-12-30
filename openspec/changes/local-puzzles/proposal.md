@@ -47,12 +47,12 @@ Works offline? **Yes, fully.** Both sources are local files; the bundled file is
 Each has a recommendation; none blocks the work.
 
 1. **One source or both, and in which order?** Recommended: both, bundled first (sections 1–8, nothing to wait for), mine second (sections 9–11, after `game-analysis` is merged). One change, one pull request, as the board member wants.
-2. **Local puzzle rating?** Recommended: no. A made-up Elo next to Lichess ratings misleads, and counts plus the four bands are enough. Revisit if the user wants a goal.
-3. **How many bundled puzzles?** Recommended: 3,000 (about 330 KB). 10,000 would be about 1.1 MB: also fine for the package, but nobody solves them on a tablet. The number is one constant of the tool.
+2. **Local puzzle rating?** **DECIDED (board member, recommendation taken).** Recommended: no. A made-up Elo next to Lichess ratings misleads, and counts plus the four bands are enough. Revisit if the user wants a goal.
+3. **How many bundled puzzles?** **DECIDED (board member, recommendation taken).** Recommended: 3,000 (about 330 KB). 10,000 would be about 1.1 MB: also fine for the package, but nobody solves them on a tablet. The number is one constant of the tool.
 4. **Are puzzles from mistakes limited to the clear "only move" case?** Recommended: yes (gap of at least 15 win-percentage points between the best and second-best move), so no engine is needed to check a move. The cost is that fewer mistakes become puzzles.
-5. **Several moves in a puzzle from a mistake?** Recommended: no, one move. A forced continuation needs a two-line search at every step. A later change may add it.
-6. **Does a mate in any number of moves also count?** Recommended: yes, any checkmate counts as a solution (as Lichess does), for both sources.
-7. **Show themes?** Recommended: after the puzzle ends, never before (they give the answer away, as in `lichess-play`), and they are the filter on the `Puzzles` screen only as a choice the user makes.
-8. **The database licence.** CC0 is the recommendation's premise and **unverified**: task 1.1 checks it on database.lichess.org before anything is taken. If it is not CC0-compatible with GPL-3.0 the bundled source is dropped and only (b) remains.
+5. **Several moves in a puzzle from a mistake?** **DECIDED (board member, recommendation taken).** Recommended: no, one move. A forced continuation needs a two-line search at every step. A later change may add it.
+6. **Does a mate in any number of moves also count?** **DECIDED (board member, recommendation taken).** Recommended: yes, any checkmate counts as a solution (as Lichess does), for both sources.
+7. **Show themes?** **DECIDED (board member, recommendation taken).** Recommended: after the puzzle ends, never before (they give the answer away, as in `lichess-play`), and they are the filter on the `Puzzles` screen only as a choice the user makes.
+8. **The database licence.** **Verified (task 1.1, 2026-12-30): CC0, see `docs/puzzles.md`.** It was checked on database.lichess.org before anything is taken. If it is not CC0-compatible with GPL-3.0 the bundled source is dropped and only (b) remains.
 9. **A puzzle while Stockfish still owes a reply in the saved game?** Recommended: the reply is still played and saved (as with `Menu`); the puzzle is unaffected.
-10. **Puzzles while a Lichess game is open?** Recommended: not available (`Puzzles` inactive). The bundled set uses no engine, but the puzzles from mistakes carry engine knowledge, and one rule is simpler than two.
+10. **Puzzles while a Lichess game is open?** **DECIDED (board member, recommendation taken).** Recommended: not available (`Puzzles` inactive). The bundled set uses no engine, but the puzzles from mistakes carry engine knowledge, and one rule is simpler than two.
