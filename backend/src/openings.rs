@@ -184,10 +184,7 @@ fn checked(raw: Raw) -> Result<Opening, String> {
         ));
     }
     if raw.name.chars().any(char::is_control) {
-        return Err(format!(
-            "the name of `{}` has a control character",
-            raw.id
-        ));
+        return Err(format!("the name of `{}` has a control character", raw.id));
     }
     let mut eco = raw.eco.chars();
     let eco_ok = matches!(

@@ -18,7 +18,14 @@ fn entry(id: &str, side: &str, name: &str, eco: &str, san: &[&str], idea: &str) 
 
 /// A valid entry: a short open game, a good idea text of the fewest allowed characters.
 fn good(id: &str, side: &str) -> Value {
-    entry(id, side, &format!("Test {id} {side}"), "C20", &["e4", "e5"], &idea())
+    entry(
+        id,
+        side,
+        &format!("Test {id} {side}"),
+        "C20",
+        &["e4", "e5"],
+        &idea(),
+    )
 }
 
 fn parse_two(a: Value, b: Value) -> (Vec<Opening>, Vec<String>) {
@@ -246,12 +253,7 @@ fn text_that_is_not_json_gives_no_entries() {
 
 #[test]
 fn json_of_the_wrong_shape_gives_no_entries() {
-    for text in [
-        r#"{"openings": []}"#,
-        r#""a string""#,
-        "42",
-        "",
-    ] {
+    for text in [r#"{"openings": []}"#, r#""a string""#, "42", ""] {
         let (openings, errors) = parse(text);
         assert!(openings.is_empty(), "{text}");
         assert_eq!(errors.len(), 1, "{text}");
