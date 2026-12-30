@@ -51,7 +51,10 @@ fn the_marker_round_trips() {
 fn a_damaged_marker() {
     let good = serde_json::to_string(&Marker::game("abcd1234", 10, 5, true, 1_000)).expect("json");
     let cases: Vec<(&str, Vec<u8>)> = vec![
-        ("truncated", good.as_bytes()[..good.len() / 2].to_vec()),
+        (
+            "truncated",
+            good.bytes().take(good.len() / 2).collect::<Vec<u8>>(),
+        ),
         ("not json", b"hello".to_vec()),
         ("10 KiB", vec![b' '; 10 * 1024]),
         ("path id", good.replace("abcd1234", "../../x").into_bytes()),
