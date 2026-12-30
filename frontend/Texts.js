@@ -57,3 +57,23 @@ var levels = [
 
 // The line under the strength buttons.
 var strengthNote = "Stockfish's own Elo scale — not a Lichess rating.";
+
+// Recent games (game-archive design decision 4).
+var menuRecent = "Recent games";
+var recentMenu = "Menu";
+var recentNewer = "Newer";
+var recentOlder = "Older";
+var recentEmpty = "No games yet.";
+var recentUnreadable = "Recent games could not be read.";
+
+// The second line of the menu button: `12 games`, `1 game` or `No games yet`.
+function recentCountLine(count) {
+    if (count === 0)
+        return "No games yet";
+    return count === 1 ? "1 game" : count + " games";
+}
+
+// Under the title of the list: `Page 2 of 5`.
+function pageLine(page, pages) {
+    return "Page " + page + " of " + pages;
+}

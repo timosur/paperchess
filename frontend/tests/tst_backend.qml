@@ -271,4 +271,176 @@ TestCase {
         for (const key in good)
             compare(backend.state[key], good[key], key);
     }
+
+    // game-archive 6.1: the new fields are cleaned like the others.
+    function test_the_archive_fields_have_safe_fallbacks() {
+        const backend = makeBackend();
+        const loader = loaderOf(backend);
+        const send = message => loader.messageReceived(2, JSON.stringify(message));
+        send({});
+        compare(backend.state.recentCount, 0);
+        compare(backend.state.recentUnreadable, false);
+        compare(backend.state.recent, null);
+        compare(backend.state.view, null);
+        for (const bad of [-1, 1.5, "3", null, {}, [], true, 1e12]) {
+            send({
+                    "recentCount": bad
+                });
+            compare(backend.state.recentCount, 0, JSON.stringify(bad));
+        }
+        send({
+                "recentCount": 12,
+                "recentUnreadable": true
+            });
+        compare(backend.state.recentCount, 12);
+        compare(backend.state.recentUnreadable, true);
+        send({
+                "recentUnreadable": "yes"
+            });
+        compare(backend.state.recentUnreadable, false);
+    }
+
+    function test_the_list_is_cleaned() {
+        const backend = makeBackend();
+        const loader = loaderOf(backend);
+        const send = message => loader.messageReceived(2, JSON.stringify(message));
+        const good = {
+            "id": "0123456789abcdef",
+            "title": "You won — checkmate",
+            "detail": "Stockfish · 1800 · You played White · 4 moves"
+        };
+        send({
+                "screen": "recent",
+                "recent": {
+                    "count": 3,
+                    "page": 9,
+                    "pages": 2,
+                    "unreadable": 1,
+                    "rows": [good, {
+                            "id": "../save",
+                            "title": "x",
+                            "detail": "y"
+                        }, {
+                            "id": "0123456789ABCDEF"
+                        }, null, 5, {
+                            "id": 7
+                        }, {
+                            "id": "fedcba9876543210",
+                            "title": 5,
+                            "detail": "d".repeat(1000)
+                        }]
+                }
+            });
+        const r = backend.state.recent;
+        compare(backend.state.screen, "recent");
+        compare(r.page, 2, "a page beyond the last is the last");
+        compare(r.pages, 2);
+        compare(r.count, 3);
+        compare(r.unreadable, false);
+        compare(r.rows.length, 2, "rows without a good id are dropped");
+        compare(r.rows[0], good);
+        compare(r.rows[1].title, "");
+        compare(r.rows[1].detail.length, 300);
+        send({
+                "screen": "recent",
+                "recent": {
+                    "rows": Array.from({
+                        "length": 50
+                    }, () => good)
+                }
+            });
+        compare(backend.state.recent.rows.length, 8, "at most eight rows");
+        compare(backend.state.recent.pages, 1);
+        compare(backend.state.recent.page, 1);
+        // Not a list at all: the screen falls back to the menu.
+        for (const bad of [null, 5, "x", [], {}, {
+                "rows": "no"
+            }]) {
+            send({
+                    "screen": "recent",
+                    "recent": bad
+                });
+            compare(backend.state.recent, null, JSON.stringify(bad));
+            compare(backend.state.screen, "menu", JSON.stringify(bad));
+        }
+    }
+
+    function test_the_view_is_cleaned_and_a_viewer_without_one_shows_the_menu() {
+        const backend = makeBackend();
+        const loader = loaderOf(backend);
+        const send = message => loader.messageReceived(2, JSON.stringify(message));
+        send({
+                "screen": "review",
+                "view": {
+                    "kind": "archive",
+                    "ply": 7,
+                    "plies": 7
+                }
+            });
+        compare(backend.state.screen, "review");
+        compare(backend.state.view, {
+                "kind": "archive",
+                "ply": 7,
+                "plies": 7
+            });
+        send({
+                "view": {
+                    "kind": "live",
+                    "ply": 0,
+                    "plies": 3
+                }
+            });
+        compare(backend.state.view.kind, "live");
+        for (const bad of [{
+                    "kind": "archive",
+                    "ply": 8,
+                    "plies": 7
+                }, {
+                    "kind": "archive",
+                    "ply": -1,
+                    "plies": 7
+                }, {
+                    "kind": "archive",
+                    "ply": 1.5,
+                    "plies": 7
+                }, {
+                    "kind": "archive",
+                    "ply": "1",
+                    "plies": 7
+                }, {
+                    "kind": "archive",
+                    "ply": 1,
+                    "plies": 100000
+                }, {
+                    "kind": "sideways",
+                    "ply": 1,
+                    "plies": 7
+                }, {
+                    "ply": 1,
+                    "plies": 7
+                }, null, 5, "view", []]) {
+            send({
+                    "screen": "review",
+                    "view": bad
+                });
+            compare(backend.state.view, null, JSON.stringify(bad));
+            compare(backend.state.screen, "menu", JSON.stringify(bad));
+        }
+        // A viewer needs an archive view: a live one is not enough.
+        send({
+                "screen": "review",
+                "view": {
+                    "kind": "live",
+                    "ply": 1,
+                    "plies": 7
+                }
+            });
+        compare(backend.state.screen, "menu");
+        for (const screen of ["lichess", 7, null, "RECENT", ""]) {
+            send({
+                    "screen": screen
+                });
+            compare(backend.state.screen, "menu", JSON.stringify(screen));
+        }
+    }
 }

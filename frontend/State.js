@@ -66,13 +66,62 @@ function correction(v) {
     return { "square": v.square, "piece": v.piece };
 }
 
+var GAME_ID = /^[0-9a-f]{16}$/;
+var MAX_ROWS = 8;
+var MAX_COUNT = 1000000;
+
+function count(v, min, max, fallback) {
+    return typeof v === "number" && Number.isInteger(v) && v >= min && v <= max ? v : fallback;
+}
+
+// The list of archived games: null when it is not one. A row without a good id is dropped.
+function recent(v) {
+    if (!isObject(v) || !Array.isArray(v.rows))
+        return null;
+    var rows = [];
+    for (var i = 0; i < v.rows.length && rows.length < MAX_ROWS; i++) {
+        var r = v.rows[i];
+        if (isObject(r) && typeof r.id === "string" && GAME_ID.test(r.id))
+            rows.push({ "id": r.id, "title": text(r.title), "detail": text(r.detail) });
+    }
+    var pages = count(v.pages, 1, MAX_COUNT, 1);
+    return {
+        "count": count(v.count, 0, MAX_COUNT, 0),
+        "page": Math.min(count(v.page, 1, MAX_COUNT, 1), pages),
+        "pages": pages,
+        "unreadable": v.unreadable === true,
+        "rows": rows
+    };
+}
+
+// What is looked at: `live` (an earlier move of the running game) or `archive` (an archived
+// game). A ply outside the game is no view at all, so the screen shows the live game.
+function view(v) {
+    if (!isObject(v))
+        return null;
+    var kind = oneOf(v.kind, ["live", "archive"], "");
+    var plies = count(v.plies, 0, MAX_PLIES, -1);
+    var ply = count(v.ply, 0, MAX_PLIES, -1);
+    if (kind === "" || plies < 0 || ply < 0 || ply > plies)
+        return null;
+    return { "kind": kind, "ply": ply, "plies": plies };
+}
+
 // `value` is whatever JSON.parse gave; the result is null when it is not an object at all.
 function sanitize(value) {
     if (!isObject(value))
         return null;
     var sides = ["white", "black"];
+    var shownList = recent(value.recent);
+    var shownView = view(value.view);
+    var screen = oneOf(value.screen, ["menu", "offline", "recent", "review"], "menu");
+    // A screen that has nothing to show falls back to the menu.
+    if (screen === "recent" && shownList === null)
+        screen = "menu";
+    if (screen === "review" && (shownView === null || shownView.kind !== "archive"))
+        screen = "menu";
     return {
-        "screen": oneOf(value.screen, ["menu", "offline"], "menu"),
+        "screen": screen,
         "fen": typeof value.fen === "string" && FEN.test(value.fen) ? value.fen : START_FEN,
         "orientation": oneOf(value.orientation, sides, "white"),
         "turn": oneOf(value.turn, sides, "white"),
@@ -93,6 +142,10 @@ function sanitize(value) {
         "mismatchSquares": list(value.mismatchSquares, 64, SQUARE, null),
         "gameInProgress": value.gameInProgress === true,
         "keepFailed": value.keepFailed === true,
+        "recentCount": count(value.recentCount, 0, MAX_COUNT, 0),
+        "recentUnreadable": value.recentUnreadable === true,
+        "recent": shownList,
+        "view": shownView,
         "promotionCorrection": correction(value.promotionCorrection)
     };
 }

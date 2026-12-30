@@ -14,8 +14,8 @@ Rectangle {
     // The last state message, or null before the first one: then the buttons do nothing.
     readonly property var gameState: backend && backend.state ? backend.state : null
     readonly property bool ready: gameState !== null
-    // The menu is shown for every screen but the game's, and before the first state.
-    readonly property bool open: gameState === null || gameState.screen !== "offline"
+    // The menu is shown for the screen `menu` and before the first state.
+    readonly property bool open: gameState === null || gameState.screen === "menu"
     readonly property bool gameOver: ready && gameState.gameOver === true
     readonly property bool inProgress: ready && gameState.gameInProgress === true
     readonly property bool hasGame: inProgress || gameOver
@@ -36,7 +36,7 @@ Rectangle {
 
     function seed(): void {
         // From the state itself: the bindings above may not have caught up inside a change handler.
-        if (seeded || gameState === null || gameState.screen === "offline")
+        if (seeded || gameState === null || gameState.screen !== "menu")
             return;
         seeded = true;
         colour = gameState.userColour === "black" ? "black" : "white";
@@ -90,10 +90,24 @@ Rectangle {
             })
     }
 
+    // The archived games; always there, also with none (the list then says so).
+    ScreenButton {
+        objectName: "menu-recent"
+        x: 72
+        y: 410
+        width: 1260
+        height: 110
+        active: menu.ready
+        label: Texts.menuRecent + (menu.ready && !menu.gameState.recentUnreadable ? "\n" + Texts.recentCountLine(menu.gameState.recentCount) : "")
+        onClicked: menu.send({
+                "cmd": "recent"
+            })
+    }
+
     Text {
         objectName: "menuHeadingPlayOn"
         x: 72
-        y: 440
+        y: 570
         width: 1260
         height: 50
         verticalAlignment: Text.AlignVCenter
@@ -104,7 +118,7 @@ Rectangle {
     ScreenButton {
         objectName: "menu-screen"
         x: 72
-        y: 500
+        y: 630
         width: 620
         height: 140
         active: menu.ready
@@ -123,7 +137,7 @@ Rectangle {
         objectName: "menu-board"
         visible: menu.boardAvailable
         x: 712
-        y: 500
+        y: 630
         width: 620
         height: 140
         active: menu.ready
@@ -141,7 +155,7 @@ Rectangle {
     Text {
         objectName: "menuNotice"
         x: 72
-        y: 650
+        y: 780
         width: 1260
         height: 50
         elide: Text.ElideRight
@@ -156,7 +170,7 @@ Rectangle {
     Text {
         objectName: "menuHeadingNewGame"
         x: 72
-        y: 760
+        y: 890
         width: 1260
         height: 50
         verticalAlignment: Text.AlignVCenter
@@ -188,7 +202,7 @@ Rectangle {
 
             objectName: "choice-" + modelData.name
             x: 72 + index * 427
-            y: 820
+            y: 950
             width: 406
             height: 140
             active: menu.ready
@@ -209,7 +223,7 @@ Rectangle {
 
             objectName: "level-" + modelData.label
             x: 72 + index * 212
-            y: 990
+            y: 1120
             width: 200
             height: 140
             active: menu.ready
@@ -222,7 +236,7 @@ Rectangle {
     Text {
         objectName: "strengthNote"
         x: 72
-        y: 1136
+        y: 1266
         width: 1260
         height: 32
         verticalAlignment: Text.AlignVCenter
@@ -234,7 +248,7 @@ Rectangle {
     ScreenButton {
         objectName: "menu-start"
         x: 72
-        y: 1170
+        y: 1300
         width: 1260
         height: 160
         active: menu.ready
