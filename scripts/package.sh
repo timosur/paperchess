@@ -188,6 +188,15 @@ licensed GPL-2.0-or-later and used here under GPL-3.0 (`LICENSE`). They were ren
 the SVG files in `public/piece/cburnett/` of <https://github.com/lichess-org/lila> at commit
 `63d3e5025b18497003f2590959d7f00e48ebbd89`; those files are in `assets/pieces/` of the repository
 named in `SOURCE`.
+
+## Opening catalogue
+
+The names, ECO codes and move lines of the opening catalogue (`backend/data/openings.json`, inside
+`backend/paperchess`) were taken, for the chosen entries only, from the Lichess opening dataset
+`lichess-org/chess-openings` (<https://github.com/lichess-org/chess-openings>) at commit
+`468fab651fdf9d85683f1536b60a90c069b45c32`. The dataset is released under CC0 1.0 Universal (public
+domain dedication), which is compatible with the GPL-3.0. The texts on the ideas of the openings
+were written for this project and are GPL-3.0-or-later like the app.
 EOF
 } > "$out/THIRD_PARTY.md"
 

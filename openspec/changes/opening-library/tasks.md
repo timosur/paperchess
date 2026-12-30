@@ -29,8 +29,8 @@ Every section leaves `make check` passing (no warning). Nothing needs the networ
 
 ## 4. Packaging and docs
 
-- [ ] 4.1 `THIRD_PARTY.md` source and the package test: the credit names the dataset, commit, licence and the statement about the texts; the test fails when one is missing; the package file list is unchanged. Covers: `packaging: The credit travels with the package`, `No extra file`, `A missing credit`; `opening-library: Credit and origin`.
-- [ ] 4.2 `README.md`: what is built (the catalogue, how to open it, that the texts are original and the data come from the dataset), nothing about what is not built; the manual checks section lists checks 5.1 to 5.4.
+- [x] 4.1 `THIRD_PARTY.md` source and the package test: the credit names the dataset, commit, licence and the statement about the texts; the test fails when one is missing; the package file list is unchanged. Covers: `packaging: The credit travels with the package`, `No extra file`, `A missing credit`; `opening-library: Credit and origin`.
+- [x] 4.2 `README.md`: what is built (the catalogue, how to open it, that the texts are original and the data come from the dataset), nothing about what is not built; the manual checks section lists checks 5.1 to 5.4.
 
 ## 5. Manual checks
 
