@@ -550,9 +550,59 @@ impl Flow {
                 ..Reaction::default()
             };
         }
-        if unauthorized {
-            return self.expire();
-        }
+        // A response nobody tracks (a request from before a sign-out) says nothing about the
+        // current token.
         Reaction::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::client::Reply;
+    use super::*;
+
+    #[test]
+    fn a_401_for_a_request_nobody_tracks_does_not_expire_the_account() {
+        let dir = std::env::temp_dir().join(format!("pc-flow-stale-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        let secret = Token::new("lip_STALE").expect("token");
+        token::save(&dir, &secret, now_secs() + 1000).expect("save");
+        let load = || {
+            Flow::load(
+                dir.clone(),
+                LichessTimings::default(),
+                SignInSettings::default(),
+            )
+        };
+        // Nothing listens there: the answers are never read, the test delivers its own.
+        let net = Net::new("http://127.0.0.1:1", LichessTimings::default()).expect("net");
+
+        let mut flow = load();
+        flow.ask_name(&net, secret.clone());
+        let stale = flow.name_request.expect("the name request is tracked");
+        flow.sign_out(Some(&net));
+        assert!(!flow.is_signed_in());
+
+        // Signed in again (the file the sign-in wrote).
+        token::save(&dir, &secret, now_secs() + 1000).expect("save");
+        flow.account = load().account;
+        assert!(flow.is_signed_in());
+
+        let reply = Reply {
+            status: 401,
+            retry_after_secs: None,
+            body: Vec::new(),
+        };
+        let reaction = flow.on_event(
+            &net,
+            NetEvent::Response {
+                id: stale,
+                result: Ok(reply),
+            },
+        );
+        assert!(flow.is_signed_in(), "a stale 401 must not expire the account");
+        assert!(!reaction.unauthorized);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
