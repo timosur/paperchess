@@ -11,6 +11,7 @@
 
 pub mod files;
 pub mod pdf;
+pub mod pieces;
 
 #[cfg(test)]
 mod check;

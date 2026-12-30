@@ -217,6 +217,27 @@ impl Content {
         self.write(&format!("{} w\n", num(w)));
     }
 
+    /// Line cap and join: round (`true`) or butt / miter (`false`).
+    pub fn cap_join(&mut self, round_cap: bool, round_join: bool) {
+        self.write(&format!(
+            "{} J {} j\n",
+            u8::from(round_cap),
+            u8::from(round_join)
+        ));
+    }
+
+    /// End the current path: fill, stroke, both or neither (`f f* S B B* n`).
+    pub fn paint(&mut self, fill: bool, stroke: bool, evenodd: bool) {
+        self.write(match (fill, stroke, evenodd) {
+            (true, false, false) => "f\n",
+            (true, false, true) => "f*\n",
+            (false, true, _) => "S\n",
+            (true, true, false) => "B\n",
+            (true, true, true) => "B*\n",
+            (false, false, _) => "n\n",
+        });
+    }
+
     pub fn move_to(&mut self, x: f32, y: f32) {
         self.write(&format!("{} {} m\n", num(x), num(y)));
     }
