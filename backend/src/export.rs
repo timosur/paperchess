@@ -10,6 +10,7 @@
 //! fixed parts, so no outside text reaches a path.
 
 pub mod board;
+pub mod document;
 pub mod files;
 pub mod pdf;
 pub mod pgn;
