@@ -189,6 +189,6 @@
     "name": "Nimzo-Indian Defense",
     "eco": "E20",
     "san": ["d4", "Nf6", "c4", "e6", "Nc3", "Bb4"],
-    "idea": "Black pins the c3 knight with the bishop, making development awkward and threatening to double the pawns after Bxc3. White often answers e3 and accepts the doubled pawns, or breaks the pin with Bd2; Black plays for a small, lasting edge."
+    "idea": "Black pins the c3 knight with the bishop, so White's e4 push is hard to achieve and Bxc3 can double White's pawns. White often answers e3, or Qc2 to take back with the queen; Black aims for quick development and pressure on e4."
   }
 ]
