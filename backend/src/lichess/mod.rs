@@ -8,6 +8,7 @@ pub mod backoff;
 pub mod client;
 pub mod flow;
 pub mod gate;
+pub mod marker;
 pub mod ndjson;
 pub mod net;
 pub mod oauth;
