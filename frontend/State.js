@@ -107,6 +107,64 @@ function view(v) {
     return { "kind": kind, "ply": ply, "plies": plies };
 }
 
+// The `Puzzles` button of the menu: whether it works, why not, and the counts line. Missing or odd
+// values give a working button with no counts (the backend says `available: false` to block it).
+function puzzleMenu(v) {
+    if (!isObject(v))
+        return { "available": true, "notice": "", "progress": "" };
+    return { "available": v.available !== false, "notice": text(v.notice), "progress": text(v.progress) };
+}
+
+var PUZZLE_DIFFICULTIES = ["easy", "medium", "hard", "expert"];
+var PUZZLE_THEMES = ["any", "mateIn1", "mateIn2", "fork", "pin", "backRankMate", "discoveredAttack", "endgame", "hangingPiece"];
+var MAX_RATING = 4000;
+
+// The choices of the `Puzzles` screen: null when it is not one (the screen then falls back to the menu).
+function puzzles(v) {
+    if (!isObject(v))
+        return null;
+    return {
+        "source": oneOf(v.source, ["bundled", "mine"], "bundled"),
+        "difficulty": oneOf(v.difficulty, PUZZLE_DIFFICULTIES, "easy"),
+        "theme": oneOf(v.theme, PUZZLE_THEMES, "any"),
+        "matching": count(v.matching, 0, MAX_COUNT, 0),
+        "solved": count(v.solved, 0, MAX_COUNT, 0),
+        "failed": count(v.failed, 0, MAX_COUNT, 0),
+        "countLine": text(v.countLine),
+        "canStart": v.canStart === true,
+        "bundledAvailable": v.bundledAvailable !== false,
+        "notice": text(v.notice)
+    };
+}
+
+// The puzzle on the screen: null when it is not one. The themes come only after the puzzle ends
+// (the backend sends none before); a hint is one or two well-formed squares.
+function puzzle(v) {
+    if (!isObject(v))
+        return null;
+    var themes = [];
+    if (Array.isArray(v.themes)) {
+        for (var i = 0; i < v.themes.length && themes.length < 8; i++) {
+            if (typeof v.themes[i] === "string")
+                themes.push(v.themes[i].substring(0, 40));
+        }
+    }
+    var hint = null;
+    if (isObject(v.hint) && typeof v.hint.from === "string" && SQUARE.test(v.hint.from))
+        hint = { "from": v.hint.from, "to": typeof v.hint.to === "string" && SQUARE.test(v.hint.to) ? v.hint.to : null };
+    var counts = isObject(v.counts) ? v.counts : {};
+    return {
+        "source": oneOf(v.source, ["bundled", "mine"], "bundled"),
+        "id": text(v.id).substring(0, 16),
+        "rating": count(v.rating, 0, MAX_RATING, 0),
+        "solved": v.solved === true,
+        "themes": themes,
+        "info": text(v.info),
+        "hint": hint,
+        "counts": { "solved": count(counts.solved, 0, MAX_COUNT, 0), "failed": count(counts.failed, 0, MAX_COUNT, 0) }
+    };
+}
+
 // `value` is whatever JSON.parse gave; the result is null when it is not an object at all.
 function sanitize(value) {
     if (!isObject(value))
@@ -114,9 +172,15 @@ function sanitize(value) {
     var sides = ["white", "black"];
     var shownList = recent(value.recent);
     var shownView = view(value.view);
-    var screen = oneOf(value.screen, ["menu", "offline", "recent", "review"], "menu");
+    var shownPuzzles = puzzles(value.puzzles);
+    var shownPuzzle = puzzle(value.puzzle);
+    var screen = oneOf(value.screen, ["menu", "offline", "recent", "review", "puzzles", "localPuzzle"], "menu");
     // A screen that has nothing to show falls back to the menu.
     if (screen === "recent" && shownList === null)
+        screen = "menu";
+    if (screen === "puzzles" && shownPuzzles === null)
+        screen = "menu";
+    if (screen === "localPuzzle" && shownPuzzle === null)
         screen = "menu";
     if (screen === "review" && (shownView === null || shownView.kind !== "archive"))
         screen = "menu";
@@ -146,6 +210,9 @@ function sanitize(value) {
         "recentUnreadable": value.recentUnreadable === true,
         "recent": shownList,
         "view": shownView,
+        "puzzleMenu": puzzleMenu(value.puzzleMenu),
+        "puzzles": shownPuzzles,
+        "puzzle": shownPuzzle,
         "promotionCorrection": correction(value.promotionCorrection)
     };
 }

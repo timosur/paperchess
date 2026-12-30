@@ -21,7 +21,7 @@ Rectangle {
         id: backend
     }
 
-    // The backend names the screen: `menu` (also before the first state), `recent`, `offline` or `review`.
+    // The backend names the screen: `menu` (also before the first state), `recent`, `offline`, `review`, `puzzles` or `localPuzzle`.
     MenuScreen {
         id: menuScreen
 
@@ -30,6 +30,16 @@ Rectangle {
     }
 
     RecentScreen {
+        anchors.fill: parent
+        backend: backend
+    }
+
+    PuzzlesScreen {
+        anchors.fill: parent
+        backend: backend
+    }
+
+    PuzzleScreen {
         anchors.fill: parent
         backend: backend
     }

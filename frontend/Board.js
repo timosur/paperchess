@@ -53,9 +53,9 @@ function allSquares() {
 var SQUARE = /^[a-h][1-8]$/;
 
 // The marks of a state: { "e2": "l", "e4": "lc" } with "l" for a square of the last move and "c"
-// for the king in check. A last move that is not two squares, or a check on no square, marks
+// for the king in check and "h" for a square of a hint. A last move that is not two squares, or a check on no square, marks
 // nothing.
-function marks(lastMove, check) {
+function marks(lastMove, check, hint) {
     var out = {};
     if (lastMove && typeof lastMove.from === "string" && typeof lastMove.to === "string" && SQUARE.test(lastMove.from) && SQUARE.test(lastMove.to)) {
         out[lastMove.from] = "l";
@@ -63,6 +63,11 @@ function marks(lastMove, check) {
     }
     if (typeof check === "string" && SQUARE.test(check))
         out[check] = (out[check] || "") + "c";
+    // A hint: the square of the piece to move, and after the second step the target too.
+    if (hint && typeof hint.from === "string" && SQUARE.test(hint.from))
+        out[hint.from] = (out[hint.from] || "") + "h";
+    if (hint && typeof hint.to === "string" && SQUARE.test(hint.to))
+        out[hint.to] = (out[hint.to] || "") + "h";
     return out;
 }
 

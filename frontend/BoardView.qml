@@ -111,6 +111,17 @@ Item {
                 border.color: "black"
             }
 
+            // A hint: a thick frame set in from the edge, wider than the last-move frame.
+            Rectangle {
+                objectName: "mark-hint"
+                visible: (board.marks[square.name] || "").indexOf("h") >= 0
+                anchors.fill: parent
+                anchors.margins: 14
+                color: "transparent"
+                border.width: 12
+                border.color: "black"
+            }
+
             // A king in check: a wide ring around it, wider than the target ring.
             Rectangle {
                 objectName: "mark-check"
