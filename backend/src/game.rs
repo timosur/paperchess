@@ -286,6 +286,11 @@ impl Game {
         self.pos()
     }
 
+    /// The position after `ply` plies (`0` is the start); `None` beyond the game.
+    pub fn position_at(&self, ply: usize) -> Option<&Chess> {
+        self.positions.get(ply)
+    }
+
     fn pos(&self) -> &Chess {
         // `positions` always holds the start position.
         &self.positions[self.positions.len() - 1]

@@ -152,6 +152,56 @@ pub fn row_detail(s: &crate::archive::Summary, now: u64) -> String {
     text
 }
 
+/// The status line while looking at an earlier move of the running game.
+pub fn looking_at(ply: usize, plies: usize) -> String {
+    format!("Looking at move {ply} of {plies}")
+}
+
+/// The status line of an archived game that is not at its end, or has no result.
+pub fn move_of(ply: usize, plies: usize) -> String {
+    format!("Move {ply} of {plies}")
+}
+
+/// The status line at ply 0 of an archived game.
+pub const START_POSITION: &str = "Start position";
+
+/// Notice while looking: the engine's move waits on the connected board.
+pub const WAITING_ENGINE_MOVE: &str = "Stockfish's move is waiting on the board. Tap End.";
+
+/// Notice while looking: the user's move waits in the live game.
+pub const WAITING_YOUR_MOVE: &str = "Your move is waiting. Tap End.";
+
+/// The file of a row could not be read when it was opened.
+pub const GAME_UNREADABLE: &str = "This game could not be read.";
+
+/// The header line of an archived game: `Stockfish · 1800 · You played Black`.
+pub fn opponent_played(strength: &str, user_is_white: bool) -> String {
+    let colour = if user_is_white { "White" } else { "Black" };
+    format!("Stockfish · {strength} · You played {colour}")
+}
+
+/// The status line at the end of an archived game: the same text the game screen shows for the
+/// end; `None` for a game that was left unfinished.
+pub fn result_status(s: &crate::archive::Summary) -> Option<&'static str> {
+    use crate::archive::{Colour, GameResult, Reason};
+    let user_won = match s.result {
+        GameResult::White => s.colour == Colour::White,
+        GameResult::Black => s.colour == Colour::Black,
+        _ => false,
+    };
+    match (s.result, s.reason) {
+        (GameResult::Unfinished, _) | (_, Reason::Left) => None,
+        (_, Reason::Resigned) => Some(RESIGNED),
+        (_, Reason::Checkmate) if user_won => Some(CHECKMATE_USER_WINS),
+        (_, Reason::Checkmate) => Some(CHECKMATE_ENGINE_WINS),
+        (_, Reason::Stalemate) => Some(STALEMATE),
+        (_, Reason::Repetition) => Some(THREEFOLD_REPETITION),
+        (_, Reason::FiftyMove) => Some(FIFTY_MOVE_RULE),
+        (_, Reason::Insufficient) => Some(INSUFFICIENT_MATERIAL),
+        (_, Reason::MoveLimit) => Some(MOVE_LIMIT),
+    }
+}
+
 /// Joins the two messages of the notice line.
 pub const NOTICE_SEPARATOR: &str = "  ·  ";
 

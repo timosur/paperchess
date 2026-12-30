@@ -494,10 +494,14 @@ fn the_state_has_every_field_of_the_schema() {
         "gameOver",
         "check",
         "screen",
+        "view",
+        "recentCount",
+        "recentUnreadable",
+        "recent",
     ] {
         assert!(keys.contains(&k), "missing {k}");
     }
-    assert_eq!(keys.len(), 23);
+    assert_eq!(keys.len(), 27);
     assert!(!keys.contains(&"dirty"));
 }
 
@@ -1604,6 +1608,89 @@ mod board_play {
         new_game(&mut c, "black", 1500);
         assert_eq!(c.state()["screen"], "offline");
     }
+
+    // ---- looking back with a board (game-archive, section 5.2) ----
+
+    /// A game with e4 e5 played on the board, the user to move; the board shows it.
+    fn two_plies() -> Play {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        p.engine_replied();
+        p.show(AFTER_E5, 3);
+        p
+    }
+
+    // Spec scenarios "Pieces moved while looking" and "Returning with a different board"
+    #[test]
+    fn pieces_moved_while_looking_play_nothing_and_close_shows_the_mismatch() {
+        let mut p = two_plies();
+        cmd(&mut p.c, json!({"cmd": "look", "to": "back"}));
+        p.show(AFTER_NF3, 50); // a legal move of the live game, for five seconds
+        assert_eq!(p.c.game().moves(), ["e4", "e5"]);
+        assert!(matches!(
+            crate::save::load(&p.dir.0),
+            Loaded::Restored { game, .. } if game.moves() == vec!["e4", "e5"]
+        ));
+        assert_eq!(p.state()["board"], "connected");
+        cmd(&mut p.c, json!({"cmd": "look", "to": "close"}));
+        p.show(AFTER_NF3, 12);
+        assert_eq!(p.c.game().moves(), ["e4", "e5"], "the move is not played");
+        assert_eq!(p.state()["boardWait"], "mismatch");
+        assert!(p.state()["status"]
+            .as_str()
+            .unwrap()
+            .starts_with("Board and game do not match"));
+    }
+
+    #[test]
+    fn a_board_that_still_matches_reads_the_next_move_after_close() {
+        let mut p = two_plies();
+        cmd(&mut p.c, json!({"cmd": "look", "to": "back"}));
+        p.show(AFTER_E5, 5);
+        cmd(&mut p.c, json!({"cmd": "look", "to": "end"}));
+        p.show(AFTER_E5, 3);
+        p.show(AFTER_NF3, 3);
+        assert_eq!(p.c.game().moves(), ["e4", "e5", "Nf3"]);
+    }
+
+    // Spec scenario "Stockfish's move is lit"
+    #[test]
+    fn stockfishs_move_stays_lit_while_looking_and_waits_after_close() {
+        let mut p = Play::new();
+        p.show(AFTER_E4, 3);
+        p.engine_replied();
+        let lit = p.last_written();
+        assert_eq!(lit, leds(&["e7", "e5"]));
+        let writes = p.written().len();
+        cmd(&mut p.c, json!({"cmd": "look", "to": "back"}));
+        p.show(AFTER_E4, 20);
+        assert_eq!(p.written().len(), writes, "no light written while looking");
+        assert_eq!(p.state()["notice"], texts::WAITING_ENGINE_MOVE);
+        assert_eq!(p.state()["status"], "Looking at move 1 of 2");
+        cmd(&mut p.c, json!({"cmd": "look", "to": "end"}));
+        assert_eq!(p.state()["boardWait"], "makeMove", "still waiting for it");
+        p.show(AFTER_E5, 3);
+        assert_eq!(p.last_written(), leds(&[]));
+    }
+
+    // Spec scenario "Board unplugged while looking"
+    #[test]
+    fn a_board_unplugged_while_looking_changes_nothing_shown_until_close() {
+        let mut p = two_plies();
+        cmd(&mut p.c, json!({"cmd": "look", "to": "back"}));
+        let before = p.state();
+        p.device.lock().unwrap().fail_next_read = Some(Step::Reap);
+        assert!(p.c.poll_board());
+        let s = p.state();
+        assert_eq!(s["board"], "disconnected");
+        for key in ["fen", "view", "status", "moves", "legalMoves", "lastMove"] {
+            assert_eq!(s[key], before[key], "{key}");
+        }
+        assert_eq!(s["notice"], texts::WAITING_YOUR_MOVE);
+        cmd(&mut p.c, json!({"cmd": "look", "to": "end"}));
+        assert_eq!(p.state()["notice"], texts::BOARD_DISCONNECTED);
+        assert_eq!(fs::read_to_string(p.dir.0.join("role")).unwrap(), "gadget");
+    }
 }
 
 #[test]
@@ -2352,4 +2439,322 @@ fn a_new_game_after_a_start_with_no_data_directory_creates_games_on_first_write(
     let data = dir.0.join("deep").join("data");
     assert!(data.join("save").is_file());
     assert_eq!(archive::read_all(&data).0.len(), 1);
+}
+
+// ---- looking back in the running game (game-archive, section 5) ----
+
+/// A game as White with e4 e5 Nf3 Nc6 played, the user to move.
+fn four_plies(dir: &Dir) -> Controller {
+    let mut c = start(dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    mv(&mut c, "g1", "f3");
+    wait_until(&mut c, |c| c.game().moves().len() == 4);
+    c
+}
+
+fn look(c: &mut Controller, to: Value) {
+    cmd(c, json!({"cmd": "look", "to": to}));
+}
+
+fn view(c: &Controller) -> Value {
+    c.state()["view"].clone()
+}
+
+const FEN_START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+// Spec scenarios "Look one move back", "Looking at the start position", "Step and return"
+#[test]
+fn looking_back_shows_the_earlier_position_with_its_marks_and_the_status_line() {
+    let dir = Dir::new();
+    let mut c = four_plies(&dir);
+    let live = c.state();
+    look(&mut c, json!("back"));
+    let s = c.state();
+    assert_eq!(s["view"], json!({"kind": "live", "ply": 3, "plies": 4}));
+    assert_eq!(s["status"], "Looking at move 3 of 4");
+    assert_eq!(
+        s["fen"],
+        "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2"
+    );
+    assert_eq!(s["lastMove"], json!({"from": "g1", "to": "f3"}));
+    assert_eq!(s["turn"], "black");
+    assert_eq!(
+        s["moves"], live["moves"],
+        "the move list is all of the game"
+    );
+    assert_eq!(s["legalMoves"], json!([]), "taps do nothing");
+    assert_eq!(s["gameOver"], false);
+    look(&mut c, json!("start"));
+    let s = c.state();
+    assert_eq!(s["view"]["ply"], 0);
+    assert_eq!(s["status"], "Looking at move 0 of 4");
+    assert_eq!(s["fen"], FEN_START);
+    assert_eq!(s["lastMove"], Value::Null, "no mark at the start");
+    look(&mut c, json!("forward"));
+    assert_eq!(view(&c)["ply"], 1);
+    assert_eq!(c.state()["lastMove"], json!({"from": "e2", "to": "e4"}));
+    look(&mut c, json!("end"));
+    let s = c.state();
+    assert_eq!(s["view"], Value::Null);
+    assert_eq!(s["fen"], live["fen"]);
+    assert_eq!(s["status"], live["status"]);
+    assert_eq!(s["legalMoves"], live["legalMoves"]);
+}
+
+// Spec scenario "The game is unchanged by looking"
+#[test]
+fn stepping_back_five_times_and_returning_leaves_game_and_save_as_they_were() {
+    let dir = Dir::new();
+    let mut c = four_plies(&dir);
+    let before = (
+        c.game().fen(),
+        moves(&c),
+        c.game().turn(),
+        c.game().id().to_string(),
+    );
+    let save = save_bytes(&dir);
+    let saved_at = fs::metadata(dir.0.join("save"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    for _ in 0..5 {
+        look(&mut c, json!("back"));
+    }
+    assert_eq!(view(&c)["ply"], 0, "stops at the start");
+    look(&mut c, json!("close"));
+    assert_eq!(view(&c), Value::Null);
+    let after = (
+        c.game().fen(),
+        moves(&c),
+        c.game().turn(),
+        c.game().id().to_string(),
+    );
+    assert_eq!(before, after);
+    assert_eq!(save_bytes(&dir), save);
+    assert_eq!(
+        fs::metadata(dir.0.join("save"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        saved_at,
+        "looking writes nothing"
+    );
+}
+
+// Spec scenario "A position outside the game"
+#[test]
+fn a_position_outside_the_game_changes_nothing() {
+    let dir = Dir::new();
+    let mut c = four_plies(&dir);
+    // Not looking: only `back` and a ply inside the game do anything.
+    for bad in [
+        json!(99),
+        json!(-1),
+        json!(1.5),
+        json!("text"),
+        json!("forward"),
+        json!("start"),
+        json!("end"),
+        json!(true),
+        json!(null),
+        json!([1]),
+        json!({"ply": 1}),
+    ] {
+        look(&mut c, bad);
+        assert_eq!(view(&c), Value::Null);
+    }
+    cmd(&mut c, json!({"cmd": "look"}));
+    assert_eq!(view(&c), Value::Null);
+    look(&mut c, json!(2));
+    let looking = c.state();
+    assert_eq!(looking["view"]["ply"], 2);
+    for bad in [
+        json!(99),
+        json!(5),
+        json!(-1),
+        json!(18446744073709551615u64),
+        json!("text"),
+        json!(""),
+        json!(null),
+        json!(false),
+        json!([]),
+        json!({}),
+    ] {
+        look(&mut c, bad);
+        assert_eq!(c.state(), looking);
+    }
+    cmd(&mut c, json!({"cmd": "look"}));
+    assert_eq!(c.state(), looking);
+    assert_eq!(moves(&c).len(), 4);
+}
+
+// Spec scenario "Moves with no move played"
+#[test]
+fn moves_with_no_move_played_does_nothing() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    for to in [json!("back"), json!(0), json!("start")] {
+        look(&mut c, to);
+        assert_eq!(view(&c), Value::Null);
+    }
+    assert_eq!(c.state()["status"], texts::YOUR_MOVE);
+}
+
+#[test]
+fn stepping_forward_stops_at_the_last_move_and_only_end_returns() {
+    let dir = Dir::new();
+    let mut c = four_plies(&dir);
+    look(&mut c, json!("back"));
+    look(&mut c, json!("forward"));
+    look(&mut c, json!("forward"));
+    assert_eq!(view(&c)["ply"], 4);
+    assert_eq!(c.state()["status"], "Looking at move 4 of 4");
+    assert_eq!(c.state()["fen"], c.game().fen());
+    look(&mut c, json!("end"));
+    assert_eq!(view(&c), Value::Null);
+}
+
+// Spec scenario "Taps do nothing"
+#[test]
+fn the_game_commands_do_nothing_while_looking_but_flip_works() {
+    let dir = Dir::new();
+    let mut c = four_plies(&dir);
+    look(&mut c, json!(1));
+    let before = c.state();
+    for command in [
+        json!({"cmd": "move", "from": "d2", "to": "d4"}),
+        json!({"cmd": "promote", "piece": "q"}),
+        json!({"cmd": "takeBack"}),
+        json!({"cmd": "resign"}),
+        json!({"cmd": "newGame", "colour": "white", "strength": 1800}),
+        json!({"cmd": "confirmNewGame"}),
+        json!({"cmd": "menu"}),
+        json!({"cmd": "continueGame"}),
+        json!({"cmd": "restartEngine"}),
+        json!({"cmd": "connectBoard"}),
+        json!({"cmd": "disconnectBoard"}),
+        json!({"cmd": "recent"}),
+        json!({"cmd": "openGame", "id": "0000000000000000"}),
+    ] {
+        cmd(&mut c, command);
+        assert_eq!(c.state(), before);
+    }
+    assert_eq!(moves(&c), ["e4", "e5", "Nf3", "Nc6"]);
+    cmd(&mut c, json!({"cmd": "flip"}));
+    let flipped = c.state();
+    assert_eq!(flipped["orientation"], "black");
+    assert_eq!(flipped["view"], before["view"], "the view stays");
+    assert_eq!(flipped["fen"], before["fen"]);
+}
+
+// Spec scenario "A reply arrives while looking", and "Engine thinking while the user looks"
+#[test]
+fn the_engines_reply_is_played_and_saved_while_the_user_looks() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    assert_eq!(c.state()["engine"], "thinking");
+    look(&mut c, json!("back"));
+    assert_eq!(view(&c)["ply"], 0);
+    assert_eq!(c.state()["engine"], "thinking", "looking does not touch it");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    let s = c.state();
+    assert_eq!(s["view"], json!({"kind": "live", "ply": 0, "plies": 2}));
+    assert_eq!(s["fen"], FEN_START, "the position shown does not change");
+    assert_eq!(s["status"], "Looking at move 0 of 2");
+    assert_eq!(s["notice"], texts::WAITING_YOUR_MOVE);
+    assert_eq!(saved_moves(&dir), ["e4", "e5"]);
+    assert_eq!(s["engine"], "idle");
+    // Spec scenario "The game goes on while the user looks": the total grows.
+    assert_eq!(c.game().moves().len(), 2);
+}
+
+#[test]
+fn the_notice_says_nothing_while_the_engine_is_to_move() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    look(&mut c, json!("back"));
+    assert_eq!(c.state()["notice"], "");
+}
+
+// Spec scenario "The game ends while the user looks"
+#[test]
+fn the_game_ending_while_looking_shows_no_game_over_and_end_shows_the_result() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    look(&mut c, json!("back"));
+    // The game ends behind the view (a resignation cannot be sent from the stepping row).
+    c.game.resign().unwrap();
+    c.changed();
+    let s = c.state();
+    assert_eq!(s["gameOver"], false, "no game-over panel while looking");
+    assert_eq!(s["status"], "Looking at move 1 of 2");
+    assert_eq!(s["notice"], "");
+    assert_eq!(s["view"]["ply"], 1);
+    assert_eq!(entries(&dir).len(), 1, "it is archived when it ends");
+    look(&mut c, json!("end"));
+    let s = c.state();
+    assert_eq!(s["gameOver"], true);
+    assert_eq!(s["status"], texts::RESIGNED);
+}
+
+// Spec scenario "Looking is not saved"
+#[test]
+fn looking_is_not_saved_and_a_new_start_shows_the_menu() {
+    let dir = Dir::new();
+    let mut c = four_plies(&dir);
+    look(&mut c, json!(1));
+    c.shutdown();
+    drop(c);
+    let c = start(&dir);
+    let s = c.state();
+    assert_eq!(s["screen"], "menu");
+    assert_eq!(s["view"], Value::Null);
+    assert_eq!(s["fen"], c.game().fen());
+    assert_eq!(moves(&c), ["e4", "e5", "Nf3", "Nc6"]);
+    assert!(!fs::read_to_string(dir.0.join("save"))
+        .unwrap()
+        .contains("look"));
+}
+
+#[test]
+fn a_new_game_clears_the_look() {
+    let dir = Dir::new();
+    let mut c = four_plies(&dir);
+    look(&mut c, json!(1));
+    c.begin_game(Color::White, DEFAULT_STRENGTH);
+    assert_eq!(view(&c), Value::Null);
+}
+
+// Spec scenario "Lichess game", for now: looking never asks for an engine in any mode
+#[test]
+fn looking_never_starts_or_restarts_the_engine() {
+    let dir = Dir::new();
+    let mut s = settings(&dir);
+    s.engine_path = dir.0.join("no-such-engine");
+    s.engine_args = Vec::new();
+    let mut c = Controller::new(s);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    assert_eq!(c.state()["engine"], "stopped");
+    look(&mut c, json!("back"));
+    look(&mut c, json!("forward"));
+    cmd(&mut c, json!({"cmd": "restartEngine"}));
+    assert_eq!(
+        c.state()["engine"],
+        "stopped",
+        "not restarted while looking"
+    );
+    assert!(c.engine.is_none());
+    look(&mut c, json!("end"));
+    assert!(c.engine.is_none());
 }

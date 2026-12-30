@@ -142,6 +142,10 @@ fn packaged_engine(backend_dir: &std::path::Path) -> Option<PathBuf> {
 enum Screen {
     Menu,
     Offline,
+    /// The list of archived games.
+    Recent,
+    /// One archived game in the viewer.
+    Review,
 }
 
 pub struct Controller {
@@ -177,6 +181,31 @@ pub struct Controller {
     archive_failed: bool,
     /// A new game waits for the answer to `Start without keeping the old game?`.
     pending_new: Option<(Color, Strength)>,
+    /// The ply of the running game the user looks at (`Moves`); memory only, never saved. The game
+    /// goes on behind it.
+    look: Option<usize>,
+    /// The archived games, newest first, read at start and after each archive write.
+    recent: archive::Listing,
+    /// The page of the list (1 is the newest games).
+    recent_page: usize,
+    /// The text under the list after a row that could not be opened.
+    recent_notice: Option<&'static str>,
+    /// The archived game open in the viewer.
+    review: Option<Review>,
+}
+
+/// The rows of one page of `Recent games`.
+const RECENT_PAGE_SIZE: usize = 8;
+
+/// An archived game in the viewer: its positions are worked out once, when it is opened.
+struct Review {
+    entry: Entry,
+    /// `positions[i]` is the position after `i` plies.
+    positions: Vec<Chess>,
+    /// The moves in SAN, for the move list.
+    sans: Vec<String>,
+    ply: usize,
+    orientation: Color,
 }
 
 /// The connection as `watch_board` last saw it.
@@ -240,8 +269,14 @@ impl Controller {
             board_notice: None,
             archive_failed: false,
             pending_new: None,
+            look: None,
+            recent: archive::Listing::default(),
+            recent_page: 1,
+            recent_notice: None,
+            review: None,
         };
         archive::remove_leftovers(&c.settings.data_dir);
+        c.recent = archive::list(&c.settings.data_dir);
         // The crash-after-the-user's-move case: the engine's turn after a restore.
         c.settle();
         c
@@ -337,12 +372,15 @@ impl Controller {
 
     /// Write the entry of the game as it stands (an ended game, or one left behind with at least
     /// one move). `true` when it is written or there is nothing to keep.
-    fn archive_game(&self) -> bool {
+    fn archive_game(&mut self) -> bool {
         let Some(entry) = Entry::from_game(&self.game, now_secs()) else {
             return true;
         };
         match archive::store(&self.settings.data_dir, &entry) {
-            Ok(()) => true,
+            Ok(()) => {
+                self.recent = archive::list(&self.settings.data_dir);
+                true
+            }
             Err(e) => {
                 eprintln!("paperchess: archiving failed: {}", e.kind());
                 false
@@ -394,6 +432,26 @@ impl Controller {
             eprintln!("paperchess: ignored a command without `cmd`");
             return;
         };
+        // While the user looks at an earlier move, only stepping and flipping do anything: the
+        // taps, `takeBack`, `resign`, `newGame` and `menu` are not reachable on that screen.
+        if self.look.is_some() && !matches!(cmd, "state" | "look" | "flip") {
+            eprintln!("paperchess: ignored {:?} while looking back", short(cmd));
+            self.watch_board();
+            return;
+        }
+        // The list and the viewer take their own commands, and `menu`; nothing of the game.
+        if matches!(self.screen, Screen::Recent | Screen::Review)
+            && !matches!(
+                cmd,
+                "state" | "menu" | "recent" | "recentPage" | "openGame" | "look" | "flip"
+            )
+        {
+            eprintln!("paperchess: ignored {:?} outside the game", short(cmd));
+            return;
+        }
+        if cmd != "state" {
+            self.recent_notice = None;
+        }
         // The question about a new game is answered by the next command that is not a request
         // for the state; only `confirmNewGame` uses it.
         if cmd != "state" && cmd != "confirmNewGame" {
@@ -403,7 +461,13 @@ impl Controller {
             "state" => {}
             "move" => self.user_move(text("from"), text("to"), text("promotion")),
             "promote" => self.promote(text("piece")),
-            "menu" => self.screen = Screen::Menu,
+            "menu" => {
+                self.screen = Screen::Menu;
+                self.review = None;
+            }
+            "recent" => self.open_recent(),
+            "recentPage" => self.recent_page_command(command.get("page")),
+            "openGame" => self.open_game(text("id")),
             "continueGame" => self.continue_game(),
             "newGame" => self.new_game(text("colour"), command.get("strength")),
             "confirmNewGame" => {
@@ -419,7 +483,13 @@ impl Controller {
                     self.follow_with_board(Cause::Reset);
                 }
             }
-            "flip" => self.game.flip(),
+            "flip" => match self.review.as_mut() {
+                Some(r) if self.screen == Screen::Review => r.orientation = !r.orientation,
+                _ if self.screen == Screen::Offline => self.game.flip(),
+                _ => {}
+            },
+            "look" if self.screen == Screen::Review => self.review_look(command.get("to")),
+            "look" => self.look_command(command.get("to")),
             "restartEngine" => self.restart_engine(),
             "connectBoard" => {
                 self.board_notice = None;
@@ -538,6 +608,7 @@ impl Controller {
         self.board_notice = None;
         self.pending_new = None;
         self.archive_failed = false;
+        self.look = None;
         self.screen = Screen::Offline;
         self.game = Game::new(colour, strength.number());
         // A running engine starts the game over; a stopped or ended one is started fresh.
@@ -552,15 +623,134 @@ impl Controller {
         self.follow_with_board(Cause::Reset);
     }
 
-    /// Show the game screen. A board that was left alone in the menu must match the game once
-    /// before a move is read from it, unless the engine's move still waits to be made on it.
-    fn continue_game(&mut self) {
-        self.screen = Screen::Offline;
+    /// `look {to}` in the running game: `"back"` (enters, one move before the end), `"start"`,
+    /// `"forward"`, `"end"` and `"close"` (both leave), or the number of a ply. Anything else, and
+    /// a ply outside the game, changes nothing. The game, the engine and the save are not touched.
+    fn look_command(&mut self, to: Option<&Value>) {
+        if self.screen != Screen::Offline {
+            return;
+        }
+        let total = self.game.uci_moves().len();
+        let target = match (to, self.look) {
+            (Some(Value::String(s)), cur) => match (s.as_str(), cur) {
+                ("back", cur) => cur.unwrap_or(total).checked_sub(1).map(Some),
+                ("start", Some(_)) => Some(Some(0)),
+                ("forward", Some(c)) => Some(Some((c + 1).min(total))),
+                ("end" | "close", Some(_)) => Some(None),
+                _ => None,
+            },
+            (Some(n @ Value::Number(_)), _) => n
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .filter(|n| *n <= total && total > 0)
+                .map(Some),
+            _ => None,
+        };
+        match target {
+            Some(Some(ply)) => self.look = Some(ply),
+            Some(None) => self.leave_look(),
+            None => eprintln!("paperchess: ignored a `look` outside the game"),
+        }
+    }
+
+    /// `recent`: the list, from the menu (first page) or back from the viewer (the page it was
+    /// on).
+    fn open_recent(&mut self) {
+        match self.screen {
+            Screen::Menu => self.recent_page = 1,
+            Screen::Review | Screen::Recent => {}
+            Screen::Offline => return,
+        }
+        self.review = None;
+        self.recent_page = self.recent_page.clamp(1, self.recent_pages());
+        self.screen = Screen::Recent;
+    }
+
+    /// `recentPage {page}`: a page number from 1 to the last; anything else changes nothing.
+    fn recent_page_command(&mut self, page: Option<&Value>) {
+        if self.screen != Screen::Recent {
+            return;
+        }
+        let page = page
+            .and_then(Value::as_u64)
+            .and_then(|p| usize::try_from(p).ok())
+            .filter(|p| (1..=self.recent_pages()).contains(p));
+        match page {
+            Some(p) => self.recent_page = p,
+            None => eprintln!("paperchess: ignored `recentPage` outside the list"),
+        }
+    }
+
+    /// `openGame {id}`: a listed game is read again from its file, strictly. A file that has
+    /// become unreadable leaves the list, with a notice.
+    fn open_game(&mut self, id: Option<&str>) {
+        if self.screen != Screen::Recent {
+            return;
+        }
+        let Some(id) = id.filter(|id| self.recent.games.iter().any(|g| g.id == *id)) else {
+            eprintln!("paperchess: ignored `openGame` for a game that is not listed");
+            return;
+        };
+        match open_review(&self.settings.data_dir, id) {
+            Some(review) => {
+                self.review = Some(review);
+                self.screen = Screen::Review;
+            }
+            None => {
+                self.recent.games.retain(|g| g.id != id);
+                self.recent_page = self.recent_page.clamp(1, self.recent_pages());
+                self.recent_notice = Some(texts::GAME_UNREADABLE);
+            }
+        }
+    }
+
+    /// `look {to}` in the viewer: `"start"`, `"back"`, `"forward"`, `"end"` or a ply number. A
+    /// step outside the game, a ply outside it and anything else change nothing.
+    fn review_look(&mut self, to: Option<&Value>) {
+        let Some(r) = self.review.as_mut() else {
+            return;
+        };
+        let total = r.entry.moves.len();
+        let target = match to {
+            Some(Value::String(s)) => match s.as_str() {
+                "start" => Some(0),
+                "back" => r.ply.checked_sub(1),
+                "forward" => Some(r.ply + 1).filter(|p| *p <= total),
+                "end" => Some(total),
+                _ => None,
+            },
+            Some(n @ Value::Number(_)) => n
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .filter(|n| *n <= total),
+            _ => None,
+        };
+        match target {
+            Some(ply) => r.ply = ply,
+            None => eprintln!("paperchess: ignored a `look` outside the game"),
+        }
+    }
+
+    /// Back to the live position. The board has to match the game once before a move is read
+    /// from it, unless the engine's move still waits to be made on it.
+    fn leave_look(&mut self) {
+        self.look = None;
+        self.reanchor_board();
+    }
+
+    fn reanchor_board(&mut self) {
         if let Some(r) = self.recognizer.as_mut() {
             if !r.awaiting_engine_move() {
                 r.reanchor(self.game.position().board().clone());
             }
         }
+    }
+
+    /// Show the game screen. A board that was left alone in the menu must match the game once
+    /// before a move is read from it, unless the engine's move still waits to be made on it.
+    fn continue_game(&mut self) {
+        self.screen = Screen::Offline;
+        self.reanchor_board();
     }
 
     fn take_back(&mut self) {
@@ -630,8 +820,9 @@ impl Controller {
         if self.board.phase() == Phase::Connected && self.recognizer.is_none() {
             self.recognizer = Some(Recognizer::new(self.game.position().board().clone()));
         }
-        // In the menu the pieces may be set up for another game: no position is a move.
-        if self.screen == Screen::Menu {
+        // In the menu, or while looking back, the pieces may be set up for something else: no
+        // position is a move, and the lights stay as they are.
+        if self.screen != Screen::Offline || self.look.is_some() {
             return changed;
         }
         for position in positions {
@@ -776,6 +967,9 @@ impl Controller {
     }
 
     fn status_str(&self) -> Cow<'static, str> {
+        if let Some(ply) = self.look {
+            return Owned(texts::looking_at(ply, self.game.uci_moves().len()));
+        }
         if let Some(over) = self.game.status_text() {
             return Borrowed(over);
         }
@@ -811,6 +1005,9 @@ impl Controller {
     /// The notice line: at most two of a failed save, a damaged save, the USB port and the board's
     /// connection, in this order.
     fn notice_text(&self) -> String {
+        if self.look.is_some() {
+            return self.look_notice();
+        }
         let connection = match self.board.phase() {
             Phase::Connecting { .. } => Some(texts::BOARD_CONNECTING),
             _ => self.board_notice,
@@ -829,6 +1026,28 @@ impl Controller {
             .take(2)
             .collect::<Vec<_>>()
             .join(texts::NOTICE_SEPARATOR)
+    }
+
+    /// The notice line while looking back: what waits in the live game, then a failed save or
+    /// archive write (the board's own notices come back after `Close`).
+    fn look_notice(&self) -> String {
+        let waiting = if self.lights_on && self.board.phase() == Phase::Connected {
+            Some(texts::WAITING_ENGINE_MOVE)
+        } else if self.game.status() == Status::Playing && self.game.turn() == self.game.user() {
+            Some(texts::WAITING_YOUR_MOVE)
+        } else {
+            None
+        };
+        [
+            waiting,
+            self.save_failed.then_some(texts::SAVE_FAILED),
+            self.archive_failed.then_some(texts::ARCHIVE_FAILED),
+        ]
+        .into_iter()
+        .flatten()
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(texts::NOTICE_SEPARATOR)
     }
 
     /// The user can move now, and the board has matched the game. Until it has (right after connect,
@@ -866,14 +1085,137 @@ impl Controller {
 
     /// The state message (design decision 9).
     pub fn state(&self) -> Value {
+        let mut state = self.game_state();
+        let Some(map) = state.as_object_mut() else {
+            return state;
+        };
+        let screen = match self.screen {
+            Screen::Menu => "menu",
+            Screen::Offline => "offline",
+            Screen::Recent => "recent",
+            Screen::Review => "review",
+        };
+        map.insert("screen".into(), json!(screen));
+        map.insert("recentCount".into(), json!(self.recent.games.len()));
+        map.insert("recentUnreadable".into(), json!(self.recent.unreadable));
+        map.insert(
+            "recent".into(),
+            if self.screen == Screen::Recent {
+                self.recent_state()
+            } else {
+                Value::Null
+            },
+        );
+        if self.screen == Screen::Recent {
+            map.insert("notice".into(), json!(self.recent_notice.unwrap_or("")));
+        }
+        if let (Screen::Review, Some(r)) = (self.screen, &self.review) {
+            for (key, value) in self.review_fields(r) {
+                map.insert(key.into(), value);
+            }
+        }
+        state
+    }
+
+    /// What the viewer shows instead of the running game's fields.
+    fn review_fields(&self, r: &Review) -> Vec<(&'static str, Value)> {
+        let side = |c: Color| if c == Color::White { "white" } else { "black" };
+        let pos = &r.positions[r.ply];
+        let plies = r.entry.moves.len();
+        let status = if r.ply == 0 {
+            texts::START_POSITION.to_string()
+        } else if r.ply == plies {
+            texts::result_status(&r.entry.summary())
+                .map_or_else(|| texts::move_of(r.ply, plies), str::to_string)
+        } else {
+            texts::move_of(r.ply, plies)
+        };
+        let last_move = r
+            .ply
+            .checked_sub(1)
+            .and_then(|i| r.entry.moves.get(i))
+            .map(|uci| json!({ "from": uci.get(0..2), "to": uci.get(2..4) }));
+        let check = pos
+            .is_check()
+            .then(|| pos.board().king_of(pos.turn()))
+            .flatten();
+        let strength = Strength::from_number(r.entry.strength).unwrap_or(DEFAULT_STRENGTH);
+        vec![
+            ("fen", json!(fen_of(pos))),
+            ("orientation", json!(side(r.orientation))),
+            ("turn", json!(side(pos.turn()))),
+            ("userColour", json!(side(r.entry.colour.color()))),
+            ("legalMoves", json!(Vec::<String>::new())),
+            ("moves", json!(r.sans)),
+            ("lastMove", json!(last_move)),
+            ("status", json!(status)),
+            ("notice", json!("")),
+            (
+                "opponent",
+                json!(texts::opponent_played(
+                    &strength.label(),
+                    r.entry.colour.color() == Color::White
+                )),
+            ),
+            ("strength", json!(r.entry.strength)),
+            ("gameOver", json!(false)),
+            ("check", json!(check.map(|sq| sq.to_string()))),
+            ("engine", json!("idle")),
+            ("boardWait", json!("none")),
+            ("mismatchSquares", json!(Vec::<String>::new())),
+            ("promotionCorrection", Value::Null),
+            (
+                "view",
+                json!({ "kind": "archive", "ply": r.ply, "plies": plies }),
+            ),
+        ]
+    }
+
+    /// The page of the list that is shown.
+    fn recent_state(&self) -> Value {
+        let now = now_secs();
+        let pages = self.recent_pages();
+        let page = self.recent_page.clamp(1, pages);
+        let rows: Vec<Value> = self
+            .recent
+            .games
+            .iter()
+            .skip((page - 1) * RECENT_PAGE_SIZE)
+            .take(RECENT_PAGE_SIZE)
+            .map(|s| {
+                json!({
+                    "id": s.id,
+                    "title": texts::row_result(s),
+                    "detail": texts::row_detail(s, now),
+                })
+            })
+            .collect();
+        json!({
+            "count": self.recent.games.len(),
+            "page": page,
+            "pages": pages,
+            "unreadable": self.recent.unreadable,
+            "rows": rows,
+        })
+    }
+
+    fn recent_pages(&self) -> usize {
+        self.recent.games.len().div_ceil(RECENT_PAGE_SIZE).max(1)
+    }
+
+    /// The running game's fields (the menu, the game screen, and the base of the others).
+    fn game_state(&self) -> Value {
         let g = &self.game;
         let side = |c: Color| if c == Color::White { "white" } else { "black" };
         let playing = g.status() == Status::Playing;
         let thinking = g.engine() == EngineState::Thinking;
         let in_progress = playing && (!g.moves().is_empty() || thinking);
-        let last_move = g
-            .uci_moves()
-            .last()
+        let ucis = g.uci_moves();
+        let look = self.look.filter(|l| *l <= ucis.len());
+        let shown = look.unwrap_or(ucis.len());
+        let last_move = shown
+            .checked_sub(1)
+            .and_then(|i| ucis.get(i))
             .map(|uci| json!({ "from": uci.get(0..2), "to": uci.get(2..4) }));
         let opponent = texts::opponent(
             &Strength::from_number(g.strength())
@@ -881,28 +1223,25 @@ impl Controller {
                 .label(),
             g.user() == Color::White,
         );
-        let pos = g.position();
+        let pos = g.position_at(shown).unwrap_or_else(|| g.position());
         let check = pos
             .is_check()
             .then(|| pos.board().king_of(pos.turn()))
             .flatten();
         json!({
-            "screen": match self.screen {
-                Screen::Menu => "menu",
-                Screen::Offline => "offline",
-            },
-            "fen": g.fen(),
+            "fen": if look.is_some() { fen_of(pos) } else { g.fen() },
             "orientation": side(g.orientation()),
-            "turn": side(g.turn()),
+            "turn": side(pos.turn()),
             "userColour": side(g.user()),
-            "legalMoves": g.legal_uci_moves(),
+            "legalMoves": if look.is_some() { Vec::new() } else { g.legal_uci_moves() },
+            "view": look.map(|ply| json!({ "kind": "live", "ply": ply, "plies": ucis.len() })),
             "moves": g.moves(),
             "lastMove": last_move,
             "status": self.status_text(),
             "notice": self.notice_text(),
             "opponent": opponent,
             "strength": g.strength(),
-            "gameOver": !playing,
+            "gameOver": !playing && look.is_none(),
             "check": check.map(|sq| sq.to_string()),
             "engine": match g.engine() {
                 EngineState::Idle => "idle",
@@ -926,6 +1265,32 @@ impl Controller {
                 .map(|(square, piece)| json!({ "square": square, "piece": piece.to_string() })),
         })
     }
+}
+
+/// Read an archived game again from its file and work out its positions. `None` when the file
+/// is not a good entry any more.
+fn open_review(dir: &std::path::Path, id: &str) -> Option<Review> {
+    let entry = archive::load(dir, id)?;
+    let positions = entry.positions().ok()?;
+    let mut sans = Vec::with_capacity(entry.moves.len());
+    for (m, pos) in entry.moves.iter().zip(&positions) {
+        let uci: shakmaty::uci::UciMove = m.parse().ok()?;
+        let mv = uci.to_move(pos).ok()?;
+        let mut next = pos.clone();
+        sans.push(shakmaty::san::SanPlus::from_move_and_play_unchecked(&mut next, mv).to_string());
+    }
+    Some(Review {
+        ply: entry.moves.len(),
+        orientation: entry.colour.color(),
+        entry,
+        positions,
+        sans,
+    })
+}
+
+/// The FEN of a position.
+fn fen_of(pos: &Chess) -> String {
+    shakmaty::fen::Fen::from_position(pos, shakmaty::EnPassantMode::Legal).to_string()
 }
 
 fn now_secs() -> u64 {
