@@ -157,7 +157,7 @@
     "name": "Petrov's Defense",
     "eco": "C42",
     "san": ["e4", "e5", "Nf3", "Nf6"],
-    "idea": "Black mirrors White's development and meets e4 with Nf6, hitting the e-pawn in turn. It is a solid, symmetrical defense; White usually tries d4 or Nxe5 for a small edge, and Black answers calmly."
+    "idea": "Black mirrors White's development: after Nf3 hits e5, Nf6 hits the e4 pawn in turn. It is a solid, symmetrical defense; White usually tries d4 or Nxe5 for a small edge, and Black answers calmly."
   },
   {
     "id": "queens-gambit-declined",
