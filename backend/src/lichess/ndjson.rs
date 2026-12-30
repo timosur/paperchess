@@ -94,20 +94,27 @@ impl<R: Read> NdjsonReader<R> {
                 // A last line without a newline is not complete; it is dropped.
                 return Ok(Item::Closed);
             }
+            if self.idle() {
+                return Err(NetError::Idle);
+            }
             self.fill()?;
             if self.stop.load(Ordering::Relaxed) {
                 return Err(NetError::Cancelled);
             }
             if self.chunk.is_empty() && !self.eof {
                 // A timeout.
-                if let Some(limit) = self.idle_limit {
-                    if self.last_byte.elapsed() >= limit {
-                        return Err(NetError::Idle);
-                    }
+                if self.idle() {
+                    return Err(NetError::Idle);
                 }
                 return Ok(Item::Tick);
             }
         }
+    }
+
+    /// No line has ended for the idle limit.
+    fn idle(&self) -> bool {
+        self.idle_limit
+            .is_some_and(|limit| self.last_byte.elapsed() >= limit)
     }
 
     /// Read more bytes into `chunk` (replacing it; it was used up). A timeout leaves it empty.
@@ -122,7 +129,6 @@ impl<R: Read> NdjsonReader<R> {
                     return Ok(());
                 }
                 Ok(n) => {
-                    self.last_byte = Instant::now();
                     self.chunk.extend_from_slice(buf.get(..n).unwrap_or(&[]));
                     return Ok(());
                 }
@@ -161,6 +167,9 @@ impl<R: Read> NdjsonReader<R> {
             if newline.is_none() {
                 return Ok(None);
             }
+            // Only a finished line (a keepalive newline too) proves that the other end is alive:
+            // a trickle of bytes without a newline does not.
+            self.last_byte = Instant::now();
             let overflowed = std::mem::take(&mut self.overflow);
             let line = std::mem::take(&mut self.partial);
             if let Some(item) = self.classify(&line, overflowed)? {
@@ -369,6 +378,34 @@ mod tests {
         assert_eq!(r.next_item(), Ok(Item::Tick));
         std::thread::sleep(Duration::from_millis(40));
         assert_eq!(r.next_item(), Err(NetError::Idle));
+    }
+
+    /// A trickle of bytes without a newline is not life: the idle limit still trips.
+    #[test]
+    fn a_trickle_without_a_newline_still_trips_idle() {
+        let pieces: Vec<Option<Vec<u8>>> = (0..30).map(|_| Some(b"x".to_vec())).collect();
+        let mut r = NdjsonReader::new(
+            Script(VecDeque::from(pieces)),
+            Arc::new(AtomicBool::new(false)),
+            Some(Duration::from_millis(30)),
+        );
+        std::thread::sleep(Duration::from_millis(40));
+        assert_eq!(r.next_item(), Err(NetError::Idle));
+    }
+
+    /// A keepalive newline is life.
+    #[test]
+    fn a_keepalive_line_refreshes_the_idle_timer() {
+        let s = Script(VecDeque::from(vec![Some(b"\n".to_vec()), None]));
+        let mut r = NdjsonReader::new(
+            s,
+            Arc::new(AtomicBool::new(false)),
+            Some(Duration::from_millis(60)),
+        );
+        std::thread::sleep(Duration::from_millis(40));
+        assert_eq!(r.next_item(), Ok(Item::Keepalive));
+        std::thread::sleep(Duration::from_millis(40));
+        assert_eq!(r.next_item(), Ok(Item::Tick), "80 ms since start, 40 since the keepalive");
     }
 
     #[test]
