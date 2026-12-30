@@ -462,10 +462,6 @@ fn a_damaged_token_file() {
             .into_bytes(),
         ),
         (
-            "wrong version",
-            b"{\"version\":2,\"token\":\"lip_ok\",\"expires\":5}".to_vec(),
-        ),
-        (
             "unknown field",
             b"{\"version\":1,\"token\":\"lip_ok\",\"expires\":5,\"x\":1}".to_vec(),
         ),
@@ -493,6 +489,64 @@ fn a_damaged_token_file() {
     fs::write(dir.file(), good).expect("write");
     fs::set_permissions(dir.file(), fs::Permissions::from_mode(0o600)).expect("chmod");
     assert!(matches!(token::load(&dir.0), Loaded::SignedIn(_)));
+}
+
+/// A file that cannot be judged is kept and the user is not signed in: a transient error must
+/// not cost the user the sign-in.
+#[test]
+fn a_file_that_cannot_be_read_is_kept() {
+    let dir = Dir::new("unreadable");
+    let kept = |what: &str| {
+        assert!(
+            matches!(token::load(&dir.0), Loaded::Unreadable),
+            "{what}: unreadable"
+        );
+        assert!(
+            fs::symlink_metadata(dir.file()).is_ok(),
+            "{what}: the file is still there"
+        );
+    };
+    // A newer version of the file.
+    let v2 = b"{\"version\":2,\"token\":\"lip_ok\",\"expires\":5,\"more\":{}}";
+    fs::write(dir.file(), v2).expect("write");
+    kept("version 2");
+    assert_eq!(
+        fs::read(dir.file()).expect("read"),
+        v2.to_vec(),
+        "untouched"
+    );
+    fs::remove_file(dir.file()).expect("rm");
+
+    // No permission to read it (as root a mode 000 file can be read: then there is no error to see).
+    fs::write(
+        dir.file(),
+        "{\"version\":1,\"token\":\"lip_ok\",\"expires\":5}",
+    )
+    .expect("write");
+    fs::set_permissions(dir.file(), fs::Permissions::from_mode(0o000)).expect("chmod");
+    // SAFETY: `geteuid` has no preconditions.
+    if unsafe { libc::geteuid() } != 0 {
+        kept("mode 000");
+    } else {
+        eprintln!("skipped the mode 000 check: running as root");
+    }
+    fs::remove_file(dir.file()).expect("rm");
+
+    // A FIFO: opening it must not wait for a writer, and it is not a token file.
+    let c = std::ffi::CString::new(dir.file().to_str().expect("utf-8")).expect("cstring");
+    // SAFETY: `c` is a valid NUL-terminated path.
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    let started = std::time::Instant::now();
+    kept("a FIFO");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "load did not hang"
+    );
+    fs::remove_file(dir.file()).expect("rm");
+
+    // A directory in its place.
+    fs::create_dir(dir.file()).expect("dir");
+    kept("a directory");
 }
 
 #[test]

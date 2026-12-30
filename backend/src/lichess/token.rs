@@ -57,6 +57,10 @@ pub enum Loaded {
     SignedOut,
     /// The file was damaged (too big, not JSON, wrong version, a forbidden character): deleted.
     Damaged,
+    /// The file could not be read for a reason that says nothing about its content (an I/O
+    /// error, no permission, a newer version, not a regular file): it is kept, and the user is
+    /// not signed in for this run.
+    Unreadable,
 }
 
 /// Write the token file: mode `0600` from creation, through a temporary file, `fsync` and rename.
@@ -79,24 +83,33 @@ pub fn delete(dir: &Path) -> io::Result<()> {
 }
 
 /// Read the token file strictly. It is untrusted: at most 4 KiB, strict JSON, a token of the
-/// documented charset. Wide permissions are repaired (the log says so, without any content); a
-/// damaged file is deleted.
+/// documented charset. Wide permissions are repaired (the log says so, without any content).
+///
+/// A file is deleted only when its content is provably bad (a symbolic link, too big, not JSON,
+/// unknown fields, a forbidden character). A failure that says nothing about the content (no
+/// descriptors left, an I/O error, no permission, a file of a newer `version`, something that is
+/// not a regular file) is [`Loaded::Unreadable`]: the file is kept.
 pub fn load(dir: &Path) -> Loaded {
     let path = dir.join(FILE);
-    // `O_NOFOLLOW`: a symbolic link in the place of the file is damage, not a token.
+    // `O_NOFOLLOW`: a symbolic link in the place of the file is damage, not a token. `O_NONBLOCK`:
+    // opening a FIFO there must not wait for a writer.
     let mut file = match fs::OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_NOFOLLOW)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(&path)
     {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Loaded::SignedOut,
-        Err(_) => return damaged(dir),
+        Err(e) if e.raw_os_error() == Some(libc::ELOOP) => return damaged(dir),
+        Err(_) => return unreadable(),
     };
     let Ok(meta) = file.metadata() else {
-        return damaged(dir);
+        return unreadable();
     };
-    if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
+    if !meta.is_file() {
+        return unreadable();
+    }
+    if meta.len() > MAX_FILE_BYTES {
         return damaged(dir);
     }
     let mut bytes = Vec::new();
@@ -104,11 +117,24 @@ pub fn load(dir: &Path) -> Loaded {
         .take(MAX_FILE_BYTES + 1)
         .read_to_end(&mut bytes)
         .is_err()
-        || bytes.len() as u64 > MAX_FILE_BYTES
     {
+        return unreadable();
+    }
+    if bytes.len() as u64 > MAX_FILE_BYTES {
         return damaged(dir);
     }
-    let Ok(body) = serde_json::from_slice::<FileBody>(&bytes) else {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return damaged(dir);
+    };
+    // A newer version of the app wrote it: not ours to judge or delete.
+    if value
+        .get("version")
+        .and_then(serde_json::Value::as_u64)
+        .is_some_and(|v| v > 1)
+    {
+        return unreadable();
+    }
+    let Ok(body) = serde_json::from_value::<FileBody>(value) else {
         return damaged(dir);
     };
     let Some(token) = (body.version == 1)
@@ -122,7 +148,7 @@ pub fn load(dir: &Path) -> Loaded {
             .set_permissions(fs::Permissions::from_mode(0o600))
             .is_err()
         {
-            return damaged(dir);
+            return unreadable();
         }
         eprintln!("paperchess: token file permissions fixed");
     }
@@ -136,6 +162,11 @@ fn damaged(dir: &Path) -> Loaded {
     let _ = delete(dir);
     eprintln!("paperchess: token file damaged, deleted");
     Loaded::Damaged
+}
+
+fn unreadable() -> Loaded {
+    eprintln!("paperchess: token file could not be read, kept");
+    Loaded::Unreadable
 }
 
 /// The token has expired at `now` (unix seconds).

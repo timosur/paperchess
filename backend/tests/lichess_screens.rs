@@ -416,3 +416,16 @@ fn a_refused_exchange_can_be_tried_again() {
     assert_eq!(c.state()["lichess"]["phase"], "waiting");
     c.shutdown();
 }
+
+/// A token file that cannot be judged (a newer version) is kept and the menu says signed out.
+#[test]
+fn an_unreadable_token_file_means_signed_out_and_is_kept() {
+    let rig = Rig::new("unreadable");
+    let body = "{\"version\":2,\"token\":\"lip_NEW\",\"expires\":99999999999}";
+    fs::write(rig.file(), body).expect("write");
+    let mut c = rig.start();
+    send(&mut c, json!({"cmd": "lichess"}));
+    assert_eq!(c.state()["lichess"]["account"], "out");
+    assert_eq!(fs::read_to_string(rig.file()).expect("kept"), body);
+    c.shutdown();
+}

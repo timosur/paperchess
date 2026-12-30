@@ -133,7 +133,9 @@ impl Flow {
                 (Account::Expired, String::new())
             }
             Loaded::SignedIn(stored) => (Account::In { stored, name: None }, String::new()),
-            Loaded::SignedOut | Loaded::Damaged => (Account::Out, String::new()),
+            Loaded::SignedOut | Loaded::Damaged | Loaded::Unreadable => {
+                (Account::Out, String::new())
+            }
         };
         Flow {
             dir,
