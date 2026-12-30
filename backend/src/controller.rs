@@ -177,6 +177,8 @@ pub struct Controller {
     engine: Option<Engine>,
     /// The text of the damaged-save fallback, until the game changes.
     startup_notice: Option<&'static str>,
+    /// Why a lock ended (`texts::SEEK_ENDED` and the like); kept apart from the save notice.
+    lock_ended: Option<&'static str>,
     /// The last save failed; cleared by the next one that works.
     save_failed: bool,
     /// The user's last move came from the board as a queen promotion by default: the square of
@@ -267,6 +269,7 @@ impl Controller {
             screen: Screen::Menu,
             engine: None,
             startup_notice: notice,
+            lock_ended: None,
             save_failed: false,
             correction: None,
             board,
@@ -360,6 +363,7 @@ impl Controller {
     fn changed(&mut self) {
         self.correction = None;
         self.startup_notice = None;
+        self.lock_ended = None;
         // Once per game, after the move that ended it.
         match self.game.status_text() {
             Some(text) if !self.game_over_sent => {
@@ -1020,6 +1024,7 @@ impl Controller {
             locked.as_deref(),
             self.save_failed.then_some(texts::SAVE_FAILED),
             self.startup_notice,
+            self.lock_ended,
             usb,
             connection,
         ];

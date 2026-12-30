@@ -295,7 +295,7 @@ impl Controller {
         if let Err(e) = marker::delete(&self.settings.data_dir) {
             eprintln!("paperchess: deleting lichess.json failed: {}", e.kind());
         }
-        self.startup_notice = Some(match lock.marker.phase {
+        self.lock_ended = Some(match lock.marker.phase {
             Phase::Game => texts::GAME_MUST_HAVE_ENDED,
             Phase::Seeking => texts::SEEK_ENDED,
         });
@@ -340,7 +340,7 @@ impl Controller {
             .begin_lock(Marker::seeking(10, 0, false, wall_now()))
             .is_err()
         {
-            self.startup_notice = Some(texts::GAME_NOT_STARTED);
+            self.lock_ended = Some(texts::GAME_NOT_STARTED);
             self.net_changed = true;
             self.settle();
             return;

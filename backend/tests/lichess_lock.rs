@@ -800,3 +800,18 @@ fn a_full_list_without_the_game_keeps_the_lock() {
     assert_eq!(asked[0].query, "nb=50");
     c.shutdown();
 }
+
+/// saved-game: The notice of a damaged save stays when a lock ends
+#[test]
+fn the_lock_ended_text_does_not_replace_the_damaged_save_notice() {
+    let rig = Rig::new("damaged-and-lock");
+    fs::write(rig.file("save"), b"not a game").expect("save");
+    rig.game_marker(1800);
+    let mut c = rig.start();
+    assert!(!c.lichess_mode());
+    let s = c.state();
+    let notice = s["notice"].as_str().expect("notice");
+    assert!(notice.contains(texts::SAVE_DAMAGED_NEW), "{notice}");
+    assert!(notice.contains(texts::GAME_MUST_HAVE_ENDED), "{notice}");
+    c.shutdown();
+}
