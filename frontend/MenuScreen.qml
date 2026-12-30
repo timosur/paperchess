@@ -261,6 +261,20 @@ Rectangle {
         }
     }
 
+    // Opens the Lichess menu, also while a game is in progress (it stays saved as it is).
+    ScreenButton {
+        objectName: "menu-lichess"
+        x: 72
+        y: 1450
+        width: 1260
+        height: 160
+        active: menu.ready
+        label: Texts.menuPlayOnLichess
+        onClicked: menu.send({
+                "cmd": "lichess"
+            })
+    }
+
     ConfirmDialog {
         id: confirmNewGame
 
