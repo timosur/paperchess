@@ -5,7 +5,7 @@
     "name": "Italian Game",
     "eco": "C50",
     "san": ["e4", "e5", "Nf3", "Nc6", "Bc4"],
-    "idea": "The bishop lands on the active c4 square and eyes the f7 point, which only the king defends. Black usually answers with Bc5, and both sides castle early while the center is contested with d3 or c3."
+    "idea": "The bishop lands on the active c4 square and eyes the f7 point, which only the king defends. Black usually answers with Bc5 or Nf6, and both sides castle early while the center is contested with d3 or c3."
   },
   {
     "id": "ruy-lopez",
