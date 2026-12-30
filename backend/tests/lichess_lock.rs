@@ -815,3 +815,97 @@ fn the_lock_ended_text_does_not_replace_the_damaged_save_notice() {
     assert!(notice.contains(texts::GAME_MUST_HAVE_ENDED), "{notice}");
     c.shutdown();
 }
+
+fn locked_for_in_file(rig: &Rig) -> u64 {
+    let marker::Loaded::Marker(m) = marker::load(&rig.dir) else {
+        panic!("no marker");
+    };
+    m.locked_for
+}
+
+/// lichess-game: The marker is written every 5 minutes of lock time and at shutdown
+#[test]
+fn the_marker_is_written_every_five_minutes_of_lock_time() {
+    let mut rig = Rig::new("every-five");
+    rig.pending_game();
+    rig.sign_in();
+    rig.game_marker(0);
+    let mut c = rig.start();
+    let base = Instant::now();
+    let wall = now_ms();
+    let at = |secs: u64| (base + Duration::from_secs(secs), wall + secs * 1000);
+    let (m, w) = at(299);
+    c.poll_lock(m, w);
+    assert!(locked_for_in_file(&rig) < 60, "not yet written");
+    let (m, w) = at(301);
+    c.poll_lock(m, w);
+    assert!(locked_for_in_file(&rig) >= 300, "written after 5 minutes");
+    let (m, w) = at(500);
+    c.poll_lock(m, w);
+    assert!(locked_for_in_file(&rig) < 400, "not written again at once");
+    assert!(c.lichess_mode());
+    c.shutdown();
+    assert!(locked_for_in_file(&rig) >= 500, "written at shutdown");
+}
+
+/// lichess-game: A listed game is looked at again 10 minutes later
+#[test]
+fn a_listed_game_is_looked_at_again_after_ten_minutes() {
+    let mut rig = Rig::new("second-look");
+    rig.pending_game();
+    rig.sign_in();
+    rig.fake
+        .on("GET", "/api/account/playing", Reply::json(LISTED));
+    rig.game_marker(1800);
+    let mut c = rig.start();
+    until(&mut c, "the first check", |_| playing_requests(&rig) == 1);
+    std::thread::sleep(Duration::from_millis(300));
+    c.poll_net().clear();
+    let base = Instant::now();
+    let wall = now_ms();
+    c.poll_lock(base + Duration::from_secs(9 * 60), wall + 9 * 60 * 1000);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(playing_requests(&rig), 1, "9 minutes: not yet");
+    c.poll_lock(
+        base + Duration::from_secs(10 * 60 + 1),
+        wall + (10 * 60 + 1) * 1000,
+    );
+    until(&mut c, "the second check", |_| playing_requests(&rig) == 2);
+    assert!(c.lichess_mode());
+    c.shutdown();
+}
+
+/// lichess-game: The clock is behind and there is no network (the restarts)
+#[test]
+fn a_clock_that_stays_behind_ends_the_lock_after_one_limit_of_observed_time() {
+    let rig = Rig::new("behind-restarts");
+    rig.sign_in();
+    let dead = std::net::TcpListener::bind("127.0.0.1:0").expect("port");
+    let port = dead.local_addr().expect("addr").port();
+    drop(dead);
+    let mut m = Marker::game(GAME, 10, 0, false, now() + 3 * 3600);
+    m.locked_for = 100;
+    rig.marker(&m);
+    let mut seen = 100;
+    // the limit of 10+0 is 1800 s; each run observes 10 minutes
+    for _ in 0..2 {
+        let mut s = rig.settings();
+        s.lichess_url = format!("http://127.0.0.1:{port}");
+        let mut c = Controller::new(s);
+        assert!(c.lichess_mode());
+        let base = Instant::now();
+        c.poll_lock(base + Duration::from_secs(600), now_ms());
+        c.shutdown();
+        let now_seen = locked_for_in_file(&rig);
+        assert!(now_seen >= seen + 600, "{now_seen} after {seen}");
+        seen = now_seen;
+    }
+    assert!(seen < 1800, "{seen}");
+    let mut s = rig.settings();
+    s.lichess_url = format!("http://127.0.0.1:{port}");
+    let mut c = Controller::new(s);
+    c.poll_lock(Instant::now() + Duration::from_secs(600), now_ms());
+    until(&mut c, "the lock to end", |c| !c.lichess_mode());
+    assert!(!rig.file(marker::FILE).exists());
+    c.shutdown();
+}
