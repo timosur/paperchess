@@ -29,14 +29,13 @@ order (their specs are the base of the added requirements here). Task numbers ar
   `GET /api/puzzle/daily` to `lichess.org` with the bundled roots; (b) name resolution with the **libc** resolver
   and with a **first version of the own resolver** (a throwaway of about 80 lines, the real one is task 2.1);
   (c) a listener on `0.0.0.0:<port>` that prints each request line it gets and answers `Paperchess probe`, so a
-  phone on Wi-Fi and a computer on the USB cable (`http://10.11.99.1:<port>/`) can be tried. It adds the
+  phone on Wi-Fi can be tried (the USB cable is not used: board decision 2026-12-30). It adds the
   dependencies of task 1.1 (it is the first user of them; 1.1 then only keeps them). `make check` passes.
-- [ ] 0.3 **Manual: M0 — the gate.** The probe result holds only for a build made like the current `make package` (0.2); its libc-resolver result is not valid for any other build, and M0 is rerun if the release build moves to the Toltec image (open question 2 of the offline MVP). Copy the probe to the tablet (`scp`), run it, and record the result in
+- [x] 0.3 **Manual: M0 — the gate (done 2026-12-30 on a reMarkable 2, armv7 probe: libc resolution, TLS and a phone over Wi-Fi all work; see `docs/lichess-probe.md`).** The probe result holds only for a build made like the current `make package` (0.2); its libc-resolver result is not valid for any other build, and M0 is rerun if the release build moves to the Toltec image (open question 2 of the offline MVP). Copy the probe to the tablet (`scp`), run it, and record the result in
   `docs/lichess-probe.md` (the tablet's date, the TLS result, libc resolution, own resolution, the listener
-  reached from a phone over Wi-Fi, from a computer over USB). **Sections 2 (task 2.1) and 3 depend on it**, and
+  reached from a phone over Wi-Fi). **Sections 2 (task 2.1) and 3 depend on it**, and
   the plan changes as in `design.md` decision 0: libc resolution works → drop task 2.1; both resolutions fail,
-  or neither listener path works → stop and ask the board member; only one listener path works → the sign-in
-  screen shows only that address. If there is no tablet at hand, sections 1 and 2.2–2.3 can go ahead, but task
+  or the listener cannot be reached over Wi-Fi → stop and ask the board member. If there is no tablet at hand, sections 1 and 2.2–2.3 can go ahead, but task
   2.1 and section 3 wait.
 
 ## 1. Dependencies, HTTP client and the fake Lichess
@@ -71,13 +70,13 @@ order (their specs are the base of the added requirements here). Task numbers ar
 
 ## 2. Resolver and the network inbox
 
-- [ ] 2.1 (**only if M0 shows the libc resolver fails**) `lichess::resolve`: the UDP resolver of design 2
+- [x] 2.1 ~~`lichess::resolve`: the UDP resolver of design 2
   (nameservers from `/etc/resolv.conf`, A records only, 2 s timeout, 3 tries, name compression handled, response
   length and loop limits, transaction id and question checked) plugged into `ureq`'s `Resolver`; the path of
   `resolv.conf` and the port are parameters. Tests with a fake DNS server on `127.0.0.1` (UDP): `lichess-network:
   Names are resolved without the libc resolver` (a good answer, a truncated answer, a compression pointer loop, a
   wrong transaction id, no answer → error, no panic). If M0 shows libc resolution works, this task is dropped and
-  the scenario is removed from the spec in the same pull request that drops it.
+  the scenario is removed from the spec in the same pull request that drops it.~~ **Dropped: M0 2026-12-30, libc resolution works** (the scenario `Names are resolved without the libc resolver` is removed from `lichess-network`).
 - [x] 2.2 The network inbox: `Net` handle with the bounded channel (256 events and a 1 MiB byte budget), the wake
   pipe (`pipe2`, added to `wait_for`), at most 64 events handled per loop turn, generations, one-shot worker with a
   queue of 4 and priority for moves, and `Backoff` (pure, 1/2/4/8/16/30 s ±20 %, reset after 60 s up). The
@@ -106,9 +105,9 @@ order (their specs are the base of the added requirements here). Task numbers ar
   at most 4 connections on short-lived threads with eviction of the oldest connection without a complete request
   line, the 2 s deadline, the 5-minute session, `local_addr()` as the redirect host and the **pin** of the latest
   `/s/` address, the static page headers, close after the first valid callback / cancel / timeout, the UDP-connect
-  trick for the LAN address and the fixed `10.11.99.1`. Tests with a plain `TcpStream` as browser and injected clocks:
-  `lichess-auth: A phone on Wi-Fi`, `A computer on the USB cable`, `Two addresses, one callback` (127.0.0.1 and
-  127.0.0.2), `A callback on another address`, `Wrong nonce`, `The callback closes the listener`, `Slow clients do
+  trick for the LAN address (no USB address: board decision 2026-12-30). Tests with a plain `TcpStream` as browser and injected clocks:
+  `lichess-auth: A phone on Wi-Fi`, `A request on another local address`, `Two addresses, one callback` (127.0.0.1 and
+  127.0.0.2, a security test of the pin), `A callback on another address`, `Wrong nonce`, `The callback closes the listener`, `Slow clients do
   not block the callback`, `Wrong state is ignored`, `Junk requests`, `The user cancels on Lichess`, `Another error
   from Lichess`, `The session times out`, `Cancel`, `The phone is not on the same network` (the 60 s hint), `The
   listener cannot start` (an injected failing bind), `The tablet has no network address` (an injected failing
@@ -273,8 +272,8 @@ Each is done on the tablet, with the real Lichess, a phone or a board. None is r
 
 - [ ] 11.1 Manual: M1 — the packaged backend makes a TLS connection to `lichess.org` on the tablet and the sign-in screen opens a
   listener (the packaged static build, not only the probe).
-- [ ] 11.2 Manual: M2 — name resolution in the packaged static backend on the tablet (the own resolver, or libc if task 2.1 was dropped).
-- [ ] 11.3 Manual: M3 — a real sign-in from a phone on the same Wi-Fi and from a computer on the USB cable: the QR code scans from the
+- [ ] 11.2 Manual: M2 — name resolution in the packaged static backend on the tablet (libc: task 2.1 was dropped after M0).
+- [ ] 11.3 Manual: M3 — a real sign-in from a phone on the same Wi-Fi: the QR code scans from the
   e-ink screen, Lichess accepts the `http://<IP>:<port>/callback` redirect and shows the insecure-connection warning, the token
   arrives, `Signed in as <name>` is right. A phone on another network: the hint appears after 60 s. Sign out and check on
   `lichess.org/account/oauth/token` that the token is revoked.
