@@ -8,7 +8,7 @@ Names in backticks after a capability are spec scenarios. Every section from 2 t
 
 ## 2. The id of a game
 
-- [ ] 2.1 `save.rs`: optional `gameId` (16 hex characters, `serde(default)`), made at first start, new game and rematch, kept over take back; a save without one gets one on the next save; a bad id is damaged. No new dependency: 8 bytes from `/dev/urandom`, with the time and a counter as the fallback. Tests: `saved-game: A new game gets an id`, `An older save without an id`, `An id that is not valid`; a take back keeps the id; the old save fixtures still load.
+- [x] 2.1 `save.rs`: optional `gameId` (16 hex characters, `serde(default)`), made at first start, new game and rematch, kept over take back; a save without one gets one on the next save; a bad id is damaged. No new dependency: 8 bytes from `/dev/urandom`, with the time and a counter as the fallback. Tests: `saved-game: A new game gets an id`, `An older save without an id`, `An id that is not valid`; a take back keeps the id; the old save fixtures still load.
 
 ## 3. The archive store
 
