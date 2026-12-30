@@ -2987,7 +2987,7 @@ fn a_file_damaged_since_the_list_was_made_leaves_the_list_with_a_notice() {
     let s = c.state();
     assert_eq!(s["screen"], "recent");
     assert_eq!(s["notice"], texts::GAME_UNREADABLE);
-    assert_eq!(recent_ids(&c), [keep.clone()]);
+    assert_eq!(recent_ids(&c), std::slice::from_ref(&keep));
     assert_eq!(s["recentCount"], 1);
     assert!(path.exists(), "the file is not deleted");
     // The notice goes with the next command.
