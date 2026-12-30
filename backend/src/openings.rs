@@ -273,6 +273,20 @@ impl Opening {
     }
 }
 
+/// A JSON whole number as an `i64`, saturating: a number beyond the `i64` range (an unsigned
+/// 64-bit value, or a float such as `1e30`) becomes the nearest end. A fraction, `NaN` or a
+/// non-number is nothing.
+fn whole_number(v: &Value) -> Option<i64> {
+    if let Some(n) = v.as_i64() {
+        return Some(n);
+    }
+    if v.as_u64().is_some() {
+        return Some(i64::MAX);
+    }
+    let f = v.as_f64().filter(|f| f.is_finite() && f.fract() == 0.0)?;
+    Some(f as i64)
+}
+
 /// Clamps a raw step value to the line: below 0 becomes the start position, above the length the
 /// last position of the line.
 pub fn clamp_ply(ply: i64, plies: usize) -> usize {
@@ -346,7 +360,7 @@ impl Catalogue {
     /// `openingPly`: a whole number is clamped to the line; anything else changes nothing.
     pub fn set_ply(&mut self, ply: Option<&Value>) {
         let Some((i, _)) = self.open else { return };
-        let Some(n) = ply.and_then(Value::as_i64) else {
+        let Some(n) = ply.and_then(whole_number) else {
             eprintln!("paperchess: ignored a bad `openingPly`");
             return;
         };

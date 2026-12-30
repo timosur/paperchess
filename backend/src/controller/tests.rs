@@ -3532,3 +3532,26 @@ fn closing_the_app_in_the_catalogue_leaves_the_save_and_the_port_in_gadget() {
         "the next start shows the menu"
     );
 }
+
+#[test]
+fn an_opening_ply_beyond_the_integer_range_is_clamped_to_the_nearest_end() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    open_catalogue(&mut c);
+    open_row(&mut c, "italian-game");
+    step_to(&mut c, 2);
+    for (raw, want) in [
+        ("18446744073709551615", 5),
+        ("9223372036854775808", 5),
+        ("1e30", 5),
+        ("-1e30", 0),
+        ("-9223372036854775809", 0),
+    ] {
+        step_to(&mut c, 2);
+        c.handle_command(&format!(r#"{{"cmd":"openingPly","ply":{raw}}}"#));
+        assert_eq!(ply(&c), want, "{raw}");
+    }
+    step_to(&mut c, 2);
+    cmd(&mut c, json!({"cmd": "openingPly", "ply": 1.5}));
+    assert_eq!(ply(&c), 2, "a fraction changes nothing");
+}
