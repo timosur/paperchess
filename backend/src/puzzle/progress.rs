@@ -143,6 +143,17 @@ impl Progress {
     /// directory. `Err` means the caller shows `Your progress could not be saved.` and the
     /// puzzle goes on; the in-memory progress is unchanged either way.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        if self
+            .bundled
+            .iter()
+            .chain(self.mine.iter())
+            .any(|(id, _)| !valid_id(id))
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "bad puzzle id",
+            ));
+        }
         let mut text = String::from("{\"version\":1,");
         let field = |source: &str, entries: &[(String, Mark)]| {
             let mut s = format!("\"{source}\":{{");
@@ -152,8 +163,9 @@ impl Progress {
                 }
                 // Ids are `[A-Za-z0-9]{1,12}` (the file's ids); anything else cannot happen,
                 // but a quote would break the file, so it is refused at the source instead.
+                s.push('"');
                 s.push_str(id);
-                s.push_str(":\"");
+                s.push_str("\":\"");
                 s.push_str(mark.as_str());
                 s.push('"');
             }

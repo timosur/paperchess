@@ -66,7 +66,7 @@ impl Solver {
 
     /// Is the solution played to the end?
     pub fn solved(&self) -> bool {
-        self.index >= self.solution.len()
+        self.index * 2 >= self.solution.len()
     }
 
     /// The next solution move of the user (for the hint), when the puzzle is not solved.
@@ -123,3 +123,5 @@ impl Solver {
         self.index = 0;
     }
 }
+#[cfg(test)]
+mod tests;
