@@ -771,14 +771,30 @@ fn spawn(cfg: &EngineConfig) -> io::Result<(Child, ChildStdout)> {
 /// The reader thread: capped lines in, the three kinds we need out.
 fn read_lines(stdout: ChildStdout, tx: SyncSender<Msg>) {
     let mut reader = BufReader::new(stdout);
+    // Only the last `UCI_Elo` line counts, and only before `uciok`. It is held here and sent
+    // just before `uciok`, so a flood of them cannot fill the channel and push `uciok` out.
+    let mut elo_line: Option<String> = None;
+    let mut seen_uciok = false;
     loop {
         match read_line_capped(&mut reader, MAX_LINE) {
             Ok(Some(line)) => {
-                if !line.truncated && wanted(&line.text) {
+                if line.truncated || !wanted(&line.text) {
+                    continue;
+                }
+                if line.text.starts_with("option name UCI_Elo ") {
+                    if !seen_uciok {
+                        elo_line = Some(line.text);
+                    }
+                    continue;
+                }
+                let mut out = vec![line.text];
+                if out[0] == "uciok" && !seen_uciok {
+                    seen_uciok = true;
+                    out.splice(0..0, elo_line.take());
+                }
+                for text in out {
                     // Never block on a full channel; a line over capacity is dropped.
-                    if let Err(mpsc::TrySendError::Disconnected(_)) =
-                        tx.try_send(Msg::Line(line.text))
-                    {
+                    if let Err(mpsc::TrySendError::Disconnected(_)) = tx.try_send(Msg::Line(text)) {
                         return;
                     }
                 }
