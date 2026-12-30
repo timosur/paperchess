@@ -1809,3 +1809,46 @@ fn a_resigned_game_stays_over_after_a_restart_and_takes_no_move() {
     mv(&mut c, "g1", "f3");
     assert_eq!(moves(&c), ["e4", "e5"]);
 }
+
+/// saved-game: A failed offline save is still retried
+#[test]
+fn a_failed_offline_save_is_still_retried() {
+    let dir = Dir::new();
+    fs::create_dir_all(&dir.0).unwrap();
+    let blocker = dir.0.join("file");
+    fs::write(&blocker, b"x").unwrap();
+    let mut s = settings(&dir);
+    let data = blocker.join("data");
+    s.data_dir = data.clone();
+    let mut c = Controller::new(s);
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
+    // The disk comes back: the exit path writes the game, though nothing changed since.
+    fs::remove_file(&blocker).unwrap();
+    c.shutdown();
+    assert!(blocker.join("data/save").exists());
+    assert!(!c.game().moves().is_empty());
+}
+
+#[test]
+fn an_unchanged_offline_game_is_not_written_again_at_the_end() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 11);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    let before = fs::metadata(dir.0.join("save"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    c.shutdown();
+    assert_eq!(
+        fs::metadata(dir.0.join("save"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        before
+    );
+}
