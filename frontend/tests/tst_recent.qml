@@ -248,5 +248,16 @@ TestCase {
         compare(list.dirty.rows, [1]);
         compare(list.dirty.page, false);
         compare(list.dirty.newer, false);
+        compare(list.dirty.notice, false);
+        // A notice from the backend (a row that could not be opened) is marked, and only it.
+        const noticed = page(3, 2, 2, "x");
+        noticed.recent.rows[1].detail = state.recent.rows[1].detail;
+        noticed.notice = "This game could not be read.";
+        list.backend.state = noticed;
+        compare(list.dirty.notice, true);
+        compare(list.dirty.rows, []);
+        compare(list.dirty.page, false);
+        list.backend.state = noticed;
+        compare(list.dirty.notice, false);
     }
 }

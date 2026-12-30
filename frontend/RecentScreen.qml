@@ -27,12 +27,13 @@ Rectangle {
     readonly property int navTop: rowsTop + rowCount * rowHeight + 24
 
     // The areas marked for redraw by the last state message: the rows whose two lines changed
-    // (by index), and whether the page line, the message, `Newer` or `Older` changed. A page
+    // (by index), and whether the page line, the message, the notice, `Newer` or `Older` changed. A page
     // change marks only these; no full-screen refresh is asked for.
     property var dirty: ({
             "rows": [],
             "page": false,
             "message": false,
+            "notice": false,
             "newer": false,
             "older": false
         })
@@ -48,6 +49,7 @@ Rectangle {
             "rows": [],
             "page": l && l.count > 0 ? Texts.pageLine(l.page, l.pages) : "",
             "message": l && list.length === 0 ? (l.unreadable ? Texts.recentUnreadable : Texts.recentEmpty) : "",
+            "notice": l !== null && s.notice ? s.notice : "",
             "newer": l !== null && l.page > 1,
             "older": l !== null && l.page < l.pages
         };
@@ -63,6 +65,7 @@ Rectangle {
                 "rows": [0, 1, 2, 3, 4, 5, 6, 7],
                 "page": true,
                 "message": true,
+                "notice": true,
                 "newer": true,
                 "older": true
             };
@@ -76,6 +79,7 @@ Rectangle {
                 "rows": changed,
                 "page": shown.page !== now.page,
                 "message": shown.message !== now.message,
+                "notice": shown.notice !== now.notice,
                 "newer": shown.newer !== now.newer,
                 "older": shown.older !== now.older
             };
