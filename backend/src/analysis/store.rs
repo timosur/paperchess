@@ -397,3 +397,50 @@ pub fn remove_leftovers(dir: &Path) {
         }
     }
 }
+
+/// Remove the result files of games that are not in the archive: the regular files named
+/// `<16 hex>.json` in `analysis/` for which `is_archived(id)` is false, at most 200 directory
+/// entries looked at. Anything else is left alone: a directory, a link, a wrong name, a
+/// `.damaged` file. Returns how many were removed. A failing removal is ignored.
+///
+/// The caller passes the ids of the archive as it is **listed**; it must not call this when the
+/// archive could not be read (`archive::Listing::unreadable`), or every result would look like an
+/// orphan.
+pub fn remove_orphans(dir: &Path, is_archived: impl Fn(&str) -> bool) -> usize {
+    let Ok(read) = fs::read_dir(analysis_dir(dir)) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for item in read.take(MAX_ENTRIES).flatten() {
+        let name = item.file_name();
+        let Some(id) = name.to_str().and_then(|n| n.strip_suffix(EXT)) else {
+            continue;
+        };
+        let plain = fs::symlink_metadata(item.path()).is_ok_and(|m| m.is_file());
+        if is_game_id(id) && plain && !is_archived(id) && fs::remove_file(item.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// What to do at start and after the archive's pruning: delete the leftovers of a crash and the
+/// results of games that left the archive.
+pub fn clean(dir: &Path, is_archived: impl Fn(&str) -> bool) -> usize {
+    remove_leftovers(dir);
+    remove_orphans(dir, is_archived)
+}
+
+/// Write the result and say whether it worked. A failure is reported on stderr (the kind of the
+/// error only) and changes nothing else: the old file stays, the caller keeps its result in
+/// memory and shows the notice (`The analysis could not be saved.`), and nothing outside
+/// `analysis/` is ever written, so the saved game and the archive are never touched.
+pub fn write_reported(dir: &Path, file: &AnalysisFile) -> bool {
+    match write(dir, file) {
+        Ok(()) => true,
+        Err(e) => {
+            eprintln!("paperchess: saving the analysis failed: {}", e.kind());
+            false
+        }
+    }
+}

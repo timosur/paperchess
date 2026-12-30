@@ -202,3 +202,10 @@ All texts are in `texts.rs` and `Texts.js`: `Analyse`, `Stop`, `Mistakes`, `List
 - **One engine owner** costs the user a short wait ("Try again in a moment") in one rare case: viewing an archived game while the engine still plays a reply in a game in progress.
 - **The evaluation bar and the arrows cost QML work** that has to be tested without the tablet (`qmltestrunner`) and looks right only on the tablet (Manual M2, M3).
 - **Disk:** at most 50 files of ≤ 256 KiB; in practice about 6 KB each.
+
+## Notes from the implementation (round 2)
+
+- `EngineConfig::new(path, 20)` of decision 5 is `analysis_config(path)` in `engine.rs`: `Strength::Max` (`UCI_LimitStrength` false and `Skill Level` 20, since `engine-elo` replaced the level numbers).
+- `Engine::analyse(token, fen)` keeps the last exact `info` line in the reader thread (only while an analysis runs; play still drops every `info` line) and checks the best move and the line against the FEN in the engine (`analysis::uci::checked_line`) before it emits `EngineEvent::Scored`. An illegal best move and "no usable line" are both `Failure::BadMove` (no new failure kind); a game ignores `Scored` (`apply_event` returns `Dropped`).
+- A stopped analysis search has 2 s to answer `stop` (`STOP_GRACE`); then the engine is killed and `next_event` reports `Died { Hung }`. Play is unchanged.
+- `Engine::start_exclusive(cfg, Some(&mut game_engine))` kills and reaps the game's engine before the analysis engine is spawned; the controller uses it at the start of an analysis.

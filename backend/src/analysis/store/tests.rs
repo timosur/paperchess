@@ -531,3 +531,158 @@ fn nothing_is_read_from_an_entry_with_a_broken_start() {
     f.positions = vec![scored(1, "e2e4", &[])];
     assert_eq!(decode(&bytes(&json(&f)), &e), Err(Damage::BadMove));
 }
+
+const OTHER: &str = "0123456789abcdef";
+
+fn names(tmp: &Tmp) -> Vec<String> {
+    let mut v: Vec<String> = fs::read_dir(tmp.folder())
+        .unwrap()
+        .map(|d| d.unwrap().file_name().into_string().unwrap())
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn the_result_of_a_game_that_left_the_archive_is_removed() {
+    let tmp = Tmp::new();
+    tmp.put(&format!("{ID}.json"), b"{}");
+    tmp.put(&format!("{OTHER}.json"), b"{}");
+    let removed = remove_orphans(tmp.dir(), |id| id == ID);
+    assert_eq!(removed, 1);
+    assert_eq!(names(&tmp), [format!("{ID}.json")]);
+    // Nothing archived: everything goes; a second run has nothing left to do.
+    assert_eq!(remove_orphans(tmp.dir(), |_| false), 1);
+    assert_eq!(remove_orphans(tmp.dir(), |_| false), 0);
+    assert!(names(&tmp).is_empty());
+}
+
+#[test]
+fn a_folder_that_is_not_there_has_no_orphans() {
+    let tmp = Tmp::new();
+    assert_eq!(remove_orphans(tmp.dir(), |_| false), 0);
+    assert!(!tmp.dir().exists());
+}
+
+#[test]
+fn only_plain_files_named_like_a_result_are_orphans() {
+    let tmp = Tmp::new();
+    tmp.put("notes.json", b"x");
+    tmp.put("0123456789ABCDEF.json", b"x");
+    tmp.put("0123456789abcde.json", b"x");
+    tmp.put(&format!("{OTHER}.json.damaged"), b"damaged");
+    tmp.put(&format!("{OTHER}.txt"), b"x");
+    fs::create_dir(tmp.folder().join("aaaaaaaaaaaaaaaa.json")).unwrap();
+    let outside = tmp.dir().join("outside.json");
+    fs::write(&outside, b"keep").unwrap();
+    std::os::unix::fs::symlink(&outside, tmp.folder().join("bbbbbbbbbbbbbbbb.json")).unwrap();
+    let before = names(&tmp);
+    assert_eq!(remove_orphans(tmp.dir(), |_| false), 0);
+    assert_eq!(names(&tmp), before);
+    assert_eq!(fs::read(&outside).unwrap(), b"keep");
+}
+
+#[test]
+fn cleaning_removes_leftovers_and_orphans_and_keeps_the_rest() {
+    let tmp = Tmp::new();
+    tmp.put(&format!("{ID}.json"), b"{}");
+    tmp.put(&format!("{ID}.json.tmp"), b"half");
+    tmp.put(&format!("{OTHER}.json"), b"{}");
+    assert_eq!(clean(tmp.dir(), |id| id == ID), 1);
+    assert_eq!(names(&tmp), [format!("{ID}.json")]);
+}
+
+/// A data directory with a save and two archived games; returns the bytes and times of them.
+fn game_files(tmp: &Tmp) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
+    fs::create_dir_all(tmp.dir().join("games")).unwrap();
+    for (path, bytes) in [
+        ("save", &b"save"[..]),
+        ("save.prev", b"prev"),
+        ("save.damaged", b"damaged"),
+        ("games/9f2c41d07ab3e655.json", b"game"),
+        ("games/0123456789abcdef.json", b"game2"),
+    ] {
+        fs::write(tmp.dir().join(path), bytes).unwrap();
+    }
+    let mut out = Vec::new();
+    for path in [
+        "save",
+        "save.prev",
+        "save.damaged",
+        "games/9f2c41d07ab3e655.json",
+        "games/0123456789abcdef.json",
+    ] {
+        let p = tmp.dir().join(path);
+        let meta = fs::metadata(&p).unwrap();
+        out.push((p.clone(), fs::read(&p).unwrap(), meta.modified().unwrap()));
+    }
+    out
+}
+
+fn unchanged(files: &[(PathBuf, Vec<u8>, std::time::SystemTime)]) {
+    for (path, bytes, time) in files {
+        assert_eq!(&fs::read(path).unwrap(), bytes, "{path:?}");
+        assert_eq!(
+            &fs::metadata(path).unwrap().modified().unwrap(),
+            time,
+            "{path:?}"
+        );
+    }
+}
+
+#[test]
+fn the_analysis_never_changes_the_save_or_the_games() {
+    let tmp = Tmp::new();
+    let files = game_files(&tmp);
+    let f = complete_open_game();
+    assert!(write_reported(tmp.dir(), &f));
+    assert!(matches!(load(tmp.dir(), &open_game()), Loaded::Good(_)));
+    // A damaged result and an orphan sweep are no business of the games either.
+    tmp.put(&format!("{OTHER}.json"), b"{}");
+    let mut hostile = open_game();
+    hostile.id = OTHER.to_string();
+    assert_eq!(load(tmp.dir(), &hostile), Loaded::Absent);
+    clean(tmp.dir(), |_| false);
+    unchanged(&files);
+    // The folders: nothing new inside `games/`.
+    let mut listed: Vec<String> = fs::read_dir(tmp.dir().join("games"))
+        .unwrap()
+        .map(|d| d.unwrap().file_name().into_string().unwrap())
+        .collect();
+    listed.sort();
+    assert_eq!(listed, ["0123456789abcdef.json", "9f2c41d07ab3e655.json"]);
+}
+
+#[test]
+fn a_failing_write_is_reported_and_changes_nothing_else() {
+    let tmp = Tmp::new();
+    let files = game_files(&tmp);
+    let f = complete_open_game();
+    // `analysis` is a plain file: the folder cannot be made (no permission tricks: CI is root).
+    fs::write(tmp.dir().join(ANALYSIS_DIR), b"in the way").unwrap();
+    assert!(!write_reported(tmp.dir(), &f));
+    assert_eq!(
+        fs::read(tmp.dir().join(ANALYSIS_DIR)).unwrap(),
+        b"in the way"
+    );
+    unchanged(&files);
+    // The result is still in memory and fine: it is only borrowed by the write.
+    assert!(f.is_complete());
+    // Once the obstacle is gone the next write works.
+    fs::remove_file(tmp.dir().join(ANALYSIS_DIR)).unwrap();
+    assert!(write_reported(tmp.dir(), &f));
+    assert_eq!(load(tmp.dir(), &open_game()), Loaded::Good(f));
+    unchanged(&files);
+}
+
+#[test]
+fn a_failing_write_into_an_existing_folder_keeps_the_old_result() {
+    let tmp = Tmp::new();
+    let old = complete_open_game();
+    assert!(write_reported(tmp.dir(), &old));
+    fs::create_dir(tmp.folder().join(format!("{ID}.json.tmp"))).unwrap();
+    let mut newer = old.clone();
+    newer.positions.truncate(1);
+    assert!(!write_reported(tmp.dir(), &newer));
+    assert_eq!(load(tmp.dir(), &open_game()), Loaded::Good(old));
+}
