@@ -4,9 +4,19 @@
 # seconds when that is set. Its first argument, when given, is a file where it logs every
 # `setoption`, `position` and `go` line it gets. A position it does not know gets no answer at all.
 fen=""
-LOG="${1:-/dev/null}"
-# A test that checks no engine is left behind asks for its pid.
-[ -n "$FAKE_ENGINE_PIDFILE" ] && echo $$ > "$FAKE_ENGINE_PIDFILE"
+# Arguments (all optional, for tests that cannot set the environment): the log file, the pid
+# file and a delay in seconds before every answer to `go`. The environment names ENGINE_LOG,
+# ENGINE_PIDFILE (and the older FAKE_ENGINE_PIDFILE) and FAKE_ENGINE_DELAY win over them.
+LOG="${ENGINE_LOG:-${1:-/dev/null}}"
+PIDFILE="${ENGINE_PIDFILE:-${FAKE_ENGINE_PIDFILE:-$2}}"
+FAKE_ENGINE_DELAY="${FAKE_ENGINE_DELAY:-$3}"
+# A test that checks no engine is left behind asks for its pid; a normal exit or SIGTERM removes
+# the file (a SIGKILL cannot: tests then look at /proc/<pid>).
+if [ -n "$PIDFILE" ]; then
+  echo $$ > "$PIDFILE"
+  trap 'rm -f "$PIDFILE"' EXIT
+  trap 'exit 143' TERM
+fi
 while IFS= read -r line; do
   case "$line" in
     uci) echo "id name Fake"; echo uciok;;

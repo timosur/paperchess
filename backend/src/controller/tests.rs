@@ -45,6 +45,9 @@ fn settings(dir: &Dir) -> Settings {
             devfs: dir.0.join("dev"),
         },
         board_wait: Duration::from_secs(60),
+        lichess_url: crate::lichess::DEFAULT_URL.to_string(),
+        lichess: crate::lichess::LichessTimings::default(),
+        sign_in: Default::default(),
     }
 }
 
@@ -493,10 +496,11 @@ fn the_state_has_every_field_of_the_schema() {
         "gameOver",
         "check",
         "screen",
+        "lichess",
     ] {
         assert!(keys.contains(&k), "missing {k}");
     }
-    assert_eq!(keys.len(), 22);
+    assert_eq!(keys.len(), 23);
     assert!(!keys.contains(&"dirty"));
 }
 
@@ -1885,4 +1889,47 @@ fn a_save_with_an_old_level_continues_at_the_new_strength() {
             "level {old}"
         );
     }
+}
+
+/// saved-game: A failed offline save is still retried
+#[test]
+fn a_failed_offline_save_is_still_retried() {
+    let dir = Dir::new();
+    fs::create_dir_all(&dir.0).unwrap();
+    let blocker = dir.0.join("file");
+    fs::write(&blocker, b"x").unwrap();
+    let mut s = settings(&dir);
+    let data = blocker.join("data");
+    s.data_dir = data.clone();
+    let mut c = Controller::new(s);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
+    // The disk comes back: the exit path writes the game, though nothing changed since.
+    fs::remove_file(&blocker).unwrap();
+    c.shutdown();
+    assert!(blocker.join("data/save").exists());
+    assert!(!c.game().moves().is_empty());
+}
+
+#[test]
+fn an_unchanged_offline_game_is_not_written_again_at_the_end() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    let before = fs::metadata(dir.0.join("save"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    c.shutdown();
+    assert_eq!(
+        fs::metadata(dir.0.join("save"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        before
+    );
 }

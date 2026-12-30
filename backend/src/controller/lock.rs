@@ -1,0 +1,325 @@
+//! The lock of a running Lichess game: while a marker (`lichess.json`) says a game or a seek is
+//! open, the controller is in a Lichess mode, the local engine is off and the offline game and its
+//! save stay as they were (design decisions 9 and 10 of `lichess-play`). The marker is written at
+//! creation, every five minutes of lock time and at shutdown. At the limit one deadline check
+//! (`GET /api/account/playing`, 5 s) decides: a game that is still listed keeps the lock and is
+//! looked at again every 10 minutes; anything else releases it.
+
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde_json::Value;
+
+use super::{Controller, Screen};
+use crate::lichess::client::{ApiPath, NetError, Reply};
+use crate::lichess::marker::{self, LockClock, Marker, Phase};
+use crate::lichess::net::{Method, Priority, Request};
+use crate::texts;
+
+/// How long a game that is still listed keeps the lock before the next look.
+const RECHECK: Duration = Duration::from_secs(10 * 60);
+/// `GET /api/account/playing` lists the games in progress.
+const PLAYING_PATH: &str = "/api/account/playing";
+
+/// The deadline check on its way.
+pub(super) struct Check {
+    pub id: u64,
+    pub deadline: Instant,
+}
+
+/// What the deadline check found.
+pub(super) enum Outcome {
+    /// The marker's game is still listed.
+    Listed,
+    /// Not listed, an error, or a time-out: the lock cannot be confirmed.
+    Released,
+}
+
+pub(super) struct Lock {
+    pub marker: Marker,
+    pub clock: LockClock,
+    /// The monotonic time up to which the clock has counted.
+    pub counted_to: Instant,
+    /// `locked_for` at the last write of the marker.
+    pub written_at: u64,
+    pub check: Option<Check>,
+    /// A listed game is looked at again then.
+    pub recheck: Option<Instant>,
+}
+
+impl Lock {
+    pub fn new(marker: Marker, clock: LockClock, now: Instant) -> Lock {
+        Lock {
+            written_at: clock.locked_for,
+            marker,
+            clock,
+            counted_to: now,
+            check: None,
+            recheck: None,
+        }
+    }
+
+    pub fn limit(&self) -> u64 {
+        self.marker.limit()
+    }
+
+    fn reached(&self) -> bool {
+        self.clock.reached(self.limit())
+    }
+}
+
+pub fn wall_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(1, |d| d.as_secs().max(1))
+}
+
+/// Is the marker's game in the list? The answer is untrusted: anything unexpected is "no".
+fn classify(result: &Result<Reply, NetError>, game_id: Option<&str>) -> Outcome {
+    let Ok(reply) = result else {
+        return Outcome::Released;
+    };
+    if !reply.is_success() {
+        return Outcome::Released;
+    }
+    let listed = serde_json::from_slice::<Value>(&reply.body)
+        .ok()
+        .and_then(|v| {
+            v.get("nowPlaying")?
+                .as_array()?
+                .iter()
+                .any(|g| g.get("gameId").and_then(Value::as_str) == game_id && game_id.is_some())
+                .then_some(())
+        })
+        .is_some();
+    if listed {
+        Outcome::Listed
+    } else {
+        Outcome::Released
+    }
+}
+
+impl Controller {
+    /// A locking marker exists, or a seek or a game screen is open: the engine stays off and the
+    /// offline game is not touched.
+    pub fn lichess_mode(&self) -> bool {
+        self.lock.is_some() || matches!(self.screen, Screen::Seek | Screen::Game)
+    }
+
+    /// The offline game can be played and saved.
+    pub(super) fn offline_mode(&self) -> bool {
+        !self.lichess_mode()
+    }
+
+    /// Whether an engine process is running (tests, and the loop's debug assertion).
+    pub fn engine_running(&self) -> bool {
+        self.engine.is_some()
+    }
+
+    /// Start-up: read the marker. A locking marker keeps the controller out of offline mode.
+    pub(super) fn load_lock(&mut self) {
+        let marker = match marker::load(&self.settings.data_dir) {
+            marker::Loaded::Marker(m) => m,
+            marker::Loaded::None => return,
+            marker::Loaded::Damaged => {
+                eprintln!("paperchess: deleted a damaged lichess.json");
+                return;
+            }
+        };
+        let now = Instant::now();
+        let mut clock = LockClock::from_marker(&marker);
+        clock.restart(wall_now());
+        self.screen = match marker.phase {
+            Phase::Seeking => Screen::Seek,
+            Phase::Game => Screen::Game,
+        };
+        self.lock = Some(Lock::new(marker, clock, now));
+        // The clock moved at start: the next write is due after another five minutes at most.
+        self.poll_lock(now, wall_now());
+    }
+
+    /// Count the lock time that passed (whole seconds of the monotonic clock, or more when the
+    /// wall clock moved forward by more). `true` when the minutes shown changed.
+    pub(super) fn count_lock(&mut self, mono: Instant, wall: u64) -> bool {
+        let Some(lock) = self.lock.as_mut() else {
+            return false;
+        };
+        let secs = mono.saturating_duration_since(lock.counted_to).as_secs();
+        if secs == 0 {
+            return false;
+        }
+        lock.counted_to += Duration::from_secs(secs);
+        let before = marker::minutes_left(lock.limit(), lock.clock.locked_for);
+        lock.clock.advance(secs, wall);
+        before != marker::minutes_left(lock.limit(), lock.clock.locked_for)
+    }
+
+    /// Write the marker with the clock as it stands.
+    pub(super) fn write_marker(&mut self) {
+        let Some(lock) = self.lock.as_mut() else {
+            return;
+        };
+        let stamped = lock.clock.stamp(&lock.marker);
+        match marker::save(&self.settings.data_dir, &stamped) {
+            Ok(()) => lock.written_at = lock.clock.locked_for,
+            Err(e) => eprintln!("paperchess: writing lichess.json failed: {}", e.kind()),
+        }
+    }
+
+    /// Start a lock with a new marker (written at once).
+    pub(super) fn begin_lock(&mut self, marker: Marker) {
+        let clock = LockClock::from_marker(&marker);
+        self.lock = Some(Lock::new(marker, clock, Instant::now()));
+        self.write_marker();
+    }
+
+    /// One look at the lock, with the clocks as arguments (tests inject them): count the time,
+    /// write the marker when due, start the deadline check at the limit, end a check that took
+    /// too long. `true` when what the screen shows changed.
+    pub fn poll_lock(&mut self, mono: Instant, wall: u64) -> bool {
+        let timeout = self.settings.lichess.check_timeout;
+        if self.lock.is_none() {
+            return false;
+        }
+        let mut changed = self.count_lock(mono, wall);
+        let Some(lock) = self.lock.as_ref() else {
+            return changed;
+        };
+        if lock.clock.locked_for.saturating_sub(lock.written_at) >= marker::WRITE_EVERY_SECS {
+            self.write_marker();
+        }
+        let Some(lock) = self.lock.as_ref() else {
+            return changed;
+        };
+        if let Some(check) = &lock.check {
+            if mono >= check.deadline {
+                // No answer in time: it cannot be confirmed. A late answer is ignored by id.
+                self.release_lock();
+                return true;
+            }
+            return changed;
+        }
+        let due = lock.reached() && lock.recheck.is_none_or(|at| mono >= at);
+        if due {
+            changed |= self.start_check(mono, timeout);
+        }
+        changed
+    }
+
+    /// Ask `account/playing`. No token or no way to ask: the lock ends.
+    fn start_check(&mut self, mono: Instant, timeout: Duration) -> bool {
+        let token = self.flow.token().cloned();
+        let path = ApiPath::new(PLAYING_PATH).ok();
+        let id = match (token, path) {
+            (Some(token), Some(path)) => match self.ensure_net() {
+                Ok(net) => net
+                    .submit(Request {
+                        priority: Priority::Action,
+                        method: Method::Get,
+                        path,
+                        token: Some(token),
+                    })
+                    .ok(),
+                Err(_) => None,
+            },
+            _ => None,
+        };
+        match id {
+            Some(id) => {
+                if let Some(lock) = self.lock.as_mut() {
+                    lock.recheck = None;
+                    lock.check = Some(Check {
+                        id,
+                        deadline: mono + timeout,
+                    });
+                }
+                false
+            }
+            None => {
+                self.release_lock();
+                true
+            }
+        }
+    }
+
+    /// The deadline check's answer.
+    pub(super) fn finish_check(&mut self, result: &Result<Reply, NetError>) {
+        let Some(lock) = self.lock.as_mut() else {
+            return;
+        };
+        lock.check = None;
+        let game = lock.marker.game_id.as_deref();
+        let phase = lock.marker.phase;
+        // A seek that is still open is adopted in section 6; here it ends with its lock.
+        match (classify(result, game), phase) {
+            (Outcome::Listed, Phase::Game) => {
+                lock.recheck = Some(Instant::now() + RECHECK);
+                self.net_changed = true;
+            }
+            _ => self.release_lock(),
+        }
+    }
+
+    /// The lock ends: the marker goes, the start menu shows what happened, and the engine is
+    /// asked for the offline reply that was waiting.
+    pub(super) fn release_lock(&mut self) {
+        let Some(lock) = self.lock.take() else {
+            return;
+        };
+        if let Err(e) = marker::delete(&self.settings.data_dir) {
+            eprintln!("paperchess: deleting lichess.json failed: {}", e.kind());
+        }
+        self.startup_notice = Some(match lock.marker.phase {
+            Phase::Game => texts::GAME_MUST_HAVE_ENDED,
+            Phase::Seeking => texts::SEEK_ENDED,
+        });
+        self.screen = Screen::Menu;
+        self.net_changed = true;
+        self.settle();
+    }
+
+    /// The notice that offline play is off, while the lock lasts.
+    pub(super) fn lock_notice(&self) -> Option<String> {
+        let lock = self.lock.as_ref()?;
+        Some(texts::offline_locked(marker::minutes_left(
+            lock.limit(),
+            lock.clock.locked_for,
+        )))
+    }
+
+    /// When the loop has to look at the lock again.
+    pub(super) fn lock_due(&self, now: Instant) -> Option<Duration> {
+        let lock = self.lock.as_ref()?;
+        let tick = (lock.counted_to + Duration::from_secs(1)).saturating_duration_since(now);
+        let check = lock
+            .check
+            .as_ref()
+            .map(|c| c.deadline.saturating_duration_since(now));
+        Some(check.map_or(tick, |c| c.min(tick)))
+    }
+
+    /// `play` (the seek): the offline engine ends and the offline reply stays pending. The seek
+    /// itself comes with section 4.3; for now this opens the seek screen with a `seeking` marker.
+    pub(super) fn enter_seek(&mut self) {
+        if self.screen != Screen::LichessMenu || !self.flow.is_signed_in() || self.lock.is_some() {
+            return;
+        }
+        if let Some(mut engine) = self.engine.take() {
+            engine.kill();
+        }
+        self.begin_lock(Marker::seeking(10, 0, false, wall_now()));
+        self.screen = Screen::Seek;
+    }
+
+    /// `Back` from the seek screen: the marker goes and offline play comes back.
+    pub(super) fn leave_seek(&mut self) {
+        if self.screen != Screen::Seek {
+            return;
+        }
+        if let Err(e) = marker::delete(&self.settings.data_dir) {
+            eprintln!("paperchess: deleting lichess.json failed: {}", e.kind());
+        }
+        self.lock = None;
+        self.screen = Screen::LichessMenu;
+        self.settle();
+    }
+}

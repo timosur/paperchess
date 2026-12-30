@@ -67,5 +67,57 @@ pub fn board_differs(squares: &[String]) -> String {
     )
 }
 
+// ---- Lichess: the network ----
+
+/// Any failure to reach Lichess (no connection, a redirect, a refused request).
+pub const LICHESS_UNREACHABLE: &str = "Could not reach Lichess.";
+/// The TLS handshake failed because the tablet's date is outside the certificate's dates.
+pub const LICHESS_CLOCK_WRONG: &str =
+    "The tablet's date or time looks wrong. Lichess cannot be reached.";
+
+// ---- Lichess: sign-in ----
+
+pub const SIGNIN_WAITING: &str = "Waiting for you…";
+pub const SIGNIN_LOG_IN: &str = "Log in on Lichess, then tap Authorize.";
+pub const SIGNING_IN: &str = "Signing in…";
+pub const SIGNIN_DENIED: &str = "Sign-in was cancelled on Lichess.";
+pub const SIGNIN_REFUSED: &str = "Lichess refused the sign-in. Start again.";
+pub const SIGNIN_TIMED_OUT: &str = "Sign-in timed out. Start again.";
+pub const SIGNIN_NO_ADDRESS: &str =
+    "The tablet has no network address. Connect it to Wi-Fi and try again.";
+pub const SIGNIN_COULD_NOT_START: &str = "Sign-in could not start on this tablet.";
+pub const SIGNIN_NOTHING_REACHED: &str =
+    "Nothing has reached the tablet yet. Your phone must be on the same Wi-Fi as the tablet.";
+pub const SIGNIN_UNREACHABLE: &str = "Could not reach Lichess. Check the Wi-Fi and try again.";
+pub const SIGNED_IN: &str = "Signed in.";
+
+pub const SIGNED_OUT: &str = "Signed out.";
+pub const SIGNED_OUT_NOT_REVOKED: &str = "Signed out on this tablet. Lichess could not be reached to revoke the token: revoke it at lichess.org/account/oauth/token.";
+pub const TOKEN_INVALID: &str = "Your Lichess sign-in is no longer valid.";
+pub const LICHESS_MENU_SIGNED_OUT: &str =
+    "Sign in to play on Lichess. Offline play does not need an account.";
+pub const NO_CONNECTION: &str = "No connection to Lichess.";
+
+/// `Signed in as Alice`
+pub fn signed_in_as(name: &str) -> String {
+    format!("Signed in as {name}")
+}
+
+/// The status of a game screen opened by a marker at start.
+pub const RESUMING: &str = "Resuming your Lichess game…";
+/// The notice while a marker locks offline play (minutes left, rounded up to 10).
+pub fn offline_locked(minutes: u64) -> String {
+    format!("Offline play will be available again in about {minutes} min.")
+}
+pub const GAME_MUST_HAVE_ENDED: &str =
+    "This Lichess game must have ended by now. Open lichess.org to see the result.";
+pub const SEEK_ENDED: &str = "The seek ended when the app closed.";
+
+/// While Lichess has asked the app to wait (minutes, rounded up):
+/// `Lichess asked the app to wait. Trying again in about 3 min.`
+pub fn rate_limited(minutes: u64) -> String {
+    format!("Lichess asked the app to wait. Trying again in about {minutes} min.")
+}
+
 #[cfg(test)]
 mod tests;

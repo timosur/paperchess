@@ -36,6 +36,26 @@ var colourWhite = "White";
 var colourBlack = "Black";
 var colourRandom = "Random";
 var start = "Start";
+var menuPlayOnLichess = "Play on Lichess";
+
+// The Lichess menu and the sign-in screen (lichess-play, design decision 14). The status texts
+// come from the backend.
+var lichessTitle = "Lichess";
+var lichessSignIn = "Sign in to Lichess";
+var lichessSignInAgain = "Sign in again";
+var lichessPlay = "Play a game";
+var lichessPuzzles = "Puzzles";
+var lichessSignOut = "Sign out";
+var lichessBack = "Back to menu";
+var signInTitle = "Sign in to Lichess";
+var signInSteps = [
+    "1. On your phone or computer, scan the code or open the address.",
+    "2. Log in to Lichess and tap Authorize.",
+    "3. Come back to this screen."
+];
+var signInNote = "Lichess may say the connection is not secure. That is the link back to this tablet on your own network.";
+var signInWifi = "Wi-Fi:";
+var tryAgain = "Try again";
 
 // The second line of `Continue`: `Stockfish · 1800 · You play White · Move 14`.
 function continueLine(opponent, plies) {
