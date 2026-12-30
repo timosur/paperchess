@@ -233,6 +233,19 @@ TestCase {
         compare(shown, ["seekStatus", "seekTitle", "seekLine"]);
     }
 
+    // A seek that was lost and is not resolved yet (`The seek was cancelled.`) offers no choice: a
+    // new seek would replace its marker.
+    function test_a_lost_seek_that_is_not_resolved_offers_no_choice() {
+        const s = seek(H.seekInfo({
+                "phase": "locked",
+                "back": false,
+                "status": "The seek was cancelled."
+            }));
+        const shown = checkLayout(s, everything);
+        compare(shown, ["seekStatus", "seekTitle", "seekLine"]);
+        compare(H.find(s, "seekStatus").text, "The seek was cancelled.");
+    }
+
     // game-screen: Hostile state (the seek fields)
     function test_hostile_seek_fields_are_cleaned() {
         const backend = createTemporaryObject(mainComponent, testCase).children[0];

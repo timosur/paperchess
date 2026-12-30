@@ -14,8 +14,16 @@ Rectangle {
     // The last state message, or null before the first one: then the buttons do nothing.
     readonly property var gameState: backend && backend.state ? backend.state : null
     readonly property bool ready: gameState !== null
-    // The menu is shown for the screen `menu` and before the first state.
-    readonly property bool open: gameState === null || gameState.screen === "menu"
+    // The menu is shown for every screen that is not another one, and before the first state:
+    // a screen name nobody knows is the start menu too.
+    readonly property bool open: gameState === null || [
+        "offline",
+        "recent",
+        "review",
+        "lichessMenu",
+        "signIn",
+        "seek"
+    ].indexOf(gameState.screen) < 0
     readonly property bool gameOver: ready && gameState.gameOver === true
     readonly property bool inProgress: ready && gameState.gameInProgress === true
     readonly property bool hasGame: inProgress || gameOver
@@ -265,7 +273,7 @@ Rectangle {
     ScreenButton {
         objectName: "menu-lichess"
         x: 72
-        y: 1450
+        y: 1480
         width: 1260
         height: 160
         active: menu.ready

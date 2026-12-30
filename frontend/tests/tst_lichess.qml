@@ -118,7 +118,7 @@ TestCase {
                 });
             const b = H.find(menu, "menu-lichess");
             verify(b.visible);
-            compare([b.x, b.y, b.width, b.height], [72, 1450, 1260, 160]);
+            compare([b.x, b.y, b.width, b.height], [72, 1480, 1260, 160]);
             compare(b.label, "Play on Lichess");
             mouseClick(b);
             // No question, even with a game in progress; the one command is `lichess`.
