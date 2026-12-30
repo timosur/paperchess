@@ -8,6 +8,7 @@ pub mod client;
 pub mod gate;
 pub mod ndjson;
 pub mod net;
+pub mod oauth;
 
 use std::time::Duration;
 
@@ -33,6 +34,8 @@ pub struct LichessTimings {
     pub auth_session: Duration,
     /// How long a sign-in connection has to send its request line (section 3).
     pub auth_request_deadline: Duration,
+    /// After this long without any request the sign-in screen adds the "not on the same network" hint.
+    pub auth_hint_after: Duration,
 }
 
 impl Default for LichessTimings {
@@ -44,6 +47,7 @@ impl Default for LichessTimings {
             request_timeout: Duration::from_secs(20),
             auth_session: Duration::from_secs(5 * 60),
             auth_request_deadline: Duration::from_secs(2),
+            auth_hint_after: Duration::from_secs(60),
         }
     }
 }

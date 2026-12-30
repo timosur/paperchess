@@ -281,11 +281,22 @@ fn form_body(pairs: &[(&str, &str)]) -> String {
 // ---- the client ----
 
 /// What a one-shot request returned: any status that is not a redirect, with a bounded body.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Reply {
     pub status: u16,
     pub retry_after_secs: Option<u64>,
     pub body: Vec<u8>,
+}
+
+// The body is not shown: the answer of `/api/token` holds the token.
+impl std::fmt::Debug for Reply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reply")
+            .field("status", &self.status)
+            .field("retry_after_secs", &self.retry_after_secs)
+            .field("body", &format_args!("<{} bytes>", self.body.len()))
+            .finish()
+    }
 }
 
 impl Reply {

@@ -8,6 +8,7 @@ pub mod game;
 pub mod lichess;
 pub mod save;
 pub mod signals;
+pub mod store;
 pub mod texts;
 pub mod usb_role;
 
