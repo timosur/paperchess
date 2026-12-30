@@ -272,6 +272,7 @@ Each is done on the tablet, with the real Lichess, a phone or a board. None is r
 
 - [ ] 11.1 Manual: M1 — the packaged backend makes a TLS connection to `lichess.org` on the tablet and the sign-in screen opens a
   listener (the packaged static build, not only the probe).
+  On the tablet over Wi-Fi a stream opens over TLS and stays open while idle (the `Slice` timeout).
 - [ ] 11.2 Manual: M2 — name resolution in the packaged static backend on the tablet (libc: task 2.1 was dropped after M0).
 - [ ] 11.3 Manual: M3 — a real sign-in from a phone on the same Wi-Fi: the QR code scans from the
   e-ink screen, Lichess accepts the `http://<IP>:<port>/callback` redirect and shows the insecure-connection warning, the token
