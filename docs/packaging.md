@@ -18,6 +18,8 @@ backend/paperchess       the backend, built for armv7-unknown-linux-gnueabihf or
 stockfish/stockfish      Stockfish sf_19 for 32-bit ARM or AArch64, the network embedded
 stockfish/Copying.txt    the GPL-3.0 text, from the Stockfish source
 stockfish/SOURCE         tag, commit, network, build command, where the source is
+puzzles/bundled.tsv       the bundled puzzles (3,000, CC0), identical in both folders
+puzzles/SOURCE           the Lichess puzzle database, its address, the download date, CC0, how it was built
 ```
 
 `scripts/package-test.sh <folder> <arch>` asserts exactly this file list, that the manifest `id` equals
@@ -27,7 +29,7 @@ or `AppLoad`, and the licence, source-offer and credit files. `scripts/package-t
 binaries and in the build lines of `SOURCE` and `stockfish/SOURCE` (`make package` runs it).
 `scripts/package-test.sh --sources` does the part that needs no build and is part of `make check`:
 the manifest, and the ELF and pair checks on tiny static programs built with the two cross compilers,
-including that an `armv7` binary in the `aarch64` folder fails and is named.
+including that an `armv7` binary in the `aarch64` folder fails and is named, and the puzzle checks (the committed `puzzles/` files are present, have a header and puzzle lines, and name the database, address, date and CC0; an empty or missing file fails and is named). The built-folder test also compares the two puzzle files with the repository byte for byte and looks for the credit in `THIRD_PARTY.md`. The part that needs the cross toolchain (`make package`) was not run in the sandbox.
 
 The backend finds the engine by itself: with `PAPERCHESS_ENGINE` unset it uses
 `../stockfish/stockfish` from the folder of its own executable (`backend/`), if that file exists,

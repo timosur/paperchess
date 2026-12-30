@@ -160,6 +160,42 @@ check_one_net() { # the guard of package.sh reads the #define lines only
     rm -rf "$d"
 }
 
+# The bundled puzzles: the file has a header and at least one puzzle line, SOURCE names the
+# database, its address, the download date and CC0. Fails by file name.
+check_puzzles() { # folder holding bundled.tsv and SOURCE
+    d=$1
+    if [ -s "$d/bundled.tsv" ] && head -1 "$d/bundled.tsv" | grep -Eq '^#paperchess-puzzles 1 [0-9]+ [0-9]{4}-[0-9]{2}-[0-9]{2}$' \
+        && [ "$(wc -l < "$d/bundled.tsv")" -ge 2 ]; then
+        pass "$d/bundled.tsv has a header and puzzle lines"
+    else
+        fail "$d/bundled.tsv is missing or has no puzzle line"
+    fi
+    if [ -s "$d/SOURCE" ] && grep -q 'https://database.lichess.org/#puzzles' "$d/SOURCE" \
+        && grep -Eq '^Downloaded: [0-9]{4}-[0-9]{2}-[0-9]{2}$' "$d/SOURCE" && grep -q 'CC0' "$d/SOURCE"; then
+        pass "$d/SOURCE names the puzzle database, its address, the download date and CC0"
+    else
+        fail "$d/SOURCE is missing or does not name the puzzle database, address, date and CC0"
+    fi
+}
+
+check_puzzle_checks() { # the check itself, on a good, a missing and an empty fixture
+    mkdir -p "$tmp/pz-ok" "$tmp/pz-empty" "$tmp/pz-none"
+    cp puzzles/bundled.tsv puzzles/SOURCE "$tmp/pz-ok/"
+    : > "$tmp/pz-empty/bundled.tsv"; cp puzzles/SOURCE "$tmp/pz-empty/"
+    printf '#paperchess-puzzles 1 0 2026-12-30\n' > "$tmp/pz-none/bundled.tsv"; cp puzzles/SOURCE "$tmp/pz-none/"
+    out=$(check_puzzles "$tmp/pz-ok"); echo "$out" | grep -q '^FAIL' && fail "check_puzzles fails on the committed puzzle files" \
+        || pass "check_puzzles accepts the committed puzzle files"
+    for d in pz-empty pz-none; do
+        out=$(check_puzzles "$tmp/$d")
+        echo "$out" | grep -q "^FAIL: $tmp/$d/bundled.tsv " && pass "an empty puzzle file ($d) fails and is named" \
+            || fail "check_puzzles did not fail by name on $d"
+    done
+    rm -f "$tmp/pz-ok/bundled.tsv"
+    out=$(check_puzzles "$tmp/pz-ok")
+    echo "$out" | grep -q "^FAIL: $tmp/pz-ok/bundled.tsv " && pass "a missing puzzle file fails and is named" \
+        || fail "check_puzzles did not fail by name on a missing file"
+}
+
 mkdir_tmp() { tmp=$(mktemp -d "${TMPDIR:-/tmp}/paperchess-pkg.XXXXXX"); trap 'rm -rf "$tmp"' EXIT; }
 
 case "$mode" in
@@ -170,6 +206,8 @@ case "$mode" in
     check_qrc "$tmp/resources.qrc"
     check_png package/icon.png
     check_one_net
+    check_puzzle_checks
+    check_puzzles puzzles
     check_elf_checks
     [ -x backend/entry ] && pass "backend/entry is executable" || fail "backend/entry is not executable"
     head -1 backend/entry | grep -q '^#!/bin/sh$' && pass "backend/entry starts with #!/bin/sh" || fail "backend/entry shebang"
@@ -204,6 +242,8 @@ backend/paperchess
 icon.png
 licenses/LGPL-2.1.txt
 licenses/glibc-copyright.txt
+puzzles/SOURCE
+puzzles/bundled.tsv
 manifest.json
 resources.rcc
 stockfish/Copying.txt
@@ -255,6 +295,13 @@ stockfish/stockfish'
     grep -q '^Backend .*crt-static' "$pkg/SOURCE" && grep -Eq 'rustc [0-9]+\.[0-9]+\.[0-9]+' "$pkg/SOURCE" \
         && pass "SOURCE has the backend build command and the rustc version" || fail "SOURCE lacks the backend build command or rustc version"
     ! grep -q 'unknown' "$pkg/THIRD_PARTY.md" && pass "THIRD_PARTY.md has the library versions" || fail "THIRD_PARTY.md has an unknown version"
+    # The puzzles: present, with their origin, and the same bytes as the repository's.
+    check_puzzles "$pkg/puzzles"
+    cmp -s puzzles/bundled.tsv "$pkg/puzzles/bundled.tsv" && cmp -s puzzles/SOURCE "$pkg/puzzles/SOURCE" \
+        && pass "the puzzle files are the repository's, byte for byte" || fail "the puzzle files differ from the repository's"
+    for needle in "Lichess puzzle database" "https://database.lichess.org/#puzzles" "CC0" "$(sed -n 's/^Downloaded: //p' puzzles/SOURCE)"; do
+        grep -q "$needle" "$pkg/THIRD_PARTY.md" && pass "THIRD_PARTY.md names $needle" || fail "THIRD_PARTY.md lacks $needle"
+    done
     # The net is embedded: the binary holds the network, so it is far bigger than the engine code.
     size=$(wc -c < "$pkg/stockfish/stockfish")
     [ "$size" -gt 90000000 ] && pass "the engine binary embeds the network ($size bytes)" || fail "the engine binary is small ($size bytes): no embedded net?"
