@@ -1,6 +1,6 @@
 ## Why
 
-The game screen says who the opponent is in one text line and nothing else about the two sides. A player sees neither what was captured nor who is ahead, and the later Lichess game (`lichess-play`) needs a place for a rating and a clock beside each side. The button row is five or six text-only boxes in one row that fill the width whatever they hold. And the user reports that on a square where a piece can be captured a dot lies over the piece, which makes the piece hard to read.
+The game screen says who the opponent is in one text line and nothing else about the two sides. A player sees neither what was captured nor who is ahead, and the later Lichess game (`lichess-play`) needs a place for a rating and a clock beside each side. The button row is five or six text-only boxes in one row that fill the width whatever they hold.
 
 This change gives the game screen one layout that serves the game against Stockfish now and the Lichess game later: a bar above and a bar below the board for the two sides, a row of buttons with icons.
 
