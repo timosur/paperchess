@@ -19,7 +19,10 @@ use crate::texts;
 /// How long a game that is still listed keeps the lock before the next look.
 const RECHECK: Duration = Duration::from_secs(10 * 60);
 /// `GET /api/account/playing` lists the games in progress.
-const PLAYING_PATH: &str = "/api/account/playing";
+/// It lists 9 games by default and at most 50.
+const PLAYING_PATH: &str = "/api/account/playing?nb=50";
+/// A list this long may have left the game out.
+const PLAYING_MAX: usize = 50;
 
 /// The deadline check on its way.
 pub(super) struct Check {
@@ -31,6 +34,8 @@ pub(super) struct Check {
 pub(super) enum Outcome {
     /// The marker's game is still listed.
     Listed,
+    /// A full list without the game: the game may be beyond it, so nothing is confirmed.
+    Unconfirmed,
     /// Not listed, an error, or a time-out: the lock cannot be confirmed.
     Released,
 }
@@ -86,18 +91,18 @@ fn classify(result: &Result<Reply, NetError>, game_id: Option<&str>) -> Outcome 
     if !reply.is_success() {
         return Outcome::Released;
     }
-    let listed = serde_json::from_slice::<Value>(&reply.body)
-        .ok()
-        .and_then(|v| {
-            v.get("nowPlaying")?
-                .as_array()?
-                .iter()
-                .any(|g| g.get("gameId").and_then(Value::as_str) == game_id && game_id.is_some())
-                .then_some(())
-        })
-        .is_some();
+    let body = serde_json::from_slice::<Value>(&reply.body).ok();
+    let Some(games) = body.as_ref().and_then(|v| v.get("nowPlaying")?.as_array()) else {
+        return Outcome::Released;
+    };
+    let listed = game_id.is_some()
+        && games
+            .iter()
+            .any(|g| g.get("gameId").and_then(Value::as_str) == game_id);
     if listed {
         Outcome::Listed
+    } else if games.len() >= PLAYING_MAX {
+        Outcome::Unconfirmed
     } else {
         Outcome::Released
     }
@@ -267,7 +272,7 @@ impl Controller {
         let phase = lock.marker.phase;
         // A seek that is still open is adopted in section 6; here it ends with its lock.
         match (classify(result, game), phase) {
-            (Outcome::Listed, Phase::Game) => {
+            (Outcome::Listed | Outcome::Unconfirmed, Phase::Game) => {
                 lock.recheck = Some(Instant::now() + RECHECK);
                 self.net_changed = true;
             }

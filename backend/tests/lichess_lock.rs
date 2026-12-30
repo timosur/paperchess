@@ -763,3 +763,30 @@ fn a_seek_is_not_entered_when_its_marker_cannot_be_written() {
     assert!(!c.lichess_mode());
     c.shutdown();
 }
+
+/// lichess-game: A full list of games without the marker's game does not release the lock
+#[test]
+fn a_full_list_without_the_game_keeps_the_lock() {
+    let mut rig = Rig::new("full-list");
+    rig.pending_game();
+    rig.sign_in();
+    let others: Vec<Value> = (0..50)
+        .map(|i| json!({"gameId": format!("zz{i:06}")}))
+        .collect();
+    rig.fake.on(
+        "GET",
+        "/api/account/playing",
+        Reply::json(&json!({"nowPlaying": others}).to_string()),
+    );
+    rig.game_marker(1800);
+    let mut c = rig.start();
+    until(&mut c, "the check", |_| playing_requests(&rig) == 1);
+    std::thread::sleep(Duration::from_millis(300));
+    c.poll_net().clear();
+    assert!(c.lichess_mode(), "50 listed games may hide the game");
+    assert!(!c.engine_running());
+    assert!(rig.file(marker::FILE).exists());
+    let asked = rig.fake.requests_for("/api/account/playing");
+    assert_eq!(asked[0].query, "nb=50");
+    c.shutdown();
+}
