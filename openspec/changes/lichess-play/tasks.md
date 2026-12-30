@@ -147,7 +147,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
   ended`; `lichess-game: The lock limits` (table 30/80/140/70/270 min), `An old seeking marker at start`, `An expired
   game marker at start, no network`, `The first state does not wait for the check` (a fake server that answers after 5 s: the first state message arrives within 200 ms, the result follows), `The clock is behind and there is no network`, `The clock jumps forward` (the pure clock with injected times; the deadline outcome is finished in 6.2), `Time counted while the app runs`.
 - [x] 4.2 Engine rule and the save guard: `ensure_engine`/`settle`/`restart_engine`/`newGame` guarded by
-  offline mode (`Menu` or `Offline`) and no locking marker; entering `seek` or `puzzle` kills the engine and keeps the offline reply
+  offline mode (`Menu`, `Offline`, `LichessMenu` or `SignIn`) and no locking marker; entering `seek` or `puzzle` kills the engine and keeps the offline reply
   pending; leaving runs `settle()`; the startup path skips `settle()` while a locking marker exists; `shutdown()` and
   `save_now()` write only in offline mode and only when the offline game is dirty; a debug assertion in the loop.
   Extend `backend/tests/fake_engine.sh` (pid file `$ENGINE_PIDFILE`, removed by a trap; `go` lines in `$ENGINE_LOG`).

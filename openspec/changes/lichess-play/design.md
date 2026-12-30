@@ -74,8 +74,9 @@ Paper Pro Move, Paper Pure) has not been run on a device.
 ### 1. Shape: modes in the controller, one state message
 
 The controller's `Screen` (`Menu`, `Offline`, from the change `start-menu`) becomes a `Mode` and gains
-`LichessMenu`, `SignIn`, `Seek`, `Game`, `Puzzle`. **Offline mode** in this document means `Menu` or
-`Offline`: the start menu and the game against Stockfish. The offline `Game` and its save stay in the controller untouched in every mode
+`LichessMenu`, `SignIn`, `Seek`, `Game`, `Puzzle`. **Offline mode** in this document means `Menu`, `Offline`,
+`LichessMenu` or `SignIn`: the start menu, the game against Stockfish, and the two screens that only
+lead to Lichess (they hold no game and no lock). The offline `Game` and its save stay in the controller untouched in every mode
 (decision 9). The state message of `offline-mvp` stays one flat object, always complete, sent
 after every command, and gains one field and new values of another (`State.js` is extended the same way: unknown
 values replaced by safe defaults):
@@ -527,8 +528,9 @@ output for a fixed text and checks the finder patterns; `Manual:` M3 scans the r
   outside offline mode. **`shutdown()` and `save_now()` are guarded the same way** (review finding
   M-2): `Controller::shutdown()` calls `save_now()`, and `save()` rotates `save` into `save.prev`;
   both therefore write only in offline mode and only when the offline game changed since its last
-  successful save (`dirty`). In `LichessMenu`, `SignIn`, `Seek`, `Game` and `Puzzle` they write nothing to
-  `save*`, on the SIGTERM path, the terminate message and the socket-closed path alike. Tests:
+  successful save (`dirty`). In `Seek`, `Game` and `Puzzle` they write nothing to
+  `save*` (`LichessMenu` and `SignIn` are offline mode: they write as in `Menu`; `enter_seek` saves first and
+  stays in the Lichess menu when that fails), on the SIGTERM path, the terminate message and the socket-closed path alike. Tests:
   `save_untouched` (play offline moves, play a Lichess game to the end, assert the bytes and
   modification time of `save` and `save.prev` did not change) and `shutdown_in_lichess_mode`
   (close the socket and send SIGTERM in `Game` mode, same assertion).
