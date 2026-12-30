@@ -186,6 +186,12 @@ fn a_read_only_folder_fails_cleanly() {
     fs::create_dir_all(&dir).unwrap();
     let first = t.export(Kind::Game, "x", now(), b"good").unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+    if fs::write(dir.join("probe"), b"x").is_ok() {
+        // Root ignores directory permissions (CI runs as root): nothing to test here.
+        fs::remove_file(dir.join("probe")).unwrap();
+        eprintln!("skipped: the process can write into a read-only folder (root)");
+        return;
+    }
     let err = t.export(Kind::Game, "x", now(), b"again").unwrap_err();
     assert!(matches!(err, Error::Io(_)), "{err:?}");
     // No file with a second name, no leftover temporary file, and the first export is intact.
