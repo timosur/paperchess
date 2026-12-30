@@ -1,15 +1,18 @@
 #!/bin/bash
 # A fake UCI engine for the analysis tests of the controller. It answers `uci` and `isready`,
-# logs every `setoption`, `position`, `go` and `stop` line to the file named by its first
-# argument, and answers each `go` from the table in $FAKE_ANALYSIS_ANSWERS, whose lines are
-# `<fen>|<score>|<move>` (`<score>` is a number of centipawns or `mate<n>`). A position that is
-# not in the table gets no answer at all (a hang). FAKE_ENGINE_DELAY seconds pass before every
-# answer; FAKE_ANALYSIS_CRASH_AT=<n> makes it exit at the n-th `go`; FAKE_ANALYSIS_IGNORE_STOP
-# keeps it from answering `stop`. Every start appends its pid to $FAKE_ENGINE_PIDFILE.
+# and logs every `setoption`, `position`, `go` and `stop` line to the file named by its first
+# argument ($LOG). Its other settings are files next to the log, so that tests running side by
+# side do not share anything:
+#   $LOG.answers  lines `<fen>|<score>|<move>` (`<score>`: centipawns, or `mate<n>`); a position
+#                 that is not in the table gets no answer at all (a hang);
+#   $LOG.delay    seconds to wait before every answer;
+#   $LOG.crash    the number of the `go` at which the engine exits;
+#   $LOG.nostop   when it exists, `stop` is ignored;
+#   $LOG.pids     every start appends its pid.
 fen=""
 n=0
 LOG="${1:-/dev/null}"
-[ -n "$FAKE_ENGINE_PIDFILE" ] && echo $$ >> "$FAKE_ENGINE_PIDFILE"
+echo $$ >> "$LOG.pids"
 while IFS= read -r line; do
   case "$line" in
     uci) echo "id name Fake Analysis"; echo uciok;;
@@ -20,9 +23,9 @@ while IFS= read -r line; do
     go*)
       echo "$line" >> "$LOG"
       n=$((n + 1))
-      if [ -n "$FAKE_ANALYSIS_CRASH_AT" ] && [ "$n" -ge "$FAKE_ANALYSIS_CRASH_AT" ]; then exit 1; fi
-      if [ -n "$FAKE_ENGINE_DELAY" ]; then sleep "$FAKE_ENGINE_DELAY"; fi
-      answer=$(grep -F -- "$fen|" "$FAKE_ANALYSIS_ANSWERS" | head -1)
+      if [ -f "$LOG.crash" ] && [ "$n" -ge "$(cat "$LOG.crash")" ]; then exit 1; fi
+      if [ -f "$LOG.delay" ]; then sleep "$(cat "$LOG.delay")"; fi
+      answer=$(grep -F -- "$fen|" "$LOG.answers" | head -1)
       if [ -n "$answer" ]; then
         rest="${answer#*|}"; score="${rest%%|*}"; move="${rest#*|}"
         case "$score" in

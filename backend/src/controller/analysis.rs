@@ -641,3 +641,6 @@ impl Controller {
         self.end_run(RunState::Stopped, true);
     }
 }
+
+#[cfg(test)]
+mod tests;

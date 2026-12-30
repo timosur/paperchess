@@ -37,7 +37,7 @@ fn a_move(fen: &str) -> String {
         .unwrap()
         .into_position(shakmaty::CastlingMode::Standard)
         .unwrap();
-    let mv = pos.legal_moves()[0].clone();
+    let mv = pos.legal_moves()[0];
     UciMove::from_standard(mv).to_string()
 }
 
@@ -45,7 +45,13 @@ fn a_move(fen: &str) -> String {
 fn answer(run: &mut Run, cp: i32, ms: u64) -> usize {
     let req = run.next_request().expect("a request");
     let best = a_move(&req.fen);
-    assert!(run.record(req.index, Score::Cp(cp), &best, &[best.clone()], ms));
+    assert!(run.record(
+        req.index,
+        Score::Cp(cp),
+        &best,
+        std::slice::from_ref(&best),
+        ms
+    ));
     req.index
 }
 
