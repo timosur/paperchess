@@ -12,7 +12,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
 
 ## 0. Verify first (the risky facts, before any Lichess code)
 
-- [ ] 0.1 Record what was measured in planning as fixtures and tests (so a change on Lichess's side
+- [x] 0.1 Record what was measured in planning as fixtures and tests (so a change on Lichess's side
   shows up). Copy the examples of `lichess-org/api` (`doc/specs/examples/`: `board-streamBoardGameState-*`,
   `stream-gameStart*`, `stream-gameFinish*`, `puzzles-getNewPuzzle`, `board-createRealTimeSeek`) into
   `backend/tests/fixtures/lichess/`. If the sandbox may reach `lichess.org` (it was reached in planning;
@@ -24,30 +24,29 @@ order (their specs are the base of the added requirements here). Task numbers ar
   address (expects `303` to `/login`), `ftp://x/y` (expects `400`) and `javascript:alert(1)` (expects `403`), so the
   facts of design "Facts measured" can be re-checked; it is never part of `make check`. If a host is blocked, ask
   with `request_approval`, one host with the reason.
-- [ ] 0.2 A probe binary `backend/examples/lichess_probe.rs` (not shipped, built with the same toolchain, target and static flags as the current `make package` (the cross toolchain in the sandbox, not the Toltec image; `crt-static`, no other environment);  `cargo clippy --all-targets`
+- [x] 0.2 A probe binary `backend/examples/lichess_probe.rs` (not shipped, built with the same toolchain, target and static flags as the current `make package` (the cross toolchain in the sandbox, not the Toltec image; `crt-static`, no other environment);  `cargo clippy --all-targets`
   covers it in `make check`). It prints one line per check: (a) the clock (`date`) and a TLS handshake plus
   `GET /api/puzzle/daily` to `lichess.org` with the bundled roots; (b) name resolution with the **libc** resolver
   and with a **first version of the own resolver** (a throwaway of about 80 lines, the real one is task 2.1);
   (c) a listener on `0.0.0.0:<port>` that prints each request line it gets and answers `Paperchess probe`, so a
-  phone on Wi-Fi and a computer on the USB cable (`http://10.11.99.1:<port>/`) can be tried. It adds the
+  phone on Wi-Fi can be tried (the USB cable is not used: board decision 2026-12-30). It adds the
   dependencies of task 1.1 (it is the first user of them; 1.1 then only keeps them). `make check` passes.
-- [ ] 0.3 **Manual: M0 — the gate.** The probe result holds only for a build made like the current `make package` (0.2); its libc-resolver result is not valid for any other build, and M0 is rerun if the release build moves to the Toltec image (open question 2 of the offline MVP). Copy the probe to the tablet (`scp`), run it, and record the result in
+- [x] 0.3 **Manual: M0 — the gate (done 2026-12-30 on a reMarkable 2, armv7 probe: libc resolution, TLS and a phone over Wi-Fi all work; see `docs/lichess-probe.md`).** The probe result holds only for a build made like the current `make package` (0.2); its libc-resolver result is not valid for any other build, and M0 is rerun if the release build moves to the Toltec image (open question 2 of the offline MVP). Copy the probe to the tablet (`scp`), run it, and record the result in
   `docs/lichess-probe.md` (the tablet's date, the TLS result, libc resolution, own resolution, the listener
-  reached from a phone over Wi-Fi, from a computer over USB). **Sections 2 (task 2.1) and 3 depend on it**, and
+  reached from a phone over Wi-Fi). **Sections 2 (task 2.1) and 3 depend on it**, and
   the plan changes as in `design.md` decision 0: libc resolution works → drop task 2.1; both resolutions fail,
-  or neither listener path works → stop and ask the board member; only one listener path works → the sign-in
-  screen shows only that address. If there is no tablet at hand, sections 1 and 2.2–2.3 can go ahead, but task
+  or the listener cannot be reached over Wi-Fi → stop and ask the board member. If there is no tablet at hand, sections 1 and 2.2–2.3 can go ahead, but task
   2.1 and section 3 wait.
 
 ## 1. Dependencies, HTTP client and the fake Lichess
 
-- [ ] 1.1 Dependencies in `backend/Cargo.toml`: `ureq = { version = "=3.6", default-features = false,
+- [x] 1.1 Dependencies in `backend/Cargo.toml`: `ureq = { version = "=3.6", default-features = false,
   features = ["rustls-no-provider", "rustls-webpki-roots"] }`, `rustls = { version = "0.23",
   default-features = false, features = ["ring", "std", "tls12"] }`, `ring = "0.17"`, `qrcodegen = "1.8"`. A new
   `backend/src/lichess/mod.rs` with `#![deny(clippy::unwrap_used, clippy::indexing_slicing)]`. Verify
   `make check` (including the `armv7` compile), a `crt-static` release build for the tablet target with no extra
   environment variable, and record the stripped size growth in the commit message (probe: about +1.5 MB).
-- [ ] 1.2 `lichess::client` and `lichess::ndjson`: the agent (`proxy(None)`, `http_status_as_error(false)`,
+- [x] 1.2 `lichess::client` and `lichess::ndjson`: the agent (`proxy(None)`, `http_status_as_error(false)`,
   `max_redirects(0)`, bundled roots, the `ring` provider, `User-Agent`), a base fixed at construction (HTTPS, or
   `http://127.0.0.1:<port>` only) and a client API that takes **paths, never URLs**; one-shot requests with a
   256 KiB body limit; the streaming reader with a 500 ms read timeout (recognised by downcasting
@@ -60,7 +59,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
   server sees nothing), `localhost and plain http are refused` (the construction fails; a compile-level check that
   no client function takes a URL), `Wrong date on the tablet` (a unit test of the mapping), and a stream
   cancelled by the `stop` flag closes the TCP connection within 1 s (the fake server logs the close).
-- [ ] 1.3 `backend/tests/support/fake_lichess.rs` (std only): scripted routes, chunked NDJSON streams with delays
+- [x] 1.3 `backend/tests/support/fake_lichess.rs` (std only): scripted routes, chunked NDJSON streams with delays
   and keepalive lines, a pause longer than the read timeout, a drop mid-line, statuses `401`/`429` (`Retry-After`)/`500`/
   `302`, a request log (method, path, query, headers, body, close times), a `/oauth` page that returns `redirect_uri` and
   `state`, and a `/api/token` that verifies PKCE (`S256`) and the `redirect_uri`. `Settings` gets `lichess_url`
@@ -71,14 +70,14 @@ order (their specs are the base of the added requirements here). Task numbers ar
 
 ## 2. Resolver and the network inbox
 
-- [ ] 2.1 (**only if M0 shows the libc resolver fails**) `lichess::resolve`: the UDP resolver of design 2
+- [x] 2.1 ~~`lichess::resolve`: the UDP resolver of design 2
   (nameservers from `/etc/resolv.conf`, A records only, 2 s timeout, 3 tries, name compression handled, response
   length and loop limits, transaction id and question checked) plugged into `ureq`'s `Resolver`; the path of
   `resolv.conf` and the port are parameters. Tests with a fake DNS server on `127.0.0.1` (UDP): `lichess-network:
   Names are resolved without the libc resolver` (a good answer, a truncated answer, a compression pointer loop, a
   wrong transaction id, no answer → error, no panic). If M0 shows libc resolution works, this task is dropped and
-  the scenario is removed from the spec in the same pull request that drops it.
-- [ ] 2.2 The network inbox: `Net` handle with the bounded channel (256 events and a 1 MiB byte budget), the wake
+  the scenario is removed from the spec in the same pull request that drops it.~~ **Dropped: M0 2026-12-30, libc resolution works** (the scenario `Names are resolved without the libc resolver` is removed from `lichess-network`).
+- [x] 2.2 The network inbox: `Net` handle with the bounded channel (256 events and a 1 MiB byte budget), the wake
   pipe (`pipe2`, added to `wait_for`), at most 64 events handled per loop turn, generations, one-shot worker with a
   queue of 4 and priority for moves, and `Backoff` (pure, 1/2/4/8/16/30 s ±20 %, reset after 60 s up). The
   controller drains the inbox and includes the next due time in `wait()`. Nothing is created until sign-in or a
@@ -87,7 +86,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
   `Stale events are dropped`, `Requests are serial`, the `Backoff` table, and `lichess-auth: Offline start without a
   token` and `The menu alone opens nothing` (no `Net`, no extra entries in `/proc/self/task` and `/proc/self/fd`).
   The existing offline integration tests pass unchanged.
-- [ ] 2.3 The `RateGate` and the sleep detector (pure, injectable clocks): a `429` closes the gate for
+- [x] 2.3 The `RateGate` and the sleep detector (pure, injectable clocks): a `429` closes the gate for
   `max(60 s, Retry-After)` (cap 10 min, the text rounded up to minutes); wall-clock step vs monotonic step, the
   `slept` offset, suspect streams restarted after 10 s of silence. Tests: `lichess-network: Retry-After is longer`,
   `A silent connection` (an idle event stream), `The tablet sleeps mid-game and the connection is dead`, `The tablet
@@ -98,22 +97,22 @@ order (their specs are the base of the added requirements here). Task numbers ar
 
 ## 3. Sign-in (after M0)
 
-- [ ] 3.1 `lichess::oauth`: PKCE (`verifier`, `challenge` with `ring::digest`, `state`, `nonce` from `ring::rand`,
+- [x] 3.1 `lichess::oauth`: PKCE (`verifier`, `challenge` with `ring::digest`, `state`, `nonce` from `ring::rand`,
   base64url without padding, the authorize URL builder with percent-encoding), the session struct with the
   pinned address. Unit tests with known vectors (RFC 7636 appendix B for the S256 pair) and the URL's parameters
   and exact scopes (`board:play puzzle:read`).
-- [ ] 3.2 The listener (`li-auth` thread): bind `0.0.0.0:0`, the routes `/s/<nonce>` and `/callback`, size limits,
+- [x] 3.2 The listener (`li-auth` thread): bind `0.0.0.0:0`, the routes `/s/<nonce>` and `/callback`, size limits,
   at most 4 connections on short-lived threads with eviction of the oldest connection without a complete request
   line, the 2 s deadline, the 5-minute session, `local_addr()` as the redirect host and the **pin** of the latest
   `/s/` address, the static page headers, close after the first valid callback / cancel / timeout, the UDP-connect
-  trick for the LAN address and the fixed `10.11.99.1`. Tests with a plain `TcpStream` as browser and injected clocks:
-  `lichess-auth: A phone on Wi-Fi`, `A computer on the USB cable`, `Two addresses, one callback` (127.0.0.1 and
-  127.0.0.2), `A callback on another address`, `Wrong nonce`, `The callback closes the listener`, `Slow clients do
+  trick for the LAN address (no USB address: board decision 2026-12-30). Tests with a plain `TcpStream` as browser and injected clocks:
+  `lichess-auth: A phone on Wi-Fi`, `A request on another local address`, `Two addresses, one callback` (127.0.0.1 and
+  127.0.0.2, a security test of the pin), `A callback on another address`, `Wrong nonce`, `The callback closes the listener`, `Slow clients do
   not block the callback`, `Wrong state is ignored`, `Junk requests`, `The user cancels on Lichess`, `Another error
   from Lichess`, `The session times out`, `Cancel`, `The phone is not on the same network` (the 60 s hint), `The
   listener cannot start` (an injected failing bind), `The tablet has no network address` (an injected failing
   route lookup), `No second device can reach the tablet`.
-- [ ] 3.3 Token exchange, token file and account name: `POST /api/token` (with the pinned `redirect_uri`),
+- [x] 3.3 Token exchange, token file and account name: `POST /api/token` (with the pinned `redirect_uri`),
   validation of the token (charset, `Bearer`, 1024 chars), `lichess-token` written `0600` through temp + `fsync` +
   rename (shared `store.rs` helper; `save.rs` untouched), the strict loader (≤ 4 KiB, mode fix, damaged → delete),
   `expires`, `GET /api/account` for the name (a failure keeps the token and shows `Signed in.`). Tests: `lichess-auth:
@@ -121,20 +120,20 @@ order (their specs are the base of the added requirements here). Task numbers ar
   exchange fails`, `The name cannot be fetched`, `PKCE is verified by the fake server`, `A token file with wide
   permissions`, `A damaged token file`, and **`The token never leaks`** (run the backend as a subprocess with a
   canary token through 401/429/500/dropped connection/bad JSON, grep its stderr and the data directory).
-- [ ] 3.4 Sign-out, expiry and revocation without a game: `DELETE /api/token`, file deleted in every case, `401`
+- [x] 3.4 Sign-out, expiry and revocation without a game: `DELETE /api/token`, file deleted in every case, `401`
   handling (streams stopped, token file kept), the `expires` check at start. Tests: `lichess-auth: Sign-out with a
   connection`, `Sign-out without a connection`, `The token expired`. (`Sign-out during a game` and `The token is
   revoked during a game` need a game: tested in 6.3.)
-- [ ] 3.5 QR: `lichess::qr` builds the matrix as rows of `0`/`1` from `qrcodegen` with `minversion = maxversion = 4`
+- [x] 3.5 QR: `lichess::qr` builds the matrix as rows of `0`/`1` from `qrcodegen` with `minversion = maxversion = 4`
   and error correction M; an error if the text does not fit. Tests: size 33 for the longest possible text
   (`http://255.255.255.255:65535/s/` + 22 characters = 53 bytes) and for a short one, the matrix equals
   `qrcodegen`'s, finder patterns present, a 70-byte text is an error (no panic).
-- [ ] 3.6 State message and texts: the `lichess` field and the new values of `screen` (lichessMenu, signIn), the commands `lichess`, `lichessBack`,
+- [x] 3.6 State message and texts: the `lichess` field and the new values of `screen` (lichessMenu, signIn), the commands `lichess`, `lichessBack`,
   `signIn`, `signInCancel`, `signOut`; `texts.rs` constants for every text of design 14 (menu, sign-in, token,
   rate-limit); `Mode` in the controller with the offline paths unchanged. Tests: every text constant equals its spec
   string, `lichess-auth: The sign-in screen` (state contents), `lichess-network: Rate limited…` text rounding (`about 1
   min`, `about 3 min`), `lichess-auth: The sign-in screen` with `Cancel` returning to the menu.
-- [ ] 3.7 Frontend: `State.js` accepts the new `screen` values and `lichess` (bounds: 33 rows of 33 chars, 300-char texts, known
+- [x] 3.7 Frontend: `State.js` accepts the new `screen` values and `lichess` (bounds: 33 rows of 33 chars, 300-char texts, known
   phases only), `LichessMenu.qml`, `SignInScreen.qml` with `Qr.js` (runs of dark modules → `Rectangle`s, 14 px per
   module, 4-module margin), the `Play on Lichess` button in `MenuScreen.qml` (`Texts.js` strings). QML tests with the
   `FakeBackend`: `start-menu: The Lichess button`, `No connection from the button`, `game-screen: Back to the start menu`, `A screen is chosen by the backend`, `The QR code`, `Hostile state`,
@@ -142,13 +141,13 @@ order (their specs are the base of the added requirements here). Task numbers ar
 
 ## 4. Event stream, seek, marker, engine rule
 
-- [ ] 4.1 The marker `lichess.json` (`store.rs` write, strict loader): `seeking` and `game` phases with `time`,
+- [x] 4.1 The marker `lichess.json` (`store.rs` write, strict loader): `seeking` and `game` phases with `time`,
   `increment`, `rated`, `startedAt`, `lockedFor`, `seenAt`; the pure `lock_limit` and `LockClock` (`advance(mono, wall)`, `restart(now)`, written at creation, every 5 minutes of lock time and at shutdown); the start-up rule (a locking marker keeps the controller out of offline mode; at the limit one `account/playing` deadline check with a 5 s timeout decides, see 6.2). Tests:
   `saved-game: The marker follows the game`, `A damaged marker`, `A crash while writing the marker`, `A lock that has
   ended`; `lichess-game: The lock limits` (table 30/80/140/70/270 min), `An old seeking marker at start`, `An expired
   game marker at start, no network`, `The first state does not wait for the check` (a fake server that answers after 5 s: the first state message arrives within 200 ms, the result follows), `The clock is behind and there is no network`, `The clock jumps forward` (the pure clock with injected times; the deadline outcome is finished in 6.2), `Time counted while the app runs`.
-- [ ] 4.2 Engine rule and the save guard: `ensure_engine`/`settle`/`restart_engine`/`newGame` guarded by
-  offline mode (`Menu` or `Offline`) and no locking marker; entering `seek` or `puzzle` kills the engine and keeps the offline reply
+- [x] 4.2 Engine rule and the save guard: `ensure_engine`/`settle`/`restart_engine`/`newGame` guarded by
+  offline mode (`Menu`, `Offline`, `LichessMenu` or `SignIn`) and no locking marker; entering `seek` or `puzzle` kills the engine and keeps the offline reply
   pending; leaving runs `settle()`; the startup path skips `settle()` while a locking marker exists; `shutdown()` and
   `save_now()` write only in offline mode and only when the offline game is dirty; a debug assertion in the loop.
   Extend `backend/tests/fake_engine.sh` (pid file `$ENGINE_PIDFILE`, removed by a trap; `go` lines in `$ENGINE_LOG`).
@@ -273,8 +272,9 @@ Each is done on the tablet, with the real Lichess, a phone or a board. None is r
 
 - [ ] 11.1 Manual: M1 — the packaged backend makes a TLS connection to `lichess.org` on the tablet and the sign-in screen opens a
   listener (the packaged static build, not only the probe).
-- [ ] 11.2 Manual: M2 — name resolution in the packaged static backend on the tablet (the own resolver, or libc if task 2.1 was dropped).
-- [ ] 11.3 Manual: M3 — a real sign-in from a phone on the same Wi-Fi and from a computer on the USB cable: the QR code scans from the
+  On the tablet over Wi-Fi a stream opens over TLS and stays open while idle (the `Slice` timeout).
+- [ ] 11.2 Manual: M2 — name resolution in the packaged static backend on the tablet (libc: task 2.1 was dropped after M0).
+- [ ] 11.3 Manual: M3 — a real sign-in from a phone on the same Wi-Fi: the QR code scans from the
   e-ink screen, Lichess accepts the `http://<IP>:<port>/callback` redirect and shows the insecure-connection warning, the token
   arrives, `Signed in as <name>` is right. A phone on another network: the hint appears after 60 s. Sign out and check on
   `lichess.org/account/oauth/token` that the token is revoked.

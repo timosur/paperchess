@@ -277,6 +277,11 @@ A `game` marker SHALL lock offline play and the engine until the server confirms
 - **WHEN** the app starts with a `seeking` marker whose lock time is over 25 minutes, with no network
 - **THEN** one `account/playing` request fails, the marker is deleted, the start menu is shown with `The seek ended when the app closed.`, and the engine may run
 
+#### Scenario: The marker cannot be written
+
+- **WHEN** a seek starts and `lichess.json` cannot be written
+- **THEN** no lock is set, the Lichess menu stays and the notice reads `The game could not be started: the tablet could not save its state.`
+
 #### Scenario: The first state does not wait for the check
 
 - **WHEN** the app starts with a `game` marker and the `account/playing` check takes 5 s

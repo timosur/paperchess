@@ -204,6 +204,7 @@ backend/paperchess
 icon.png
 licenses/LGPL-2.1.txt
 licenses/glibc-copyright.txt
+licenses/rust-crates.txt
 manifest.json
 resources.rcc
 stockfish/Copying.txt
@@ -246,12 +247,23 @@ stockfish/stockfish'
     grep -Eq '^Commit +[0-9a-f]{40}(-dirty)?$' "$pkg/SOURCE" && grep -q '^Repository  *https://' "$pkg/SOURCE" \
         && pass "SOURCE names the repository and the commit" || fail "SOURCE does not name the repository and a commit"
     for needle in glibc LGPL-2.1 libstdc++ libgcc "Runtime Library Exception" "apt-get source" \
+        ureq rustls rustls-webpki ring webpki-roots untrusted subtle qrcodegen shakmaty "CDLA-Permissive-2.0" "BSD-3-Clause" "Apache-2.0 AND ISC" "no OpenSSL or SSLeay" licenses/rust-crates.txt \
         "Colin M.L. Burnett" cburnett "https://github.com/lichess-org/lila" 63d3e5025b18497003f2590959d7f00e48ebbd89 "GPL-2.0-or-later"; do
         grep -q "$needle" "$pkg/THIRD_PARTY.md" && pass "THIRD_PARTY.md names $needle" || fail "THIRD_PARTY.md lacks $needle"
     done
     cmp -s /usr/share/common-licenses/LGPL-2.1 "$pkg/licenses/LGPL-2.1.txt" && grep -q "GNU LESSER GENERAL PUBLIC LICENSE" "$pkg/licenses/LGPL-2.1.txt" \
         && pass "licenses/LGPL-2.1.txt is the full LGPL-2.1 text" || fail "licenses/LGPL-2.1.txt is missing or not the LGPL-2.1 text"
     grep -qi copyright "$pkg/licenses/glibc-copyright.txt" && pass "licenses/glibc-copyright.txt is present" || fail "licenses/glibc-copyright.txt is missing"
+    # The licence texts of the Rust crates: every crate of the lockfile that is linked, and the texts
+    # that their licences ask to be kept (ISC, BSD-3-Clause, MIT, Apache-2.0, CDLA-Permissive-2.0).
+    rc=$pkg/licenses/rust-crates.txt
+    for crate in ureq ureq-proto rustls rustls-webpki rustls-pki-types ring webpki-roots untrusted subtle qrcodegen zeroize shakmaty serde serde_json libc; do
+        grep -q "^########## $crate " "$rc" && pass "rust-crates.txt has $crate" || fail "rust-crates.txt lacks $crate"
+    done
+    for needle in 'Permission to use, copy, modify, and/or distribute this software for any' 'Redistribution and use in source and binary forms' 'Permission is hereby granted, free of charge' 'Apache License' 'Community Data License Agreement'; do
+        grep -q "$needle" "$rc" && pass "rust-crates.txt has the text: $needle" || fail "rust-crates.txt lacks the text: $needle"
+    done
+    ! grep -qi 'ssleay\|openssl license' "$rc" && pass "rust-crates.txt holds no OpenSSL/SSLeay licence text" || fail "rust-crates.txt holds OpenSSL/SSLeay text: check ring's licence"
     grep -q '^Backend .*crt-static' "$pkg/SOURCE" && grep -Eq 'rustc [0-9]+\.[0-9]+\.[0-9]+' "$pkg/SOURCE" \
         && pass "SOURCE has the backend build command and the rustc version" || fail "SOURCE lacks the backend build command or rustc version"
     ! grep -q 'unknown' "$pkg/THIRD_PARTY.md" && pass "THIRD_PARTY.md has the library versions" || fail "THIRD_PARTY.md has an unknown version"
