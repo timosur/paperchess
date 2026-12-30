@@ -155,7 +155,7 @@ The app SHALL write the result to `analysis/<game id>.json` in the data director
 
 ### Requirement: A result is used only if it matches
 
-A result SHALL be used only if its version, depth, time per position and a digest of the game's start position and moves match. A result that does not match, is damaged or is too large SHALL be ignored, kept once as `<id>.json.damaged`, and SHALL NOT mark any move.
+A result SHALL be used only if its version, depth, time per position and a digest of the game's start position and moves match. A result that does not match SHALL be ignored and replaced by the next analysis; one that is damaged or too large SHALL be ignored and kept once as `<id>.json.damaged`. Neither SHALL mark any move.
 
 #### Scenario: Stale or other settings
 
