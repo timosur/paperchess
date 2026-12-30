@@ -3216,3 +3216,41 @@ fn a_game_that_ends_is_in_the_list_without_reading_the_folder_again() {
     open_list(&mut c);
     assert_eq!(c.state()["recent"]["rows"][0]["title"], "You resigned");
 }
+
+// Review R1: an older entry of the same game is not "the game is archived"
+#[test]
+fn a_stale_entry_of_the_same_game_is_replaced_at_the_next_new_game_after_a_restart() {
+    let dir = Dir::new();
+    let id;
+    {
+        let mut c = start(&dir);
+        c.game = mate_game(Color::White);
+        id = c.game.id().to_string();
+        mv(&mut c, "a1", "a8");
+        assert_eq!(entries(&dir)[0].reason, archive::Reason::Checkmate);
+        cmd(&mut c, json!({"cmd": "takeBack"}));
+        // The next write fails: a directory sits where the temporary file goes.
+        let tmp = dir.0.join("games").join(format!("{id}.json.tmp"));
+        fs::create_dir(&tmp).unwrap();
+        cmd(&mut c, json!({"cmd": "resign"}));
+        assert_eq!(c.state()["notice"], texts::ARCHIVE_FAILED);
+        fs::remove_dir(&tmp).unwrap();
+    }
+    assert_eq!(
+        entries(&dir)[0].reason,
+        archive::Reason::Checkmate,
+        "still the old entry"
+    );
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    let all = entries(&dir);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].id, id);
+    assert_eq!(
+        all[0].reason,
+        archive::Reason::Resigned,
+        "the newer result is kept"
+    );
+    assert!(all[0].moves.is_empty());
+    assert_eq!(c.state()["keepFailed"], false);
+}

@@ -588,19 +588,32 @@ impl Controller {
 
     /// The old game goes into the archive before a new one replaces it: an ended game that is
     /// not there yet (its write failed, or the app died first), or one in progress with at least
-    /// one move (`Not finished`). A game that ended and was archived writes nothing.
+    /// one move (`Not finished`). A game that ended and whose entry says the same writes nothing.
     /// `false` when the entry could not be written.
     fn keep_old_game(&mut self) -> bool {
         let ended = self.game.status() != Status::Playing;
-        let there = ended
-            && !self.archive_failed
-            && archive::load(&self.settings.data_dir, self.game.id()).is_some();
+        // Only an entry that says what the game says counts: an older one of the same game (before
+        // a take back) does not.
+        let there = ended && !self.archive_failed && self.stored_entry_matches_game();
         if there || self.archive_game() {
             self.archive_failed = false;
             return true;
         }
         self.archive_failed = true;
         false
+    }
+
+    /// The archive holds an entry of this game with the same moves, result and reason.
+    fn stored_entry_matches_game(&self) -> bool {
+        let (Some(mut mine), Some(mut stored)) = (
+            Entry::from_game(&self.game, 0),
+            archive::load(&self.settings.data_dir, self.game.id()),
+        ) else {
+            return false;
+        };
+        stored.ended_at = 0;
+        mine.ended_at = 0;
+        mine == stored
     }
 
     /// Replace the game by a new one.
