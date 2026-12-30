@@ -31,8 +31,8 @@ While a game is in progress the menu SHALL show a `Continue` button that names t
 
 #### Scenario: Continue
 
-- **WHEN** the saved game is against Stockfish at `Normal`, the user plays White, and 26 half-moves were played
-- **THEN** the button reads `Continue` and `Stockfish · Normal · You play White · Move 14`, and tapping it shows the game screen with that game
+- **WHEN** the saved game is against Stockfish at `1800`, the user plays White, and 26 half-moves were played
+- **THEN** the button reads `Continue` and `Stockfish · 1800 · You play White · Move 14`, and tapping it shows the game screen with that game
 
 #### Scenario: A finished game
 
@@ -80,12 +80,17 @@ The menu SHALL offer `Screen` and `Chessnut Air` under `Play on`. `Screen` SHALL
 
 ### Requirement: A new game is started from the menu
 
-Under `New game against Stockfish` the menu SHALL offer `White`, `Black` and `Random`, the strengths `Gentle`, `Easy`, `Normal`, `Strong` and `Max`, and `Start`. One colour and one strength SHALL always be chosen. `Start` SHALL begin the game with them and show the game screen.
+Under `New game against Stockfish` the menu SHALL offer `White`, `Black` and `Random`, the strengths `1320`, `1500`, `1800`, `2100`, `2500` and `Max`, and `Start`. One colour and one strength SHALL always be chosen. `Start` SHALL begin the game with them and show the game screen.
 
 #### Scenario: Start a game
 
-- **WHEN** the user chooses `Black` and `Strong` and taps `Start`, with no game in progress
-- **THEN** a game against Stockfish at `Strong` begins with the user as Black, and the game screen is shown
+- **WHEN** the user chooses `Black` and `2100` and taps `Start`, with no game in progress
+- **THEN** a game against Stockfish at `2100` begins with the user as Black, and the game screen is shown
+
+#### Scenario: The weakest and the strongest
+
+- **WHEN** the user chooses `1320` and taps `Start`, and later chooses `Max` and taps `Start`
+- **THEN** the games begin at those strengths and the header names `1320` and `Max`
 
 #### Scenario: Random colour
 
@@ -99,17 +104,22 @@ Under `New game against Stockfish` the menu SHALL offer `White`, `Black` and `Ra
 
 ### Requirement: The last game's choices are preselected
 
-When the menu opens, the colour and the strength of the current game SHALL be chosen; at the first start these are White and `Normal`. A state that arrives while the menu is open SHALL NOT change what the user has chosen since.
+When the menu opens, the colour and the strength of the current game SHALL be chosen; at the first start these are White and `1800`. A state that arrives while the menu is open SHALL NOT change what the user has chosen since. A strength in the state that is not one of the six SHALL show `1800` as chosen.
 
 #### Scenario: Preselected choices
 
-- **WHEN** the last game was as Black at `Easy` and the menu opens
-- **THEN** `Black` and `Easy` are chosen, and `Start` can be tapped at once
+- **WHEN** the last game was as Black at `1500` and the menu opens
+- **THEN** `Black` and `1500` are chosen, and `Start` can be tapped at once
 
 #### Scenario: A state arrives while choosing
 
 - **WHEN** the user has chosen `Random` and `Max` and Stockfish's reply in the saved game arrives
 - **THEN** `Random` and `Max` are still chosen
+
+#### Scenario: A game from a save of an older version of the app
+
+- **WHEN** the saved game was started at `Strong` by an earlier version and the menu opens
+- **THEN** `2100` is chosen and `Continue` reads `Stockfish · 2100 · You play White · Move 14` for that game
 
 ### Requirement: The menu can be opened during a game
 
@@ -143,3 +153,21 @@ The menu SHALL fit 1404×1872 without scrolling or overlap, every button SHALL b
 
 - **WHEN** the menu is rendered at 1404×1872 with a game in progress and with none
 - **THEN** all its parts are visible, nothing overlaps, no text is cut off, and no part moves between the two
+
+### Requirement: The menu says what the numbers are
+
+Under the strength buttons the menu SHALL show the line `Stockfish's own Elo scale — not a Lichess rating.`, always, so that nothing moves.
+
+#### Scenario: The note is shown
+
+- **WHEN** the menu is rendered, with a game in progress and with none
+- **THEN** the line is visible below the strength buttons, does not overlap `Start`, and is not cut off
+
+### Requirement: Six strength buttons fit the row
+
+The six strength buttons SHALL be in one row within 1404 px, each at least 120 px wide and 100 px tall.
+
+#### Scenario: Layout of the row
+
+- **WHEN** the menu is rendered at 1404×1872
+- **THEN** the six buttons do not overlap, no label is cut off, and exactly the chosen one is white on black

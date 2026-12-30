@@ -204,12 +204,17 @@ White pieces SHALL be filled white with a black outline, and black pieces SHALL 
 
 ### Requirement: The header always names the opponent
 
-The first line of the game screen's header SHALL name the opponent, the strength and the user's colour for the whole game, also after it ended.
+The first line of the game screen's header SHALL name the opponent, the strength (a number, or `Max`) and the user's colour for the whole game, also after it ended.
 
 #### Scenario: Opponent line
 
-- **WHEN** the user plays Black against Stockfish at `Strong`
-- **THEN** the first line reads `Stockfish · Strong · You play Black`, whatever the status and the notice are
+- **WHEN** the user plays Black against Stockfish at `2100`
+- **THEN** the first line reads `Stockfish · 2100 · You play Black`, whatever the status and the notice are
+
+#### Scenario: Opponent line at the ends
+
+- **WHEN** the user plays White at `1320`, and in another game at `Max`
+- **THEN** the first lines read `Stockfish · 1320 · You play White` and `Stockfish · Max · You play White`
 
 ### Requirement: The status line says whose turn it is
 
