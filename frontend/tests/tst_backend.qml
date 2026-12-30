@@ -236,7 +236,7 @@ TestCase {
     function test_an_unknown_screen_becomes_the_menu() {
         const backend = makeBackend();
         const loader = loaderOf(backend);
-        for (const [value, want] of [["menu", "menu"], ["offline", "offline"], ["lichess", "menu"], ["", "menu"], [3, "menu"], [null, "menu"], [["offline"], "menu"]]) {
+        for (const [value, want] of [["menu", "menu"], ["offline", "offline"], ["lichessMenu", "lichessMenu"], ["signIn", "signIn"], ["seek", "seek"], ["lichess", "menu"], ["game", "menu"], ["", "menu"], [3, "menu"], [null, "menu"], [["offline"], "menu"]]) {
             loader.messageReceived(2, JSON.stringify(H.state({
                         "screen": value
                     })));
