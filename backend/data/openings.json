@@ -69,7 +69,7 @@
     "name": "Catalan Opening",
     "eco": "E00",
     "san": ["d4", "Nf6", "c4", "e6", "g3"],
-    "idea": "White mixes the Queen's Gambit with a kingside fianchetto: the bishop on g2 will bear down the long diagonal on the d5 pawn. Black must answer carefully, because the c-pawn offer can leave White with a strong center."
+    "idea": "White mixes the Queen's Gambit with a kingside fianchetto: the bishop on g2 will bear down the long diagonal on d5 and b7. If Black takes the c4 pawn, White usually wins it back with pressure on the queenside and a lead in development."
   },
   {
     "id": "english-opening",
