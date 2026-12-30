@@ -27,6 +27,17 @@ Names, ECO codes and move lines come from the Lichess `chess-openings` dataset (
 
 **The explanatory texts** are original: about 45 words (hard limit 300 characters, because of the layout in decision 5), plain English, saying the idea of the opening: which centre or structure it aims for, what each side usually does next, one thing to watch for. They carry no claim of statistics, no engine evaluation, no player names or quotes. Who writes them: the implementing agent, from its own knowledge, in its own words; the board member reads every text before the change is merged (task 5.4, a manual check, because no test can show that a text is original or correct). A source for every claim is not required; a claim the writer is not sure of is left out.
 
+**Verified 2026-12-30 (task 0.1).** Repository `lichess-org/chess-openings` at commit
+`468fab651fdf9d85683f1536b60a90c069b45c32` (branch `master`, read via the GitHub API and
+`raw.githubusercontent.com`; the TSV files `a.tsv` to `e.tsv` were downloaded into `/tmp`, read as
+data and not committed). The repository has no separate licence file; `COPYING.txt` is the full
+text of the **CC0 1.0 Universal** public domain dedication, and the README's "Copyright" section
+says the data set is in the public domain as a collection of facts and, insofar as that qualifies
+for copyright, is released under CC0. CC0 is GPL-3.0-compatible. The dataset layout is as
+described above: columns `eco`, `name`, `pgn` in `a.tsv` to `e.tsv`. `THIRD_PARTY.md` (task 4.1)
+names the dataset, this commit and the CC0 licence, and states that the idea texts were written
+for this project.
+
 ### 2. How many openings, and which
 
 A curated list of **12 per side, 24 in all**, limit 14 per side (the layout of decision 5). "For White" means: the opening is chosen by White. "For Black" means: Black's reply or defence. Candidates (names as the dataset spells them; the dataset decides the exact name, ECO and line, and task 1.2 picks the entry whose line is the defining line of the name):
@@ -98,6 +109,22 @@ Stepping could be done in the frontend by indexing an array of positions. It is 
 - **A text is wrong or too close to a source.** Mitigation: original writing, a short length, no claims of statistics, human read before merge (task 5.4). Not testable; stated as manual.
 - **135 px squares are small for the piece pictures.** The pictures are drawn at 175 px on the game screen. Mitigation: manual check 5.2; the board width is one constant if the tablet shows it is too small.
 - **Both `start-menu` changes add a button.** Mitigation: decision 5 names the position in both cases; both only ADD requirements.
+
+## Verification notes (task 0.2)
+
+Checked in the code on this branch before implementing (2026-12-30):
+
+- `BoardView.qml` derives everything from its `width` (`squareSize = width / 8`, every edge is
+  `Math.round(n * width / 8)`), so it draws correctly at 1080 px (squares of 135 px exactly).
+- `BoardView.qml` knows no chess rules: with `legalMoves` empty, `targetsFrom` is empty for every
+  square, so a tap only clears or keeps `selected` and never emits `moveChosen` or
+  `promotionNeeded`. In the catalogue it is given no legal moves, as decision 1 says.
+- `Controller::poll_board_inner` returns early on `Screen::Menu` (board positions are no move
+  there; covered by the tests in `controller/tests.rs`, "the board while the menu is open"), and
+  `Controller::board_move` only plays a move the game accepts. Board moves are therefore ignored
+  on the menu, and the same rule extends to the catalogue screens of design 6.
+
+No fix to the design was needed.
 
 ## Migration Plan
 
