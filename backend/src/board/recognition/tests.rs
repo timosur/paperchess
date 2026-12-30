@@ -873,7 +873,14 @@ mod params {
     fn offline_parameters_are_three_reports_no_minimum_and_a_default_queen() {
         assert_eq!(Params::OFFLINE.stable_reports, 3);
         assert_eq!(Params::OFFLINE.min_hold, None);
-        assert!(Params::OFFLINE.default_queen);
+        assert_eq!(
+            Params::OFFLINE,
+            Params {
+                stable_reports: 3,
+                min_hold: None,
+                default_queen: true
+            }
+        );
         let t = Instant::now();
         let (mut r, pos) = synced(Params::OFFLINE, t);
         let mut found = None;
