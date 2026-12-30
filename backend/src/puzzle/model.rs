@@ -97,7 +97,9 @@ impl Puzzle {
         let mut pos = start_position(&self.start_fen).ok_or("bad FEN")?;
         for uci in &self.solution {
             let mv = resolve(&pos, uci).ok_or("move is not legal in the position")?;
-            pos = pos.play(mv).map_err(|_| "move is not legal in the position")?;
+            pos = pos
+                .play(mv)
+                .map_err(|_| "move is not legal in the position")?;
         }
         Ok(())
     }
@@ -127,7 +129,9 @@ impl Puzzle {
         }
         let pos = start_position(fen).ok_or("bad FEN")?;
         let first = resolve(&pos, &moves[0]).ok_or("first move is not legal in the FEN")?;
-        let after = pos.play(first).map_err(|_| "first move is not legal in the FEN")?;
+        let after = pos
+            .play(first)
+            .map_err(|_| "first move is not legal in the FEN")?;
         let p = Puzzle {
             id,
             start_fen: Fen::from_position(&after, shakmaty::EnPassantMode::Legal).to_string(),
@@ -151,9 +155,7 @@ pub fn start_position(fen: &str) -> Option<Chess> {
 /// An id is 1 to 12 ASCII letters and digits: it never leaves the file, but keeping it to a
 /// safe charset makes the file trivially printable and diffable.
 fn valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 12
-        && id.bytes().all(|b| b.is_ascii_alphanumeric())
+    !id.is_empty() && id.len() <= 12 && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
 /// The legal move a UCI string names in `pos`, or `None`. Castling is castle-aware and takes
@@ -172,9 +174,7 @@ pub fn resolve(pos: &Chess, uci: &str) -> Option<Move> {
     };
     pos.legal_moves()
         .iter()
-        .filter(|m| {
-            m.from() == Some(from) && (castle_aware_to(m) == to || m.to() == to)
-        })
+        .filter(|m| m.from() == Some(from) && (castle_aware_to(m) == to || m.to() == to))
         .find(|m| m.promotion() == promotion)
         .copied()
 }

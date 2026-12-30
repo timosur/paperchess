@@ -75,7 +75,11 @@ fn a_hostile_file_is_refused() {
         "#paperchess-puzzles 1 1",
     ] {
         let t = format!("{h}\n{GOOD_ROW}\n");
-        assert_eq!(Bundled::from_bytes(t.as_bytes()).unwrap_err(), LoadError::BadHeader, "{h}");
+        assert_eq!(
+            Bundled::from_bytes(t.as_bytes()).unwrap_err(),
+            LoadError::BadHeader,
+            "{h}"
+        );
     }
     // a byte above 127
     let mut b = file(&[GOOD_ROW]);
@@ -131,7 +135,9 @@ fn a_row_whose_position_fails_is_refused_when_chosen_not_when_loaded() {
 #[test]
 fn every_committed_puzzle_is_valid_and_the_file_is_small() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../puzzles/bundled.tsv");
-    let len = std::fs::metadata(&path).expect("puzzles/bundled.tsv is committed").len();
+    let len = std::fs::metadata(&path)
+        .expect("puzzles/bundled.tsv is committed")
+        .len();
     assert!(len <= 600 * 1024, "{len} bytes");
     let b = Bundled::load(&path).unwrap();
     assert_eq!(b.skipped, 0);

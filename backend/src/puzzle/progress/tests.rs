@@ -103,8 +103,15 @@ fn a_leftover_temp_file_does_not_replace_the_real_one() {
     p.set("bundled", "a1", Mark::Solved);
     p.save(&t.file()).unwrap();
     // a write killed in the middle leaves a half temp file and the old file intact
-    std::fs::write(t.0.join(format!(".progress.json.{}.tmp", std::process::id() + 1)), "{\"vers").unwrap();
-    assert_eq!(Progress::load(&t.file()).unwrap().mark("bundled", "a1"), Some(Mark::Solved));
+    std::fs::write(
+        t.0.join(format!(".progress.json.{}.tmp", std::process::id() + 1)),
+        "{\"vers",
+    )
+    .unwrap();
+    assert_eq!(
+        Progress::load(&t.file()).unwrap().mark("bundled", "a1"),
+        Some(Mark::Solved)
+    );
     // the next save still works and leaves only the file (its own temp is renamed away)
     p.set("bundled", "a2", Mark::Failed);
     p.save(&t.file()).unwrap();

@@ -5,7 +5,11 @@ struct Seq(Vec<u32>);
 
 impl Rng for Seq {
     fn below(&mut self, n: usize) -> u32 {
-        let v = if self.0.is_empty() { 0 } else { self.0.remove(0) };
+        let v = if self.0.is_empty() {
+            0
+        } else {
+            self.0.remove(0)
+        };
         v % n as u32
     }
 }
@@ -15,7 +19,12 @@ const PIN: &[Theme] = &[Theme::Pin];
 const BOTH: &[Theme] = &[Theme::Fork, Theme::Pin];
 
 fn c(id: &'static str, rating: u16, themes: &'static [Theme]) -> Candidate {
-    Candidate { id, rating, themes, valid: true }
+    Candidate {
+        id,
+        rating,
+        themes,
+        valid: true,
+    }
 }
 
 fn none(_: &str) -> Option<Mark> {
@@ -29,7 +38,16 @@ fn pick(
     marks: &dyn Fn(&str) -> Option<Mark>,
     recent: &mut Vec<&'static str>,
 ) -> Option<&'static str> {
-    choose(Source::Bundled, d, t, cands, marks, recent, &mut Seq(vec![])).map(|c| c.id)
+    choose(
+        Source::Bundled,
+        d,
+        t,
+        cands,
+        marks,
+        recent,
+        &mut Seq(vec![]),
+    )
+    .map(|c| c.id)
 }
 
 #[test]
@@ -46,15 +64,33 @@ fn the_bands_split_at_1000_1600_and_2000() {
 
 #[test]
 fn choosing_a_band_and_theme_only_gives_matching_puzzles() {
-    let cands = [c("a", 500, FORK), c("b", 1200, FORK), c("c", 1200, PIN), c("d", 1300, BOTH)];
+    let cands = [
+        c("a", 500, FORK),
+        c("b", 1200, FORK),
+        c("c", 1200, PIN),
+        c("d", 1300, BOTH),
+    ];
     for _ in 0..20 {
         let mut recent = vec![];
-        let id = pick(&cands, Difficulty::Medium, ThemeChoice::One(Theme::Pin), &none, &mut recent).unwrap();
+        let id = pick(
+            &cands,
+            Difficulty::Medium,
+            ThemeChoice::One(Theme::Pin),
+            &none,
+            &mut recent,
+        )
+        .unwrap();
         assert!(id == "c" || id == "d");
     }
     let mut recent = vec![];
     assert_eq!(
-        pick(&cands, Difficulty::Easy, ThemeChoice::Any, &none, &mut recent),
+        pick(
+            &cands,
+            Difficulty::Easy,
+            ThemeChoice::Any,
+            &none,
+            &mut recent
+        ),
         Some("a")
     );
 }
@@ -63,12 +99,30 @@ fn choosing_a_band_and_theme_only_gives_matching_puzzles() {
 fn nothing_matches_gives_none() {
     let cands = [c("a", 500, FORK)];
     let mut recent = vec![];
-    assert_eq!(pick(&cands, Difficulty::Expert, ThemeChoice::Any, &none, &mut recent), None);
     assert_eq!(
-        pick(&cands, Difficulty::Easy, ThemeChoice::One(Theme::Pin), &none, &mut recent),
+        pick(
+            &cands,
+            Difficulty::Expert,
+            ThemeChoice::Any,
+            &none,
+            &mut recent
+        ),
         None
     );
-    assert_eq!(pick(&[], Difficulty::Easy, ThemeChoice::Any, &none, &mut recent), None);
+    assert_eq!(
+        pick(
+            &cands,
+            Difficulty::Easy,
+            ThemeChoice::One(Theme::Pin),
+            &none,
+            &mut recent
+        ),
+        None
+    );
+    assert_eq!(
+        pick(&[], Difficulty::Easy, ThemeChoice::Any, &none, &mut recent),
+        None
+    );
 }
 
 #[test]
@@ -81,10 +135,22 @@ fn untried_comes_before_failed_before_solved() {
     };
     let mut recent = vec![];
     let d = Difficulty::Medium;
-    assert_eq!(pick(&cands, d, ThemeChoice::Any, &marks, &mut recent), Some("n"));
-    let marks2 = |id: &str| if id == "s" { Some(Mark::Solved) } else { Some(Mark::Failed) };
+    assert_eq!(
+        pick(&cands, d, ThemeChoice::Any, &marks, &mut recent),
+        Some("n")
+    );
+    let marks2 = |id: &str| {
+        if id == "s" {
+            Some(Mark::Solved)
+        } else {
+            Some(Mark::Failed)
+        }
+    };
     let mut recent = vec![];
-    assert_eq!(pick(&cands, d, ThemeChoice::Any, &marks2, &mut recent), Some("f"));
+    assert_eq!(
+        pick(&cands, d, ThemeChoice::Any, &marks2, &mut recent),
+        Some("f")
+    );
     let all_solved = |_: &str| Some(Mark::Solved);
     let mut recent = vec![];
     assert!(pick(&cands, d, ThemeChoice::Any, &all_solved, &mut recent).is_some());
@@ -96,7 +162,14 @@ fn not_the_same_puzzle_twice_in_a_row() {
     let mut recent = vec![];
     let mut last = None;
     for _ in 0..30 {
-        let id = pick(&cands, Difficulty::Medium, ThemeChoice::Any, &none, &mut recent).unwrap();
+        let id = pick(
+            &cands,
+            Difficulty::Medium,
+            ThemeChoice::Any,
+            &none,
+            &mut recent,
+        )
+        .unwrap();
         assert_ne!(Some(id), last);
         last = Some(id);
     }
@@ -104,11 +177,20 @@ fn not_the_same_puzzle_twice_in_a_row() {
 
 #[test]
 fn the_last_twenty_are_remembered_and_no_more() {
-    let ids: Vec<&'static str> = (0..30).map(|i| &*Box::leak(format!("p{i}").into_boxed_str())).collect();
+    let ids: Vec<&'static str> = (0..30)
+        .map(|i| &*Box::leak(format!("p{i}").into_boxed_str()))
+        .collect();
     let cands: Vec<Candidate> = ids.iter().map(|id| c(id, 1200, FORK)).collect();
     let mut recent = vec![];
     for _ in 0..25 {
-        pick(&cands, Difficulty::Medium, ThemeChoice::Any, &none, &mut recent).unwrap();
+        pick(
+            &cands,
+            Difficulty::Medium,
+            ThemeChoice::Any,
+            &none,
+            &mut recent,
+        )
+        .unwrap();
     }
     assert_eq!(recent.len(), RECENT);
 }
@@ -118,7 +200,16 @@ fn a_single_puzzle_is_shown_again_rather_than_nothing() {
     let cands = [c("a", 1200, FORK)];
     let mut recent = vec![];
     for _ in 0..3 {
-        assert_eq!(pick(&cands, Difficulty::Medium, ThemeChoice::Any, &none, &mut recent), Some("a"));
+        assert_eq!(
+            pick(
+                &cands,
+                Difficulty::Medium,
+                ThemeChoice::Any,
+                &none,
+                &mut recent
+            ),
+            Some("a")
+        );
     }
 }
 
@@ -129,10 +220,28 @@ fn an_invalid_puzzle_is_skipped() {
     let cands = [bad, c("ok", 1200, FORK)];
     for _ in 0..10 {
         let mut recent = vec![];
-        assert_eq!(pick(&cands, Difficulty::Medium, ThemeChoice::Any, &none, &mut recent), Some("ok"));
+        assert_eq!(
+            pick(
+                &cands,
+                Difficulty::Medium,
+                ThemeChoice::Any,
+                &none,
+                &mut recent
+            ),
+            Some("ok")
+        );
     }
     let mut recent = vec![];
-    assert_eq!(pick(&cands[..1], Difficulty::Medium, ThemeChoice::Any, &none, &mut recent), None);
+    assert_eq!(
+        pick(
+            &cands[..1],
+            Difficulty::Medium,
+            ThemeChoice::Any,
+            &none,
+            &mut recent
+        ),
+        None
+    );
 }
 
 #[test]

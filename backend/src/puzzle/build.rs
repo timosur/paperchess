@@ -63,7 +63,9 @@ impl Row {
         {
             return false;
         }
-        if self.moves.len() < MIN_MOVES || self.moves.len() > MAX_MOVES || self.moves.len() % 2 != 0
+        if self.moves.len() < MIN_MOVES
+            || self.moves.len() > MAX_MOVES
+            || !self.moves.len().is_multiple_of(2)
         {
             return false;
         }
@@ -121,8 +123,10 @@ impl Built {
 /// Build the set from all rows. Deterministic: rows are sorted by id first, the quota is
 /// filled round-robin over the themes, no randomness anywhere.
 pub fn build(rows: Vec<Row>) -> Built {
-    let mut built = Built::default();
-    built.per_bucket = vec![0; BUCKET_COUNT];
+    let mut built = Built {
+        per_bucket: vec![0; BUCKET_COUNT],
+        ..Built::default()
+    };
     let mut sorted: Vec<Row> = rows.into_iter().collect();
     sorted.sort_by(|a, b| a.id.cmp(&b.id));
     // Per bucket, the candidates in id order, grouped per theme for the round-robin.
@@ -181,10 +185,7 @@ pub fn build(rows: Vec<Row>) -> Built {
                     chosen.push(row.clone());
                     built.per_bucket[bucket] += 1;
                     for t in row.whitelisted() {
-                        *built
-                            .per_theme
-                            .entry(t.as_str().to_string())
-                            .or_insert(0) += 1;
+                        *built.per_theme.entry(t.as_str().to_string()).or_insert(0) += 1;
                     }
                     progress = true;
                     break;

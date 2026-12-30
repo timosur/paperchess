@@ -49,7 +49,9 @@ fn main() {
     let mut rows: Vec<Row> = Vec::new();
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { continue };
-        let Some(row) = parse_csv_line(&line) else { continue };
+        let Some(row) = parse_csv_line(&line) else {
+            continue;
+        };
         if row.passes_filters() {
             rows.push(row);
         }

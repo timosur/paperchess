@@ -87,14 +87,8 @@ impl Progress {
             "mine" => &self.mine,
             _ => return (0, 0),
         };
-        let solved = entries
-            .iter()
-            .filter(|(_, m)| *m == Mark::Solved)
-            .count();
-        let failed = entries
-            .iter()
-            .filter(|(_, m)| *m == Mark::Failed)
-            .count();
+        let solved = entries.iter().filter(|(_, m)| *m == Mark::Solved).count();
+        let failed = entries.iter().filter(|(_, m)| *m == Mark::Failed).count();
         (solved, failed)
     }
 
@@ -194,21 +188,11 @@ pub enum AttemptEvent {
 /// One attempt. `Try again` restarts the attempt but not the record: once an attempt failed,
 /// a later success in the same attempt does not overwrite the `f` (the mark is the first
 /// result of the attempt); a later **showing** (a new `Attempt`) decides again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Attempt {
     failed: bool,
     done: bool,
     written_failed: bool,
-}
-
-impl Default for Attempt {
-    fn default() -> Self {
-        Attempt {
-            failed: false,
-            done: false,
-            written_failed: false,
-        }
-    }
 }
 
 impl Attempt {
@@ -269,11 +253,8 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         f.sync_all()?;
     }
     std::fs::rename(&tmp, path)?;
-    match std::fs::File::open(dir) {
-        Ok(d) => {
-            let _ = d.sync_all();
-        }
-        Err(_) => {}
+    if let Ok(d) = std::fs::File::open(dir) {
+        let _ = d.sync_all();
     }
     Ok(())
 }

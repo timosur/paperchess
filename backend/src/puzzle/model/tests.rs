@@ -57,13 +57,7 @@ fn every_database_sample_row_becomes_a_valid_puzzle_in_normal_form() {
 #[test]
 fn a_puzzle_whose_move_is_not_legal_fails_validation_and_start() {
     let rows = sample_rows();
-    let bad = Puzzle::from_db_moves(
-        "x1".into(),
-        &rows[0][1],
-        &moves("a1a8 e6e7"),
-        1000,
-        vec![],
-    );
+    let bad = Puzzle::from_db_moves("x1".into(), &rows[0][1], &moves("a1a8 e6e7"), 1000, vec![]);
     assert!(bad.is_err());
     let p = puzzle("4k3/8/8/8/8/8/8/4K3 w - - 0 1", "e1e5");
     assert!(p.validate().is_err());
@@ -77,11 +71,26 @@ fn hostile_puzzles_are_refused_without_panic() {
         .map(|i| if i % 2 == 0 { "e1e2" } else { "e2e1" }.to_string())
         .collect();
     let mut cases = vec![
-        Puzzle { id: "".into(), ..puzzle(ok, "e1e2") },
-        Puzzle { id: "a b".into(), ..puzzle(ok, "e1e2") },
-        Puzzle { id: "abcdefghijklm".into(), ..puzzle(ok, "e1e2") },
-        Puzzle { rating: 4001, ..puzzle(ok, "e1e2") },
-        Puzzle { rating: 65535, ..puzzle(ok, "e1e2") },
+        Puzzle {
+            id: "".into(),
+            ..puzzle(ok, "e1e2")
+        },
+        Puzzle {
+            id: "a b".into(),
+            ..puzzle(ok, "e1e2")
+        },
+        Puzzle {
+            id: "abcdefghijklm".into(),
+            ..puzzle(ok, "e1e2")
+        },
+        Puzzle {
+            rating: 4001,
+            ..puzzle(ok, "e1e2")
+        },
+        Puzzle {
+            rating: 65535,
+            ..puzzle(ok, "e1e2")
+        },
         puzzle("not a fen", "e1e2"),
         puzzle("", "e1e2"),
         puzzle("8/8/8/8/8/8/8/8 w - - 0 1", "e1e2"),
@@ -90,7 +99,10 @@ fn hostile_puzzles_are_refused_without_panic() {
         puzzle(ok, "e1e2q"),
         puzzle(ok, "\u{0}\u{0}\u{0}\u{0}"),
     ];
-    cases.push(Puzzle { solution: long, ..puzzle(ok, "e1e2") });
+    cases.push(Puzzle {
+        solution: long,
+        ..puzzle(ok, "e1e2")
+    });
     for (i, p) in cases.iter().enumerate() {
         assert!(p.validate().is_err(), "case {i} must be refused");
     }
@@ -116,7 +128,9 @@ fn strict_move_shape_accepts_only_uci() {
     for good in ["e2e4", "e7e8q", "a1h8", "b7b8n"] {
         assert!(parse_move_strict(good).is_some(), "{good}");
     }
-    for bad in ["", "e2", "e2e9", "e0e4", "E2E4", "e2e4x", "e7e8k", "e2e4qq", "e2 e4", "é2e4"] {
+    for bad in [
+        "", "e2", "e2e9", "e0e4", "E2E4", "e2e4x", "e7e8k", "e2e4qq", "e2 e4", "é2e4",
+    ] {
         assert!(parse_move_strict(bad).is_none(), "{bad}");
     }
     assert!(parse_square("e4").is_some());
