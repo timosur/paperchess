@@ -406,6 +406,11 @@ impl Flow {
         }
     }
 
+    /// Lichess answered a request of the games with `401`: the token is dead.
+    pub fn token_rejected(&mut self) -> Reaction {
+        self.expire()
+    }
+
     fn expire(&mut self) -> Reaction {
         if self.is_signed_in() {
             self.account = Account::Expired;

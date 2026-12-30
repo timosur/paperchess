@@ -32,7 +32,7 @@ use crate::engine::{
     Strength, DEFAULT_ENGINE_PATH, DEFAULT_STRENGTH,
 };
 use crate::game::{EngineState, Game, Status};
-use crate::lichess::client::{NetError, Reply};
+use crate::lichess::client::NetError;
 use crate::lichess::flow::{Flow, SignInSettings};
 use crate::lichess::net::{Net, NetEvent, EVENTS_PER_TURN};
 use crate::lichess::LichessTimings;
@@ -877,22 +877,14 @@ impl Controller {
         for event in net.drain(EVENTS_PER_TURN) {
             // The deadline check of a lock is the controller's, not the account flow's.
             if matches!(&event, NetEvent::Response { id, .. } if Some(*id) == check_id) {
-                if let NetEvent::Response { id, result } = event {
+                if let NetEvent::Response { result, .. } = event {
                     if matches!(&result, Ok(r) if r.status == 401) {
                         // The token is dead: the account flow learns it too.
-                        let dead = Reply {
-                            status: 401,
-                            retry_after_secs: None,
-                            body: Vec::new(),
-                        };
-                        let reaction = self.flow.on_event(
-                            net,
-                            NetEvent::Response {
-                                id,
-                                result: Ok(dead),
-                            },
-                        );
+                        let reaction = self.flow.token_rejected();
                         self.net_changed |= reaction.changed;
+                        for kind in net.active_streams() {
+                            net.stop_stream(kind);
+                        }
                         check_answer = Some(Err(NetError::Status(401)));
                     } else {
                         check_answer = Some(result);
@@ -1010,8 +1002,9 @@ impl Controller {
         Borrowed(texts::YOUR_MOVE)
     }
 
-    /// The notice line: at most two of a failed save, a damaged save, the USB port and the board's
-    /// connection, in this order.
+    /// The notice line: at most two of the lock notice, a failed save, a damaged save, the text of
+    /// a lock that ended (or a game that did not start), the USB port and the board's connection,
+    /// in this order.
     fn notice_text(&self) -> String {
         let connection = match self.board.phase() {
             Phase::Connecting { .. } => Some(texts::BOARD_CONNECTING),
