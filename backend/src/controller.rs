@@ -29,7 +29,7 @@ use crate::board::position::encode_leds;
 use crate::board::recognition::{self, BoardStatus, Recognizer};
 use crate::engine::{
     apply_event, available_engine, cleanup_if_over, request_pending, Applied, Engine, EngineConfig,
-    Level, DEFAULT_ENGINE_PATH,
+    Level, Strength, DEFAULT_ENGINE_PATH,
 };
 use crate::game::{EngineState, Game, Status};
 use crate::save::{self, Loaded};
@@ -243,7 +243,10 @@ impl Controller {
     }
 
     fn engine_config(&self) -> EngineConfig {
-        let mut cfg = EngineConfig::new(self.settings.engine_path.clone(), self.game.strength());
+        let mut cfg = EngineConfig::new(
+            self.settings.engine_path.clone(),
+            Level::from_skill(self.game.strength()).map_or(Strength::Elo(1800), Level::strength),
+        );
         cfg.args = self.settings.engine_args.clone();
         if let Some(ms) = self.settings.movetime_ms {
             cfg.movetime_ms = ms;
@@ -467,7 +470,7 @@ impl Controller {
         self.game = Game::new(colour, level.skill());
         // A running engine starts the game over; a stopped or ended one is started fresh.
         let reused = match self.engine.as_mut() {
-            Some(engine) if engine.is_alive() => engine.new_game(level).is_ok(),
+            Some(engine) if engine.is_alive() => engine.new_game(level.strength()).is_ok(),
             _ => false,
         };
         if !reused {

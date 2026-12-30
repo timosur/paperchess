@@ -8,7 +8,7 @@
 //! so the owner never blocks on the engine: [`Engine::next_event`] takes a timeout, and `0`
 //! makes it a poll.
 //!
-//! Everything the engine prints is untrusted: lines are length-capped, only `uciok`, `readyok`
+//! Everything the engine prints is untrusted: lines are length-capped, only `uciok`, `readyok`, the `UCI_Elo` option line
 //! and `bestmove` lines are kept (the stream of `info` lines is dropped in the reader), and a
 //! `bestmove` that is not a plausible move is a failure. Whether the move is legal is decided
 //! by the game ([`apply_event`]).
@@ -38,7 +38,94 @@ const MAX_LINE: usize = 8192;
 /// Longest `bestmove` token that can be a move (`e7e8q`).
 const MAX_MOVE_TOKEN: usize = 5;
 
-/// The five strength levels of the game screen and the `Skill Level` each one sends.
+/// Stockfish's own `UCI_Elo` range (17.1); used until the engine reports another one.
+const DEFAULT_ELO_RANGE: (u16, u16) = (1320, 3190);
+/// The `Skill Level` that `Under 1320` sends (design 1 of `engine-elo`; task 1.3 found that
+/// skill 2 plays about 1550 and skill 0 is the same as `UCI_Elo` 1320, a question is open).
+const UNDER_1320_SKILL: u8 = 2;
+/// The `Skill Level` that `Max` sends.
+const MAX_SKILL: u8 = 20;
+
+/// How strong the engine plays in a game: `Under 1320` (`Skill Level`), a number of Elo points
+/// (`UCI_LimitStrength` and `UCI_Elo`, Stockfish's own scale) or `Max` (no limit). The number
+/// ([`Strength::number`]) is what the save file and the messages carry: 2 is `Under 1320`, 20
+/// is `Max`, 1320 to 3190 is an Elo number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Strength {
+    Under1320,
+    Elo(u16),
+    Max,
+}
+
+impl Strength {
+    /// The strength a number stands for, or `None` for any other number.
+    pub fn from_number(n: u16) -> Option<Strength> {
+        match n {
+            2 => Some(Strength::Under1320),
+            20 => Some(Strength::Max),
+            1320..=3190 => Some(Strength::Elo(n)),
+            _ => None,
+        }
+    }
+
+    pub fn number(self) -> u16 {
+        match self {
+            Strength::Under1320 => 2,
+            Strength::Elo(n) => n,
+            Strength::Max => 20,
+        }
+    }
+
+    /// The text the screens show.
+    pub fn label(self) -> String {
+        match self {
+            Strength::Under1320 => "Under 1320".to_string(),
+            Strength::Elo(n) => n.to_string(),
+            Strength::Max => "Max".to_string(),
+        }
+    }
+
+    /// The two `setoption` lines for this strength, `UCI_LimitStrength` first. A number is
+    /// clamped into the engine's `UCI_Elo` range (`min <= max`).
+    fn uci_options(self, (min, max): (u16, u16)) -> [String; 2] {
+        match self {
+            Strength::Under1320 => [
+                "setoption name UCI_LimitStrength value false".to_string(),
+                format!("setoption name Skill Level value {UNDER_1320_SKILL}"),
+            ],
+            Strength::Elo(n) => [
+                "setoption name UCI_LimitStrength value true".to_string(),
+                format!("setoption name UCI_Elo value {}", n.clamp(min, max)),
+            ],
+            Strength::Max => [
+                "setoption name UCI_LimitStrength value false".to_string(),
+                format!("setoption name Skill Level value {MAX_SKILL}"),
+            ],
+        }
+    }
+}
+
+/// `min` and `max` of the `option name UCI_Elo type spin ...` line, or `None` when the line is
+/// not readable or the range is empty (the caller then uses the default range).
+fn parse_elo_range(line: &str) -> Option<(u16, u16)> {
+    let mut words = line.split_whitespace();
+    let mut min = None;
+    let mut max = None;
+    while let Some(w) = words.next() {
+        match w {
+            "min" => min = words.next().and_then(|v| v.parse::<u16>().ok()),
+            "max" => max = words.next().and_then(|v| v.parse::<u16>().ok()),
+            _ => {}
+        }
+    }
+    match (min, max) {
+        (Some(min), Some(max)) if min <= max => Some((min, max)),
+        _ => None,
+    }
+}
+
+/// The five old strength levels. Legacy until sections 3 and 4 of `engine-elo`: the save file and
+/// the controller still carry their skill numbers; [`Level::strength`] is the bridge to the engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
     Gentle,
@@ -79,6 +166,17 @@ impl Level {
         }
     }
 
+    /// The strength the old level corresponds to (design 6 of `engine-elo`).
+    pub fn strength(self) -> Strength {
+        match self {
+            Level::Gentle => Strength::Under1320,
+            Level::Easy => Strength::Elo(1500),
+            Level::Normal => Strength::Elo(1800),
+            Level::Strong => Strength::Elo(2100),
+            Level::Max => Strength::Max,
+        }
+    }
+
     pub fn from_skill(skill: u8) -> Option<Level> {
         Level::ALL.into_iter().find(|l| l.skill() == skill)
     }
@@ -99,8 +197,8 @@ pub struct EngineConfig {
     pub path: PathBuf,
     /// Extra arguments (none for Stockfish; the tests run fake engines through `bash`).
     pub args: Vec<OsString>,
-    /// `Skill Level`, set before the first move of every start.
-    pub skill: u8,
+    /// The strength options, set before the first move of every start.
+    pub strength: Strength,
     /// `go movetime`, in milliseconds.
     pub movetime_ms: u64,
     /// No `bestmove` this long after `go`: the engine is killed (spec: 20 seconds).
@@ -110,11 +208,11 @@ pub struct EngineConfig {
 }
 
 impl EngineConfig {
-    pub fn new(path: impl Into<PathBuf>, skill: u8) -> Self {
+    pub fn new(path: impl Into<PathBuf>, strength: Strength) -> Self {
         EngineConfig {
             path: path.into(),
             args: Vec::new(),
-            skill,
+            strength,
             movetime_ms: 3000,
             hang_timeout: Duration::from_secs(20),
             startup_timeout: Duration::from_secs(10),
@@ -211,6 +309,8 @@ pub struct Engine {
     stale: u32,
     /// The process was killed by us after a write error: reported once by `next_event`.
     died: Option<Failure>,
+    /// The `UCI_Elo` range the engine reported in the handshake (or the default).
+    elo_range: (u16, u16),
 }
 
 impl Engine {
@@ -236,6 +336,7 @@ impl Engine {
             search: None,
             stale: 0,
             died: None,
+            elo_range: DEFAULT_ELO_RANGE,
         };
         if engine.send("uci").is_err() {
             engine.die(Failure::Crashed);
@@ -292,12 +393,26 @@ impl Engine {
         self.kill_process();
     }
 
+    /// The `UCI_LimitStrength` line and the line for the strength, clamped to the engine's range.
+    fn strength_options(&self) -> [String; 2] {
+        let range = self.elo_range;
+        if let Strength::Elo(n) = self.cfg.strength {
+            if n.clamp(range.0, range.1) != n {
+                eprintln!(
+                    "paperchess: UCI_Elo {n} is outside the engine's range {range:?}, clamped"
+                );
+            }
+        }
+        self.cfg.strength.uci_options(range)
+    }
+
     fn send_options(&mut self) {
-        let skill = format!("setoption name Skill Level value {}", self.cfg.skill);
+        let [limit, other] = self.strength_options();
         if self.send_all(&[
             "setoption name Hash value 16",
             "setoption name Threads value 1",
-            &skill,
+            &limit,
+            &other,
             "isready",
         ]) {
             self.awaiting_ready += 1;
@@ -356,19 +471,19 @@ impl Engine {
         self.send_all(&[&format!("position fen {fen}"), &go]);
     }
 
-    /// Prepare for a new game at `level`: `ucinewgame`, `setoption name Skill Level value <n>`,
-    /// `isready`. A search in flight is stopped first. Searches asked for meanwhile wait for the
+    /// Prepare for a new game at `strength`: `ucinewgame`, `UCI_LimitStrength` and the option of
+    /// the strength (always both, so a reused engine keeps nothing of the last game), `isready`. A search in flight is stopped first. Searches asked for meanwhile wait for the
     /// `readyok`. (While the engine is still starting, the new level is simply used for the
     /// options it sends at `uciok`.)
-    pub fn new_game(&mut self, level: Level) -> io::Result<()> {
+    pub fn new_game(&mut self, strength: Strength) -> io::Result<()> {
         self.check_thread()?;
         self.abort_search()?;
-        self.cfg.skill = level.skill();
+        self.cfg.strength = strength;
         if self.awaiting_uciok {
             return Ok(());
         }
-        let skill = format!("setoption name Skill Level value {}", self.cfg.skill);
-        if self.send_all(&["ucinewgame", &skill, "isready"]) {
+        let [limit, other] = self.strength_options();
+        if self.send_all(&["ucinewgame", &limit, &other, "isready"]) {
             self.awaiting_ready += 1;
             self.init_deadline = Instant::now() + self.cfg.startup_timeout.min(MAX_WAIT);
             Ok(())
@@ -481,7 +596,12 @@ impl Engine {
             }
             Recv::Nothing => return None,
         };
-        if line == "uciok" {
+        if line.starts_with("option name UCI_Elo ") {
+            // Comes before `uciok`; an unreadable line leaves the default range.
+            if self.awaiting_uciok {
+                self.elo_range = parse_elo_range(&line).unwrap_or(DEFAULT_ELO_RANGE);
+            }
+        } else if line == "uciok" {
             if self.awaiting_uciok {
                 self.awaiting_uciok = false;
                 self.send_options();
@@ -725,7 +845,10 @@ fn read_lines(stdout: ChildStdout, tx: SyncSender<Msg>) {
 }
 
 fn wanted(line: &str) -> bool {
-    line == "uciok" || line == "readyok" || line.starts_with("bestmove")
+    line == "uciok"
+        || line == "readyok"
+        || line.starts_with("bestmove")
+        || line.starts_with("option name UCI_Elo ")
 }
 
 #[derive(Debug, PartialEq, Eq)]

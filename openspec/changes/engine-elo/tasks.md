@@ -11,9 +11,9 @@ Every section leaves `make check` passing (no warning). Tests use the real engin
 
 ## 2. Engine: strength type and UCI options
 
-- [ ] 2.1 Replace `Level` by `Strength { Under1320, Elo(u16), Max }` in `engine.rs` with `from_number`, `number`, `label` and the option lines (design 1, 6). Tests: every row of the UCI table (scenarios `engine: Choosing a numbered strength`, `Choosing a weaker level`, `Choosing Max`) on the lines the fake engine receives; `from_number` accepts 2, 20, 1320 and 3190 and refuses 0, 7, 1319, 3191 and 65535.
-- [ ] 2.2 Read the `UCI_Elo` range from the handshake and clamp (scenarios `engine: The engine's range differs`, `The engine reports no range`). Tests with a fake `uci` answer: min 1400, an unreadable line, no line, a line with `min` after `max`, a huge number (no panic).
-- [ ] 2.3 `new_game` sends `UCI_LimitStrength` first, every time (scenario `engine: A reused engine changes strength`). Test: 1800 then Max on one fake engine shows `UCI_LimitStrength value false` before the second game's `isready`. Regression: a test that fails if `UCI_LimitStrength` is sent only once.
+- [x] 2.1 Replace `Level` by `Strength { Under1320, Elo(u16), Max }` in `engine.rs` with `from_number`, `number`, `label` and the option lines (design 1, 6). Tests: every row of the UCI table (scenarios `engine: Choosing a numbered strength`, `Choosing a weaker level`, `Choosing Max`) on the lines the fake engine receives; `from_number` accepts 2, 20, 1320 and 3190 and refuses 0, 7, 1319, 3191 and 65535.
+- [x] 2.2 Read the `UCI_Elo` range from the handshake and clamp (scenarios `engine: The engine's range differs`, `The engine reports no range`). Tests with a fake `uci` answer: min 1400, an unreadable line, no line, a line with `min` after `max`, a huge number (no panic).
+- [x] 2.3 `new_game` sends `UCI_LimitStrength` first, every time (scenario `engine: A reused engine changes strength`). Test: 1800 then Max on one fake engine shows `UCI_LimitStrength value false` before the second game's `isready`. Regression: a test that fails if `UCI_LimitStrength` is sent only once.
 
 ## 3. Save file and migration
 
