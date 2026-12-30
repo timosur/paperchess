@@ -419,6 +419,11 @@ impl Engine {
         self.child.as_ref().map(|c| c.id())
     }
 
+    /// A search that was stopped has not answered yet (its `bestmove` is still to be dropped).
+    pub fn stopping(&self) -> bool {
+        self.child.is_some() && self.stale > 0
+    }
+
     pub fn is_alive(&self) -> bool {
         self.child.is_some()
     }

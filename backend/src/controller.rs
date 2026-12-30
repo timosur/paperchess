@@ -38,6 +38,7 @@ use crate::signals::{self, Signals};
 use crate::texts;
 use crate::usb_role::UsbRole;
 
+mod analysis;
 #[cfg(test)]
 mod tests;
 
@@ -146,6 +147,8 @@ enum Screen {
     Recent,
     /// One archived game in the viewer.
     Review,
+    /// The list of the marked moves of the game in the viewer.
+    Marks,
 }
 
 pub struct Controller {
@@ -192,6 +195,11 @@ pub struct Controller {
     recent_notice: Option<&'static str>,
     /// The archived game open in the viewer.
     review: Option<Review>,
+    /// The analysis engine and run of the game in the viewer.
+    analysis: analysis::Session,
+    /// A Lichess game, seek or puzzle is open (tests only: nothing opens one yet).
+    #[cfg(test)]
+    lichess_lock: bool,
 }
 
 /// The rows of one page of `Recent games`.
@@ -206,6 +214,8 @@ struct Review {
     sans: Vec<String>,
     ply: usize,
     orientation: Color,
+    /// What is known of the analysis of the game.
+    an: analysis::ReviewAnalysis,
 }
 
 /// The connection as `watch_board` last saw it.
@@ -274,9 +284,13 @@ impl Controller {
             recent_page: 1,
             recent_notice: None,
             review: None,
+            analysis: analysis::Session::default(),
+            #[cfg(test)]
+            lichess_lock: false,
         };
         archive::remove_leftovers(&c.settings.data_dir);
         c.recent = archive::list(&c.settings.data_dir);
+        c.clean_analysis();
         // The crash-after-the-user's-move case: the engine's turn after a restore.
         c.settle();
         c
@@ -318,6 +332,11 @@ impl Controller {
     /// After a change of the game: end the engine when the game is over, and ask it for its move
     /// when a reply is pending. An engine that cannot be reached stops the game's engine.
     fn settle(&mut self) {
+        // The analysis owns the engine: nothing of the game can need it meanwhile (the viewer
+        // ignores game commands), and a second process must never start.
+        if self.analysis.owns_engine() {
+            return;
+        }
         if self.game.status() != Status::Playing {
             if let Some(engine) = self.engine.as_mut() {
                 cleanup_if_over(&self.game, engine);
@@ -379,6 +398,7 @@ impl Controller {
         match archive::store(&self.settings.data_dir, &entry) {
             Ok(()) => {
                 self.recent = archive::list(&self.settings.data_dir);
+                self.clean_analysis();
                 true
             }
             Err(e) => {
@@ -439,11 +459,25 @@ impl Controller {
             self.watch_board();
             return;
         }
-        // The list and the viewer take their own commands, and `menu`; nothing of the game.
-        if matches!(self.screen, Screen::Recent | Screen::Review)
+        // The list, the viewer and the list of marks take their own commands, and `menu`; nothing
+        // of the game.
+        if matches!(self.screen, Screen::Recent | Screen::Review | Screen::Marks)
             && !matches!(
                 cmd,
-                "state" | "menu" | "recent" | "recentPage" | "openGame" | "look" | "flip"
+                "state"
+                    | "menu"
+                    | "recent"
+                    | "recentPage"
+                    | "openGame"
+                    | "look"
+                    | "flip"
+                    | "analyse"
+                    | "analysisStop"
+                    | "marksList"
+                    | "marksPage"
+                    | "marksOpen"
+                    | "marksStep"
+                    | "marksClose"
             )
         {
             eprintln!("paperchess: ignored {:?} outside the game", short(cmd));
@@ -463,7 +497,12 @@ impl Controller {
             "promote" => self.promote(text("piece")),
             "menu" => {
                 self.screen = Screen::Menu;
-                self.review = None;
+                self.leave_review();
+            }
+            "analyse" => self.analyse_command(),
+            "analysisStop" => self.analysis_stop(),
+            "marksList" | "marksPage" | "marksOpen" | "marksStep" | "marksClose" => {
+                self.marks_command(cmd, &command)
             }
             "recent" => self.open_recent(),
             "recentPage" => self.recent_page_command(command.get("page")),
@@ -671,10 +710,10 @@ impl Controller {
     fn open_recent(&mut self) {
         match self.screen {
             Screen::Menu => self.recent_page = 1,
-            Screen::Review | Screen::Recent => {}
+            Screen::Review | Screen::Recent | Screen::Marks => {}
             Screen::Offline => return,
         }
-        self.review = None;
+        self.leave_review();
         self.recent_page = self.recent_page.clamp(1, self.recent_pages());
         self.screen = Screen::Recent;
     }
@@ -789,6 +828,11 @@ impl Controller {
 
     /// Hand every engine event that is ready to the game; `true` when the state changed.
     pub fn poll_engine(&mut self) -> bool {
+        let changed = self.poll_game_engine();
+        self.pump_analysis() || changed
+    }
+
+    fn poll_game_engine(&mut self) -> bool {
         let mut changed = false;
         loop {
             let Some(engine) = self.engine.as_mut() else {
@@ -960,6 +1004,8 @@ impl Controller {
     /// Safe to call again.
     pub fn shutdown(&mut self) {
         self.board.shutdown();
+        // A running analysis is stopped and its finished positions are written.
+        self.end_run_for_shutdown();
         if let Some(mut engine) = self.engine.take() {
             engine.kill();
         }
@@ -968,7 +1014,15 @@ impl Controller {
 
     /// How long the loop may wait for the socket.
     pub fn wait(&self) -> Duration {
-        match self.engine.as_ref().and_then(Engine::due_in) {
+        if self.analysis.busy() {
+            return analysis::SEARCH_WAIT;
+        }
+        match self
+            .engine
+            .as_ref()
+            .and_then(Engine::due_in)
+            .or_else(|| self.analysis.due_in())
+        {
             Some(due) => due.min(MAX_WAIT),
             None => MAX_WAIT,
         }
@@ -1107,6 +1161,7 @@ impl Controller {
             Screen::Offline => "offline",
             Screen::Recent => "recent",
             Screen::Review => "review",
+            Screen::Marks => "marks",
         };
         map.insert("screen".into(), json!(screen));
         map.insert("recentCount".into(), json!(self.recent.games.len()));
@@ -1122,11 +1177,12 @@ impl Controller {
         if self.screen == Screen::Recent {
             map.insert("notice".into(), json!(self.recent_notice.unwrap_or("")));
         }
-        if let (Screen::Review, Some(r)) = (self.screen, &self.review) {
+        if let (Screen::Review | Screen::Marks, Some(r)) = (self.screen, &self.review) {
             for (key, value) in self.review_fields(r) {
                 map.insert(key.into(), value);
             }
         }
+        self.analysis_fields(map);
         state
     }
 
@@ -1296,6 +1352,7 @@ fn open_review(dir: &std::path::Path, id: &str) -> Option<Review> {
     Some(Review {
         ply: entry.moves.len(),
         orientation: entry.colour.color(),
+        an: analysis::ReviewAnalysis::load(dir, &entry),
         entry,
         positions,
         sans,
