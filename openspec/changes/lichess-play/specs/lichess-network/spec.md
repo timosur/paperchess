@@ -41,12 +41,6 @@ or `http://localhost:<port>`.
 - **WHEN** the TLS handshake fails because the certificate is not yet valid or expired
 - **THEN** the status is `The tablet's date or time looks wrong. Lichess cannot be reached.`
 
-#### Scenario: Names are resolved without the libc resolver
-
-- **WHEN** the backend resolves `lichess.org` against a fake DNS server that answers one A record
-- **THEN** it connects to that address, and with a reply that is truncated, has a bad compression
-  pointer or a wrong transaction id it fails with `Could not reach Lichess.` and does not panic
-
 ### Requirement: Streams are read on their own threads and handed over in bounded batches
 
 Each stream (events, game, seek) and the one-shot request worker SHALL run on its own
