@@ -204,7 +204,7 @@ fn save_bytes(
 }
 
 /// Create the data directory; when it is new, sync its parent so the entry is on disk.
-fn create_data_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn create_data_dir(dir: &Path) -> io::Result<()> {
     if dir.is_dir() {
         return Ok(());
     }
@@ -216,7 +216,7 @@ fn create_data_dir(dir: &Path) -> io::Result<()> {
 }
 
 /// Write `bytes` to a new file at `path` (mode 0600; a leftover is removed first) and sync it.
-fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
     match fs::remove_file(path) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
