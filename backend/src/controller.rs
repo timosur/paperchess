@@ -17,7 +17,7 @@ use std::io;
 use std::os::fd::{AsRawFd, RawFd};
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use shakmaty::{Chess, Color, Position, Square};
@@ -32,6 +32,8 @@ use crate::engine::{
     Level, DEFAULT_ENGINE_PATH,
 };
 use crate::game::{EngineState, Game, Status};
+use crate::lichess::client::NetError;
+use crate::lichess::net::{Net, NetEvent, EVENTS_PER_TURN};
 use crate::lichess::LichessTimings;
 use crate::save::{self, Loaded};
 use crate::signals::{self, Signals};
@@ -182,6 +184,11 @@ pub struct Controller {
     /// The text of a connection the user did not end, until the user acts: a move on the screen,
     /// a new game, connecting or disconnecting the board.
     board_notice: Option<&'static str>,
+    /// The network handle: created when the user signs in (or a stored marker is found), never
+    /// before (the app is offline until then).
+    net: Option<Net>,
+    /// How many handles were ever created (tests read it to show that nothing starts early).
+    nets_created: usize,
 }
 
 /// The connection as `watch_board` last saw it.
@@ -243,6 +250,8 @@ impl Controller {
             game_over_sent: false,
             seen_board: Seen::Off,
             board_notice: None,
+            net: None,
+            nets_created: 0,
         };
         // The crash-after-the-user's-move case: the engine's turn after a restore.
         c.settle();
@@ -682,6 +691,41 @@ impl Controller {
         std::mem::take(&mut self.events)
     }
 
+    /// How many network handles this controller created. Zero until sign-in.
+    pub fn net_created(&self) -> usize {
+        self.nets_created
+    }
+
+    /// The network handle, created on first use from `Settings::lichess_url` and the timings.
+    /// Only the sign-in and the stored-marker paths call it.
+    pub fn ensure_net(&mut self) -> Result<&mut Net, NetError> {
+        if self.net.is_none() {
+            let net = Net::new(&self.settings.lichess_url, self.settings.lichess)?;
+            self.nets_created += 1;
+            self.net = Some(net);
+        }
+        self.net.as_mut().ok_or(NetError::Io)
+    }
+
+    pub fn net(&self) -> Option<&Net> {
+        self.net.as_ref()
+    }
+
+    /// The inbox's wake descriptor for the loop's `poll`, when a handle exists.
+    pub fn net_fd(&self) -> Option<std::os::fd::RawFd> {
+        self.net.as_ref().map(Net::wake_fd)
+    }
+
+    /// One loop turn of the network: take at most [`EVENTS_PER_TURN`] events from the inbox (the
+    /// rest wait for the next turn, so the socket, the signals and the board are looked at
+    /// between). Nothing routes them yet: the sign-in and the games (sections 3 and 4) do.
+    pub fn poll_net(&mut self) -> Vec<NetEvent> {
+        self.net
+            .as_mut()
+            .map(|n| n.drain(EVENTS_PER_TURN))
+            .unwrap_or_default()
+    }
+
     /// The board device's descriptor for the loop's `poll`, when one is open.
     pub fn board_fd(&self) -> Option<std::os::fd::RawFd> {
         self.board.poll_fd()
@@ -700,10 +744,19 @@ impl Controller {
 
     /// How long the loop may wait for the socket.
     pub fn wait(&self) -> Duration {
-        match self.engine.as_ref().and_then(Engine::due_in) {
+        let mut wait = match self.engine.as_ref().and_then(Engine::due_in) {
             Some(due) => due.min(MAX_WAIT),
             None => MAX_WAIT,
+        };
+        if let Some(net) = &self.net {
+            if net.has_pending() {
+                return Duration::ZERO;
+            }
+            if let Some(due) = net.next_due(Instant::now()) {
+                wait = wait.min(due);
+            }
         }
+        wait
     }
 
     /// The status line: what the screen shows (design decision 9, "Status priority").
@@ -934,6 +987,7 @@ fn wait_for(
     socket: RawFd,
     signal: Option<RawFd>,
     device: Option<RawFd>,
+    net: Option<RawFd>,
     timeout: Duration,
 ) -> io::Result<Ready> {
     let mut fds = vec![libc::pollfd {
@@ -952,6 +1006,13 @@ fn wait_for(
         fds.push(libc::pollfd {
             fd,
             events: libc::POLLOUT,
+            revents: 0,
+        });
+    }
+    if let Some(fd) = net {
+        fds.push(libc::pollfd {
+            fd,
+            events: libc::POLLIN,
             revents: 0,
         });
     }
@@ -985,6 +1046,7 @@ pub fn serve(
             endpoint.as_raw_fd(),
             signals.map(Signals::fd),
             controller.board_fd(),
+            controller.net_fd(),
             controller.wait(),
         ) {
             Ok(r) => r,
@@ -1021,6 +1083,8 @@ pub fn serve(
         }
         send |= controller.poll_engine();
         send |= controller.poll_board();
+        // Sections 3 and 4 route these; until a handle exists the list is always empty.
+        drop(controller.poll_net());
         if send && send_state(endpoint, controller).is_err() {
             return ExitCode::SUCCESS;
         }

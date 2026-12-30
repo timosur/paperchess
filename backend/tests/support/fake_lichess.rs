@@ -36,14 +36,22 @@ pub enum Step {
     DropMidLine(String),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 enum Body {
     Bytes(Vec<u8>),
-    Stream { steps: Vec<Step>, hold_open: bool },
+    Stream {
+        steps: Vec<Step>,
+        hold_open: bool,
+    },
+    /// `count` chunks made on the fly (a flood that cannot be held in memory).
+    Generated {
+        count: usize,
+        make: Arc<dyn Fn(usize) -> Vec<u8> + Send + Sync>,
+    },
 }
 
 /// A scripted answer.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Reply {
     status: u16,
     headers: Vec<(String, String)>,
@@ -91,6 +99,21 @@ impl Reply {
     /// A stream of lines, one per step, with no delay.
     pub fn lines(lines: &[&str]) -> Reply {
         Reply::stream(lines.iter().map(|l| Step::Line((*l).to_string())).collect())
+    }
+
+    /// `200`, chunked, `count` chunks, chunk `i` being `make(i)` (a whole line, newline included).
+    pub fn generated(
+        count: usize,
+        make: impl Fn(usize) -> Vec<u8> + Send + Sync + 'static,
+    ) -> Reply {
+        Reply {
+            status: 200,
+            headers: vec![("Content-Type".into(), "application/x-ndjson".into())],
+            body: Body::Generated {
+                count,
+                make: Arc::new(make),
+            },
+        }
     }
 
     pub fn header(mut self, name: &str, value: &str) -> Reply {
@@ -424,6 +447,15 @@ fn write_reply(stream: &mut TcpStream, reply: &Reply, st: &State, id: u64) -> st
             head.push_str(&format!("Content-Length: {}\r\n\r\n", b.len()));
             stream.write_all(head.as_bytes())?;
             stream.write_all(b)?;
+            stream.flush()
+        }
+        Body::Generated { count, make } => {
+            head.push_str("Transfer-Encoding: chunked\r\n\r\n");
+            stream.write_all(head.as_bytes())?;
+            for i in 0..*count {
+                chunk(stream, &make(i))?;
+            }
+            stream.write_all(b"0\r\n\r\n")?;
             stream.flush()
         }
         Body::Stream { steps, hold_open } => {

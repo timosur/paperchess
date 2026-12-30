@@ -3,8 +3,11 @@
 //! the lines are parsed without panics, which the two lints below enforce for this whole module.
 #![deny(clippy::unwrap_used, clippy::indexing_slicing)]
 
+pub mod backoff;
 pub mod client;
+pub mod gate;
 pub mod ndjson;
+pub mod net;
 
 use std::time::Duration;
 

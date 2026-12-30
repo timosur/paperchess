@@ -75,5 +75,11 @@ pub const LICHESS_UNREACHABLE: &str = "Could not reach Lichess.";
 pub const LICHESS_CLOCK_WRONG: &str =
     "The tablet's date or time looks wrong. Lichess cannot be reached.";
 
+/// While Lichess has asked the app to wait (minutes, rounded up):
+/// `Lichess asked the app to wait. Trying again in about 3 min.`
+pub fn rate_limited(minutes: u64) -> String {
+    format!("Lichess asked the app to wait. Trying again in about {minutes} min.")
+}
+
 #[cfg(test)]
 mod tests;

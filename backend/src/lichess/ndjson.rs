@@ -47,6 +47,7 @@ pub struct NdjsonReader<R: Read> {
     overflow: bool,
     bad_in_a_row: u32,
     dropped: u64,
+    last_line_len: usize,
     eof: bool,
 }
 
@@ -63,8 +64,14 @@ impl<R: Read> NdjsonReader<R> {
             overflow: false,
             bad_in_a_row: 0,
             dropped: 0,
+            last_line_len: 0,
             eof: false,
         }
+    }
+
+    /// The size in bytes of the last line returned as [`Item::Line`] (for the inbox budget).
+    pub fn last_line_len(&self) -> usize {
+        self.last_line_len
     }
 
     /// How many lines were dropped so far (for tests and counters; never their text).
@@ -179,6 +186,7 @@ impl<R: Read> NdjsonReader<R> {
         match parsed {
             Some(v) => {
                 self.bad_in_a_row = 0;
+                self.last_line_len = line.len();
                 Ok(Some(Item::Line(v)))
             }
             None => {
