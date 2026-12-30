@@ -6,12 +6,12 @@
 //!     --out puzzles/bundled.tsv --date 2026-12-24
 //! ```
 //!
-//! The selection itself lives in `puzzle::build` (so its tests run with `cargo test`); this
+//! The selection itself lives in `puzzle::builder` (so its tests run with `cargo test`); this
 //! file only parses the CSV, calls it and writes the file and the report.
 
 use std::io::{BufRead, Write};
 
-use paperchess::puzzle::build::{self, Row};
+use paperchess::puzzle::builder::{self, Row};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -57,11 +57,11 @@ fn main() {
         }
     }
 
-    let built = build::build(rows);
+    let built = builder::build(rows);
     // The report: counts per bucket and per theme, and the drops.
     for (bucket, count) in built.per_bucket.iter().enumerate() {
-        let from = build::BUCKET_FROM + bucket as u16 * build::BUCKET_SIZE;
-        let to = from + build::BUCKET_SIZE - 1;
+        let from = builder::BUCKET_FROM + bucket as u16 * builder::BUCKET_SIZE;
+        let to = from + builder::BUCKET_SIZE - 1;
         println!("bucket {from}..{to}: {count}");
     }
     for (theme, count) in &built.per_theme {
@@ -77,7 +77,7 @@ fn main() {
     if !built.ok() {
         eprintln!(
             "a bucket has fewer than {} puzzles: the set is not written",
-            build::MIN_PER_BUCKET
+            builder::MIN_PER_BUCKET
         );
         std::process::exit(1);
     }

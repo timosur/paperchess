@@ -23,7 +23,7 @@ lila's `ui/puzzle/src/moveTest.ts`: a move is correct when it equals the solutio
 
 ## The selection
 
-`backend/examples/make_puzzles.rs` reads the CSV from standard input; the selection is in `backend/src/puzzle/build.rs` (so `cargo test` runs its tests):
+`backend/examples/make_puzzles.rs` reads the CSV from standard input; the selection is in `backend/src/puzzle/builder.rs` (so `cargo test` runs its tests):
 
 - Keep a row with `Popularity ≥ 90`, `NbPlays ≥ 2000`, `RatingDeviation ≤ 90`, an even move count from 2 to 8 and at least one of eight themes (`mateIn1`, `mateIn2`, `fork`, `pin`, `backRankMate`, `discoveredAttack`, `endgame`, `hangingPiece`); other themes are dropped from the file.
 - Rating buckets of 200 from 600 to 2599 (ten), 300 puzzles each, filled round-robin over the themes in id order; one puzzle per FEN; sorted by id; no randomness, so the same input gives the same bytes.

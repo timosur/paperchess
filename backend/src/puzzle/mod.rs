@@ -4,7 +4,7 @@
 //!
 //! Everything here is pure state or file I/O; no engine, no network, no game.
 
-pub mod build;
+pub mod builder;
 pub mod bundled;
 pub mod check;
 pub mod model;
