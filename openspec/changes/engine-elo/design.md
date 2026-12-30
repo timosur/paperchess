@@ -69,7 +69,7 @@ The save file keeps `version` 1 and the field name `strength`, but its type wide
 
 ## UI: the menu at 1404×1872
 
-Only the strength row and the note change. Row: y 990, six buttons 200 × 140 at x = 72 + i·212 (the last ends at 1332). The note: y 1140, height 24, small text, left aligned at x 72. `Start` stays at y 1170 and does not move: it has 30 px above it now, which is tight, so the implementation moves nothing else and checks overlap in the layout test. A tap on a strength button redraws only the old and the new chosen button (as now). Empty state: before the first state the buttons are inactive. There is no error state in the strength choice: a wrong value from the backend is replaced by 1800 in `State.js`.
+Only the strength row and the note change. Row: y 990, six buttons 200 × 140 at x = 72 + i·212 (the last ends at 1332). The note: y 1136, height 32 (22 px text does not fit in 24), small text, left aligned at x 72. `Start` stays at y 1170 and does not move: it has 30 px above it now, which is tight, so the implementation moves nothing else and checks overlap in the layout test. A tap on a strength button redraws only the old and the new chosen button (as now). Empty state: before the first state the buttons are inactive. There is no error state in the strength choice: a wrong value from the backend is replaced by 1800 in `State.js`.
 
 ## Risks / Trade-offs
 

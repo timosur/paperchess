@@ -91,11 +91,11 @@ TestCase {
     function test_rematch_starts_a_game_with_the_same_colour_and_strength() {
         const screen = makeScreen(playing({
                 "userColour": "black",
-                "strength": 6
+                "strength": 1500
             }));
         screen.backend.state = over({
                 "userColour": "black",
-                "strength": 6
+                "strength": 1500
             });
         tap(screen, "gameOverRematch");
         verify(!panel(screen).visible);
@@ -103,7 +103,7 @@ TestCase {
                 {
                     "cmd": "newGame",
                     "colour": "black",
-                    "strength": 6
+                    "strength": 1500
                 }
             ]);
     }

@@ -16,7 +16,7 @@ function state(overrides) {
         "status": "",
         "notice": "",
         "opponent": "",
-        "strength": 11,
+        "strength": 1800,
         "gameOver": false,
         "check": null,
         "engine": "idle",

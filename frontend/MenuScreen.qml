@@ -25,7 +25,7 @@ Rectangle {
 
     // What the user chose for the new game: "white", "black" or "random", and a strength.
     property string colour: "white"
-    property int strength: 11
+    property int strength: 1800
     // The choices are copied from the game once each time the menu opens, not with every state.
     property bool seeded: false
 
@@ -208,15 +208,27 @@ Rectangle {
             required property int index
 
             objectName: "level-" + modelData.label
-            x: 72 + index * 256
+            x: 72 + index * 212
             y: 990
-            width: 236
+            width: 200
             height: 140
             active: menu.ready
             chosen: menu.strength === modelData.strength
             label: modelData.label
             onClicked: menu.strength = modelData.strength
         }
+    }
+
+    Text {
+        objectName: "strengthNote"
+        x: 72
+        y: 1136
+        width: 1260
+        height: 32
+        verticalAlignment: Text.AlignVCenter
+        font.pixelSize: 22
+        elide: Text.ElideRight
+        text: Texts.strengthNote
     }
 
     ScreenButton {

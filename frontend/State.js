@@ -9,6 +9,10 @@ var START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 var MAX_LEGAL_MOVES = 400;
 var MAX_PLIES = 1100;
 var MAX_TEXT = 300;
+// The strengths of the menu's buttons (Elo numbers of Stockfish's own scale, 20 is `Max`); any
+// other value shows 1800.
+var STRENGTHS = [1320, 1500, 1800, 2100, 2500, 20];
+var DEFAULT_STRENGTH = 1800;
 
 var SQUARE = /^[a-h][1-8]$/;
 var UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
@@ -73,7 +77,7 @@ function sanitize(value) {
         "status": text(value.status),
         "notice": text(value.notice),
         "opponent": text(value.opponent),
-        "strength": [2, 6, 11, 16, 20].indexOf(value.strength) >= 0 ? value.strength : 11,
+        "strength": STRENGTHS.indexOf(value.strength) >= 0 ? value.strength : DEFAULT_STRENGTH,
         "gameOver": value.gameOver === true,
         "check": typeof value.check === "string" && SQUARE.test(value.check) ? value.check : null,
         "engine": oneOf(value.engine, ["idle", "thinking", "stopped"], "idle"),
