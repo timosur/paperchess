@@ -283,8 +283,8 @@ When a game ends while the game screen is shown, a panel SHALL show the result w
 
 #### Scenario: Rematch
 
-- **WHEN** the user lost as White at `Easy` and taps `Rematch`
-- **THEN** a new game as White at `Easy` begins and the panel is gone
+- **WHEN** the user lost as White at `1500` and taps `Rematch`
+- **THEN** a new game as White at `1500` begins and the panel is gone
 
 #### Scenario: Look at the board
 
