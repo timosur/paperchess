@@ -28,7 +28,7 @@ Every section leaves `make check` passing (no warning). Tests use the real engin
 
 ## 6. Documentation
 
-- [ ] 6.1 `README.md`: the engine paragraph (the UCI options instead of `Skill Level` 2/6/11/16/20), the header paragraph (the strengths), the save paragraph (the migration, no new version), and a sentence that the Elo is Stockfish's own scale and at 3 s per move may differ (what M1 found). A check in `make check` is not needed; the section is reviewed.
+- [x] 6.1 `README.md`: the engine paragraph (the UCI options instead of `Skill Level` 2/6/11/16/20), the header paragraph (the strengths), the save paragraph (the migration, no new version), and a sentence that the Elo is Stockfish's own scale and at 3 s per move may differ (what M1 found). A check in `make check` is not needed; the section is reviewed.
 
 ## 7. Manual checks
 
