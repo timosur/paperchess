@@ -136,7 +136,7 @@ impl Rig {
         let mut c = self.start();
         send(
             &mut c,
-            json!({"cmd":"newGame","colour":"white","strength":11}),
+            json!({"cmd":"newGame","colour":"white","strength":1800}),
         );
         send(&mut c, json!({"cmd":"move","from":"e2","to":"e4"}));
         self.wait_gos(&mut c, 1);
@@ -235,7 +235,7 @@ fn a_damaged_marker() {
         // the offline game is playable
         send(
             &mut c,
-            json!({"cmd":"newGame","colour":"white","strength":11}),
+            json!({"cmd":"newGame","colour":"white","strength":1800}),
         );
         assert_eq!(c.state()["screen"], "offline", "{name}");
         c.shutdown();
@@ -591,7 +591,7 @@ fn the_engine_is_stopped_when_a_seek_starts() {
         let mut c = Controller::new(s);
         send(
             &mut c,
-            json!({"cmd":"newGame","colour":"white","strength":11}),
+            json!({"cmd":"newGame","colour":"white","strength":1800}),
         );
         send(&mut c, json!({"cmd":"move","from":"e2","to":"e4"}));
         assert_eq!(c.state()["engine"], "thinking");
@@ -659,7 +659,7 @@ fn offline_commands_are_refused() {
     let mut c = rig.start();
     let fen = c.state()["fen"].clone();
     for command in [
-        json!({"cmd":"newGame","colour":"black","strength":3}),
+        json!({"cmd":"newGame","colour":"black","strength":1800}),
         json!({"cmd":"takeBack"}),
         json!({"cmd":"restartEngine"}),
         json!({"cmd":"continueGame"}),
