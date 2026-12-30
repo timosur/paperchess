@@ -527,6 +527,17 @@ TestCase {
         compare(H.find(fresh, "menu-puzzles").label, "Puzzles\nNot tried yet");
     }
 
+    // Before the first state the button does nothing
+    function test_the_menu_puzzles_button_does_nothing_before_the_first_state() {
+        const m = make(menuComponent, null);
+        const b = H.find(m, "menu-puzzles");
+        verify(b.visible);
+        compare(b.active, false);
+        compare(b.label, "Puzzles\nNot tried yet");
+        mouseClick(b);
+        compare(m.backend.commands.length, 0);
+    }
+
     // Spec scenario "Lichess game open"
     function test_the_menu_button_is_inactive_with_the_reason_while_a_lichess_game_is_open() {
         const m = make(menuComponent, H.state({
