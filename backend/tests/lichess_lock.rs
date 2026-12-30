@@ -747,3 +747,19 @@ fn back_does_not_end_a_seeking_marker_restored_at_start() {
     assert!(!c.engine_running());
     c.shutdown();
 }
+
+/// lichess-game: The marker cannot be written
+#[test]
+fn a_seek_is_not_entered_when_its_marker_cannot_be_written() {
+    let rig = Rig::new("marker-fails");
+    rig.sign_in();
+    let mut c = rig.start();
+    lichess_menu(&mut c);
+    fs::create_dir(rig.file(marker::FILE)).expect("a directory in place of the marker");
+    send(&mut c, json!({"cmd":"play"}));
+    let s = c.state();
+    assert_eq!(s["screen"], "lichessMenu", "{s}");
+    assert_eq!(s["notice"], texts::GAME_NOT_STARTED, "{s}");
+    assert!(!c.lichess_mode());
+    c.shutdown();
+}

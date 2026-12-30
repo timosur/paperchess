@@ -159,6 +159,10 @@ fn the_lock_texts() {
         "This Lichess game must have ended by now. Open lichess.org to see the result."
     );
     assert_eq!(SEEK_ENDED, "The seek ended when the app closed.");
+    assert_eq!(
+        GAME_NOT_STARTED,
+        "The game could not be started: the tablet could not save its state."
+    );
 }
 
 /// lichess-network: Rate limited… — the minutes in the text.

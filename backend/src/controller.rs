@@ -941,7 +941,7 @@ impl Controller {
             engine.kill();
         }
         self.count_lock(Instant::now(), lock::wall_now());
-        self.write_marker();
+        let _ = self.write_marker();
         self.save_now();
     }
 

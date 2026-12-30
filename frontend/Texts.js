@@ -47,6 +47,7 @@ var lichessPlay = "Play a game";
 var lichessPuzzles = "Puzzles";
 var lichessSignOut = "Sign out";
 var lichessCouldNotSignOut = "Could not sign out. Try again.";
+var lichessGameNotStarted = "The game could not be started: the tablet could not save its state.";
 var lichessBack = "Back to menu";
 var signInTitle = "Sign in to Lichess";
 var signInSteps = [

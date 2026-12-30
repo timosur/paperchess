@@ -113,6 +113,9 @@ pub fn offline_locked(minutes: u64) -> String {
 pub const GAME_MUST_HAVE_ENDED: &str =
     "This Lichess game must have ended by now. Open lichess.org to see the result.";
 pub const SEEK_ENDED: &str = "The seek ended when the app closed.";
+/// A seek could not start because its marker could not be written.
+pub const GAME_NOT_STARTED: &str =
+    "The game could not be started: the tablet could not save its state.";
 
 /// While Lichess has asked the app to wait (minutes, rounded up):
 /// `Lichess asked the app to wait. Trying again in about 3 min.`

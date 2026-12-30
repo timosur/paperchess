@@ -5,6 +5,7 @@
 //! (`GET /api/account/playing`, 5 s) decides: a game that is still listed keeps the lock and is
 //! looked at again every 10 minutes; anything else releases it.
 
+use std::io;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
@@ -160,22 +161,31 @@ impl Controller {
     }
 
     /// Write the marker with the clock as it stands.
-    pub(super) fn write_marker(&mut self) {
+    pub(super) fn write_marker(&mut self) -> io::Result<()> {
         let Some(lock) = self.lock.as_mut() else {
-            return;
+            return Ok(());
         };
         let stamped = lock.clock.stamp(&lock.marker);
-        match marker::save(&self.settings.data_dir, &stamped) {
+        let result = marker::save(&self.settings.data_dir, &stamped);
+        match &result {
             Ok(()) => lock.written_at = lock.clock.locked_for,
             Err(e) => eprintln!("paperchess: writing lichess.json failed: {}", e.kind()),
         }
+        result
     }
 
-    /// Start a lock with a new marker (written at once).
-    pub(super) fn begin_lock(&mut self, marker: Marker) {
+    /// Start a lock with a new marker (written at once). When it cannot be written no lock is
+    /// set.
+    // 4.3: the `seeking` -> `game` marker change goes here too; a failed write must keep the old
+    // marker and retry.
+    pub(super) fn begin_lock(&mut self, marker: Marker) -> io::Result<()> {
         let clock = LockClock::from_marker(&marker);
         self.lock = Some(Lock::new(marker, clock, Instant::now()));
-        self.write_marker();
+        let written = self.write_marker();
+        if written.is_err() {
+            self.lock = None;
+        }
+        written
     }
 
     /// One look at the lock, with the clocks as arguments (tests inject them): count the time,
@@ -191,7 +201,7 @@ impl Controller {
             return changed;
         };
         if lock.clock.locked_for.saturating_sub(lock.written_at) >= marker::WRITE_EVERY_SECS {
-            self.write_marker();
+            let _ = self.write_marker();
         }
         let Some(lock) = self.lock.as_ref() else {
             return changed;
@@ -315,7 +325,15 @@ impl Controller {
         if let Some(mut engine) = self.engine.take() {
             engine.kill();
         }
-        self.begin_lock(Marker::seeking(10, 0, false, wall_now()));
+        if self
+            .begin_lock(Marker::seeking(10, 0, false, wall_now()))
+            .is_err()
+        {
+            self.startup_notice = Some(texts::GAME_NOT_STARTED);
+            self.net_changed = true;
+            self.settle();
+            return;
+        }
         self.screen = Screen::Seek;
     }
 
