@@ -4,9 +4,9 @@
 //! the backend does. Its standard error and every file in the data directory except
 //! `lichess-token` must not hold a canary.
 //!
-//! (The backend itself reaches no request yet that uses a stored token — the event stream and the
-//! games come in section 4 — so the helper stands in for it; the same canary check is to be added
-//! to a flow test of the backend binary then.)
+//! The same canary check runs on the backend binary in `lichess_backend_leak.rs` (the Lichess menu
+//! and sign-out). The helper stays for the exchange and the requests no screen sends yet (the event
+//! stream and the games come in section 4).
 
 #[path = "support/fake_lichess.rs"]
 mod fake_lichess;
@@ -28,7 +28,7 @@ fn find_helper() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Build the helper (a no-op when it is current): `cargo test --test lichess_leak` does not build
+//! Build the helper (a no-op when it is current): `cargo test --test lichess_leak` does not build
 /// examples, and a stale one would test old code.
 fn helper() -> PathBuf {
     let status = Command::new(env!("CARGO"))
