@@ -63,13 +63,13 @@ The app SHALL compute the user's win probability before each of the user's moves
 
 #### Scenario: Thresholds
 
-- **WHEN** the user's position is equal (0 cp) and the move leads to about −45, −90 or −130 centipawns for the user
+- **WHEN** the user's position is equal (0 cp) and the move leads to about −60, −120 or −180 centipawns for the user
 - **THEN** the move is an `Inaccuracy`, a `Mistake` or a `Blunder`, in that order, and a loss of 20 centipawns is not marked
 
 #### Scenario: A won position
 
-- **WHEN** the user is at +900 and the move leaves +600
-- **THEN** the move is not marked (the drop is below 5 points)
+- **WHEN** the user is at +900 and the move leaves +700
+- **THEN** the move is not marked (the drop is below 5 points (3.6))
 
 #### Scenario: Walking into a mate
 

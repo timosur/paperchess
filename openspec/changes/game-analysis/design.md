@@ -42,7 +42,7 @@ go depth 12 movetime 2000
 
 ### 2. Classification
 
-Win probability, as Lichess computes it (the formula and the three thresholds are from memory of `lila` and are **unverified**; task 1.2 reads them from the source and fixes the numbers here if they differ):
+Win probability, as Lichess computes it (**verified** 2026-12-30 against `lichess-org/scalachess` `core/src/main/scala/eval.scala` at commit 952c527 (`WinPercent.winningChances`: multiplier `-0.00368208`, `Cp.CEILING` 1000) and `lichess-org/lila` `modules/tree/src/main/Advice.scala` at commit afb84c4 (`CpAdvice`). **Deviation:** lila marks on the difference of *winning chances* (range −1…1), with thresholds 0.1/0.2/0.3; that is 5/10/15 points of win% (0…100), the same numbers. Lila also has a separate `MateAdvice` for mate created/lost with cp-based thresholds (−999/−700, 999/700), not used here: a mate is 100/0 and the same three thresholds apply; this is simpler and differs only in mate cases):
 
 ```text
 cp is clamped to [-1000, 1000]
@@ -64,7 +64,7 @@ mark   = Blunder     if drop ≥ 15
 
 and **no mark** when the played move equals the best move found in `Pi` (search noise must not make the engine's own choice a mistake), or when `Pi` or `Pi+1` has no evaluation (not analysed yet).
 
-Numbers (to be seen as a table, tested): at an equal position a loss of about 130 cp is a blunder (≈ 15 points), 90 cp a mistake, 45 cp an inaccuracy. At +600 cp (92 %) dropping to +300 cp (80 %) is a mistake, not a blunder; the same drop from 0 to −300 is a blunder. Missing a mate that leaves +800 cp gives 100 → 95: an inaccuracy. Walking into a mate gives a drop to 0: a blunder.
+Numbers (computed from the verified formula, tested in `analysis/score/tests.rs`): at an equal position the first losses that are marked are **55 cp** (inaccuracy, 5.05 points), **111 cp** (mistake) and **169 cp** (blunder); the earlier figures −45/−90/−130 of the first draft were too small (45 cp is 4.1 points, 90 cp 8.2, 130 cp 11.7). At +600 cp (90.1 %) dropping to +300 cp (75.1 %) is 14.995 points: a mistake, just under the blunder line; the same drop from 0 to −300 is 25 points, a blunder. +900 to +700 (3.6 points) is not marked, +900 to +600 (6.4) is an inaccuracy. Missing a mate (100) that leaves +700 gives an inaccuracy (7.1), leaving +800 does not (4.99). Walking into a mate gives a drop to 0: a blunder.
 
 *Why win probability and not centipawns:* 150 cp lost when ahead by +1000 changes nothing; 150 cp lost at 0 can decide the game. A fixed cp threshold marks the first and misses the second. The same function is also what the user sees on Lichess for the same game, so the two are comparable.
 
@@ -80,6 +80,9 @@ Constants in one place, `analysis/mod.rs`: `DEPTH = 12`, `MOVETIME_MS = 2000`, `
 | 40 moves each side | 81 | 80 s | 162 s |
 | 80 moves each side | 161 | 160 s | 322 s |
 
+*Measured in the sandbox (task 1.3, x86-64, Stockfish 17.1, `Threads 1`, `Hash 16`, `Skill Level 20`, `go depth 12 movetime 2000`, a recorded 40-move game of 81 positions, `backend/tests/analysis_measure.rs`)*: every position reached depth 12 long before the cap; total 7.9 s, average 98 ms, median 83 ms, 90th percentile 169 ms, worst 349 ms; nodes: minimum 1,842, median 13,527, maximum 98,972. The cap was never reached, so on this machine `movetime` plays no role. On the tablet a factor of 10 to 30 (a guess) gives 1 to 3 s average and a worst case above 2 s, where the cap decides; M1 measures it.
+
+*Recorded engine output (task 1.1, `backend/tests/fixtures/analysis/`)*: the grammar of decision 6 matches what Stockfish 17.1 prints. Seen: `info depth 0 score mate 0` plus `bestmove (none)` for a checkmated position, `info depth 0 score cp 0` for a stalemate (both rejected by depth 1..127: no usable line), `upperbound` lines at the end of a long search (rejected), `multipv 2` and `3` lines with `MultiPV` set (rejected), `bestmove X ponder Y`, `info string NNUE …` lines. A position with one legal move still gets a normal depth 12 line (`one_legal_move.txt` is a mated-in-1 position with one reply). Real lines carry `seldepth`, `nodes`, `nps`, `hashfull`, `tbhits`, `time`, `multipv`, all handled; `wdl`, `currline`, `refutation` and `showrefutations` are not printed by default and make a line `None` if they ever are.
 Unverified: the "typical" column assumes 1 s per position on average; Manual M1 measures it with a real game on the tablet and the constants are set from the result (open question 1). Game-over positions cost nothing, and a game that ends in mate saves one search.
 
 *Progress.* The notice line of the viewer shows `Analysing… 23 of 81 · about 60 s left`; the time left is the average time per finished position times the positions left, rounded up to 10 s, shown from the third finished position on. It is sent in the state (`analysis: {state, done, total, secondsLeft}`) after each position, but the frontend redraws that line only when the text changed (so at most once per position, never the board).
@@ -194,7 +197,7 @@ All texts are in `texts.rs` and `Texts.js`: `Analyse`, `Stop`, `Mistakes`, `List
 - **Speed is a guess.** Decision 3's numbers are not measured on the tablet. The caps bound the worst case (2 s a position) and everything else is a constant; Manual M1 decides.
 - **Depth 12 is shallow.** Marks near the threshold can differ from a deeper analysis (Lichess uses far more). Accepted: it finds the clear errors, which is what is useful to learn from, and a cap on time is the price of a 32-bit ARM tablet. The file records depth and time.
 - **`movetime` makes results load-dependent.** The same game analysed twice may differ by a few centipawns. It is analysed once and cached, so the user sees one consistent result.
-- **Lichess thresholds from memory.** Marked unverified; task 1.2 checks them before any code relies on them.
+- **Lichess thresholds** were checked against the source of `scalachess` and `lila` (decision 2); only the mate cases are simplified.
 - **Dependency on two open changes.** `game-archive` and `lichess-play` are not merged. The viewer's layout is re-checked when `game-archive` is merged; the guard is a one-line function until the marker exists.
 - **One engine owner** costs the user a short wait ("Try again in a moment") in one rare case: viewing an archived game while the engine still plays a reply in a game in progress.
 - **The evaluation bar and the arrows cost QML work** that has to be tested without the tablet (`qmltestrunner`) and looks right only on the tablet (Manual M2, M3).
