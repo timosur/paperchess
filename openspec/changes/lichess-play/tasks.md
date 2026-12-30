@@ -121,20 +121,20 @@ order (their specs are the base of the added requirements here). Task numbers ar
   exchange fails`, `The name cannot be fetched`, `PKCE is verified by the fake server`, `A token file with wide
   permissions`, `A damaged token file`, and **`The token never leaks`** (run the backend as a subprocess with a
   canary token through 401/429/500/dropped connection/bad JSON, grep its stderr and the data directory).
-- [ ] 3.4 Sign-out, expiry and revocation without a game: `DELETE /api/token`, file deleted in every case, `401`
+- [x] 3.4 Sign-out, expiry and revocation without a game: `DELETE /api/token`, file deleted in every case, `401`
   handling (streams stopped, token file kept), the `expires` check at start. Tests: `lichess-auth: Sign-out with a
   connection`, `Sign-out without a connection`, `The token expired`. (`Sign-out during a game` and `The token is
   revoked during a game` need a game: tested in 6.3.)
-- [ ] 3.5 QR: `lichess::qr` builds the matrix as rows of `0`/`1` from `qrcodegen` with `minversion = maxversion = 4`
+- [x] 3.5 QR: `lichess::qr` builds the matrix as rows of `0`/`1` from `qrcodegen` with `minversion = maxversion = 4`
   and error correction M; an error if the text does not fit. Tests: size 33 for the longest possible text
   (`http://255.255.255.255:65535/s/` + 22 characters = 53 bytes) and for a short one, the matrix equals
   `qrcodegen`'s, finder patterns present, a 70-byte text is an error (no panic).
-- [ ] 3.6 State message and texts: the `lichess` field and the new values of `screen` (lichessMenu, signIn), the commands `lichess`, `lichessBack`,
+- [x] 3.6 State message and texts: the `lichess` field and the new values of `screen` (lichessMenu, signIn), the commands `lichess`, `lichessBack`,
   `signIn`, `signInCancel`, `signOut`; `texts.rs` constants for every text of design 14 (menu, sign-in, token,
   rate-limit); `Mode` in the controller with the offline paths unchanged. Tests: every text constant equals its spec
   string, `lichess-auth: The sign-in screen` (state contents), `lichess-network: Rate limited…` text rounding (`about 1
   min`, `about 3 min`), `lichess-auth: The sign-in screen` with `Cancel` returning to the menu.
-- [ ] 3.7 Frontend: `State.js` accepts the new `screen` values and `lichess` (bounds: 33 rows of 33 chars, 300-char texts, known
+- [x] 3.7 Frontend: `State.js` accepts the new `screen` values and `lichess` (bounds: 33 rows of 33 chars, 300-char texts, known
   phases only), `LichessMenu.qml`, `SignInScreen.qml` with `Qr.js` (runs of dark modules → `Rectangle`s, 14 px per
   module, 4-module margin), the `Play on Lichess` button in `MenuScreen.qml` (`Texts.js` strings). QML tests with the
   `FakeBackend`: `start-menu: The Lichess button`, `No connection from the button`, `game-screen: Back to the start menu`, `A screen is chosen by the backend`, `The QR code`, `Hostile state`,
