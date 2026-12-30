@@ -699,3 +699,35 @@ fn the_lock_ends() {
     assert!(c.engine_running());
     c.shutdown();
 }
+
+/// saved-game: A failed offline save is not dropped when a seek starts
+#[test]
+fn a_failed_save_is_written_before_a_seek_starts() {
+    use std::os::unix::fs::PermissionsExt;
+    let rig = Rig::new("save-first");
+    rig.sign_in();
+    let mut c = rig.start();
+    send(
+        &mut c,
+        json!({"cmd":"newGame","colour":"white","strength":1800}),
+    );
+    fs::set_permissions(&rig.dir, fs::Permissions::from_mode(0o500)).expect("chmod");
+    send(&mut c, json!({"cmd":"move","from":"e2","to":"e4"}));
+    assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
+    send(&mut c, json!({"cmd":"menu"}));
+    lichess_menu(&mut c);
+    // still no room: the seek is not entered
+    send(&mut c, json!({"cmd":"play"}));
+    assert_eq!(c.state()["screen"], "lichessMenu");
+    assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
+    assert!(!c.lichess_mode());
+    // room again
+    fs::set_permissions(&rig.dir, fs::Permissions::from_mode(0o700)).expect("chmod");
+    send(&mut c, json!({"cmd":"play"}));
+    assert_eq!(c.state()["screen"], "seek");
+    c.shutdown();
+    let Some(saved) = fs::read_to_string(rig.file("save")).ok() else {
+        panic!("no save");
+    };
+    assert!(saved.contains("e4"), "{saved}");
+}

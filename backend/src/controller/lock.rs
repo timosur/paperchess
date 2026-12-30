@@ -303,11 +303,24 @@ impl Controller {
         if self.screen != Screen::LichessMenu || !self.flow.is_signed_in() || self.lock.is_some() {
             return;
         }
+        if !self.save_before_lichess() {
+            return;
+        }
         if let Some(mut engine) = self.engine.take() {
             engine.kill();
         }
         self.begin_lock(Marker::seeking(10, 0, false, wall_now()));
         self.screen = Screen::Seek;
+    }
+
+    /// Before a Lichess mode starts (a seek, later puzzles): the offline game is on disk, or the
+    /// mode is not entered. A save that still fails shows the save-failed notice. `true` when the
+    /// game is safe.
+    pub(super) fn save_before_lichess(&mut self) -> bool {
+        self.save_now();
+        self.save_failed = self.dirty;
+        self.net_changed = true;
+        !self.dirty
     }
 
     /// `Back` from the seek screen: the marker goes and offline play comes back.
