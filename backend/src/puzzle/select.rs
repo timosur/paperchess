@@ -126,11 +126,22 @@ pub fn choose(
         let pool = if pool.is_empty() {
             // Every candidate of this class was shown recently: show one anyway rather than
             // nothing, keeping the class order.
-            matching
+            let all: Vec<Candidate> = matching
                 .iter()
                 .copied()
                 .filter(|c| class_of(c) == class)
-                .collect()
+                .collect();
+            // …but never the one shown last, when there is another.
+            let others: Vec<Candidate> = all
+                .iter()
+                .copied()
+                .filter(|c| recent.first() != Some(&c.id))
+                .collect();
+            if others.is_empty() {
+                all
+            } else {
+                others
+            }
         } else {
             pool
         };
