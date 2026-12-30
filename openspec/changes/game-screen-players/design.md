@@ -104,7 +104,7 @@ Order: `Menu`, `Take back`, `Resign`, `Flip board`, `Connect board`, `Restart en
 
 ### 6. Move targets are not part of this change
 
-The marks of move targets (a dot on an empty square, a mark under the piece on a capture) are defined by the separate bug fix PAPER-24 and stay unchanged here. This change only makes sure they still fit: the board is 162 px squares and the pieces are drawn at 140 px (task 3.3), so a target mark that is drawn under the piece and the 10 px selection frame stay visible. If PAPER-24 is not merged when the board is resized, its marks are resized with the squares and nothing else about them changes.
+Target marks are as defined by the PAPER-24 fix (an empty target keeps its dot, a capture target gets four corner triangles drawn under the piece) and stay unchanged, apart from scaling with the 162 px squares.
 
 ### 7. Refresh on e-ink
 
