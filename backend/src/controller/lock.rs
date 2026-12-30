@@ -328,7 +328,11 @@ impl Controller {
             Phase::Game => texts::GAME_MUST_HAVE_ENDED,
             Phase::Seeking => texts::SEEK_ENDED,
         });
-        self.screen = Screen::Menu;
+        // A sign-in that is open goes on: it ends at the Lichess menu, not at the seek screen.
+        self.sign_in_from_seek = false;
+        if self.screen != Screen::SignIn {
+            self.screen = Screen::Menu;
+        }
         self.net_changed = true;
         self.settle();
     }

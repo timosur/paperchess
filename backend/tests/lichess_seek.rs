@@ -1423,3 +1423,52 @@ fn a_lock_released_within_the_late_match_guard_keeps_the_event_stream() {
     assert!(streams.contains(&StreamKind::Events), "{streams:?}");
     assert!(!streams.contains(&StreamKind::Seek), "{streams:?}");
 }
+
+/// The lock ends while the sign-in screen is open (a seek left unresolved by a `401`, the limit
+/// passes): finishing the sign-in goes to the Lichess menu, not back to an offline game's seek
+/// screen, and the engine is not touched.
+#[test]
+fn a_sign_in_that_finishes_after_the_lock_ended_goes_to_the_lichess_menu() {
+    let mut rig = Rig::new("lock-ends-in-signin");
+    rig.engine = true;
+    rig.fake.on_seq(
+        "GET",
+        EVENTS,
+        vec![
+            Reply::stream(vec![
+                Step::Pause(Duration::from_millis(300)),
+                Step::DropMidLine("{\"ty".into()),
+            ]),
+            Reply::status(401),
+        ],
+    );
+    rig.fake.on("POST", SEEK, Reply::lines(&[""]).hold_open());
+    let mut c = waiting(&rig);
+    until(&mut c, "the sign-in prompt", |c| {
+        c.state()["lichess"]["signInAgain"] == true
+    });
+    assert!(rig.marker().is_some(), "the seek is unresolved");
+    send(&mut c, json!({"cmd":"signIn"}));
+    assert_eq!(c.state()["screen"], "signIn");
+    // the limit passes while the sign-in screen is open: without a token the lock just ends
+    c.poll_lock(
+        Instant::now() + Duration::from_secs(26 * 60),
+        now_ms() + 26 * 60 * 1000,
+    );
+    until(&mut c, "the lock to end", |c| !c.lichess_mode());
+    assert!(rig.marker().is_none());
+    assert_eq!(c.state()["screen"], "signIn", "the sign-in goes on");
+    let engine_after_lock = c.engine_running();
+    assert!(engine_after_lock, "offline play is back");
+    complete_sign_in(&rig, &mut c);
+    until(&mut c, "the end of the sign-in", |c| {
+        c.state()["screen"] != "signIn"
+    });
+    assert_eq!(c.state()["screen"], "lichessMenu");
+    assert!(!c.lichess_mode());
+    assert_eq!(
+        c.engine_running(),
+        engine_after_lock,
+        "the engine is not touched"
+    );
+}
