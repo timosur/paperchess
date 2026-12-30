@@ -217,10 +217,9 @@ enum Recv {
     Nothing,
 }
 
-/// Lines the reader may have queued before it drops new ones. Only `uciok`, `readyok` and
-/// `bestmove` lines get here, and at most one `UCI_Elo` line, just before `uciok`, so this is
-/// far more than a healthy engine ever queues; a misbehaving one that floods `bestmove` lines
-/// cannot make us hold more.
+/// Lines the reader may have queued. Only `uciok`, `readyok` and `bestmove` lines get here,
+/// and at most one `UCI_Elo` line, just before `uciok`, so this is far more than a healthy
+/// engine ever queues. An engine that fills it is broken: the reader then ends the stream.
 const CHANNEL_CAPACITY: usize = 256;
 /// The longest wait honoured, so `Instant + wait` cannot overflow.
 const MAX_WAIT: Duration = Duration::from_secs(365 * 24 * 3600);
@@ -794,9 +793,18 @@ fn read_lines(stdout: ChildStdout, tx: SyncSender<Msg>) {
                     out.splice(0..0, elo_line.take());
                 }
                 for text in out {
-                    // Never block on a full channel; a line over capacity is dropped.
-                    if let Err(mpsc::TrySendError::Disconnected(_)) = tx.try_send(Msg::Line(text)) {
-                        return;
+                    match tx.try_send(Msg::Line(text)) {
+                        Ok(()) => {}
+                        Err(mpsc::TrySendError::Disconnected(_)) => return,
+                        // A healthy engine never fills the channel, so this one floods. Do not
+                        // drop lines: a lost `uciok` or `bestmove` would show only after the
+                        // watchdog. End the stream instead, so the engine is stopped at once.
+                        // The final send waits for room, so the end message is never lost;
+                        // it fails once the engine is dropped.
+                        Err(mpsc::TrySendError::Full(_)) => {
+                            let _ = tx.send(Msg::Eof);
+                            return;
+                        }
                     }
                 }
             }

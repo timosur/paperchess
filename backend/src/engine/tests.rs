@@ -1357,3 +1357,23 @@ fn saved_numbers_read_old_levels_as_the_closest_new_strength() {
         assert_eq!(Strength::from_number(n), None, "{n}");
     }
 }
+
+#[test]
+fn an_engine_that_floods_the_channel_is_stopped_at_once() {
+    // 600 `readyok` lines come before `uciok` while nothing reads. Without the end of the
+    // stream, `uciok` would be dropped and only the startup timeout (20 s here) would notice.
+    let flood = "for i in $(seq 1 600); do echo readyok; done";
+    let (_fake, mut cfg) = Fake::with_uci(r#"echo "bestmove e7e5""#, flood);
+    cfg.startup_timeout = Duration::from_secs(20);
+    let mut engine = Engine::start(cfg).unwrap();
+    let g = pending_game();
+    let token = ask(&g, &mut engine);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        engine.next_event(Duration::from_secs(3)),
+        Some(EngineEvent::Failed {
+            token,
+            failure: Failure::Crashed
+        })
+    );
+}
