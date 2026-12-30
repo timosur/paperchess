@@ -68,6 +68,7 @@ function analysis(overrides) {
         "marks": 0,
         "canStart": true,
         "evaluation": null,
+        "markIndex": null,
         "markedPlies": []
     };
     for (var k in overrides)

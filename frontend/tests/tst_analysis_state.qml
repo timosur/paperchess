@@ -59,6 +59,7 @@ TestCase {
             "counts": { "inaccuracy": 1, "mistake": 2, "blunder": 3 },
             "marks": 6,
             "evaluation": { "text": "+0.4", "percent": 54.5 },
+            "markIndex": 1,
             "markedPlies": [2, 7]
         });
         compare(after(archive({ "analysis": a })).analysis, a);
@@ -79,6 +80,7 @@ TestCase {
                 "marks": null,
                 "canStart": "yes",
                 "evaluation": { "text": "+1.0", "percent": 140 },
+                "markIndex": -1,
                 "markedPlies": [1, -2, "x", 3.5, 4]
             })
         })).analysis;
@@ -89,6 +91,7 @@ TestCase {
         compare(a.marks, 0);
         compare(a.canStart, false);
         compare(a.evaluation, null);
+        compare(a.markIndex, null);
         compare(a.markedPlies, [1, 4]);
     }
 

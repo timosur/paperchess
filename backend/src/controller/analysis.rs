@@ -478,6 +478,9 @@ impl Controller {
             .flatten()
             .map(|(text, percent)| json!({ "text": text, "percent": percent }));
         let marked: Vec<usize> = a.marks.iter().map(|m| m.ply).collect();
+        // The mark the user last opened, for `Previous` and `Next` (they go from it, also when the
+        // user has stepped away from its ply).
+        let mark_index = (a.mode == Mode::Mistakes && a.mark < a.marks.len()).then_some(a.mark);
         map.insert(
             "analysis".into(),
             json!({
@@ -494,6 +497,7 @@ impl Controller {
                 "canStart": blocker.is_none() && !matches!(state, "running" | "done"),
                 "evaluation": evaluation,
                 "markedPlies": marked,
+                "markIndex": mark_index,
             }),
         );
         map.insert(

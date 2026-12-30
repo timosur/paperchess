@@ -1068,9 +1068,21 @@ fn black_as_the_user_gets_marks_on_black_moves_with_a_black_move_number() {
     analyse_fully(&mut c);
     let s = c.state();
     assert_eq!(s["analysis"]["markedPlies"], json!([5, 31]));
+    assert_eq!(s["analysis"]["markIndex"], Value::Null, "no mark open yet");
     cmd(&mut c, json!({"cmd": "marksOpen", "index": 0}));
     let s = c.state();
     assert_eq!(s["view"]["ply"], 5);
+    assert_eq!(s["analysis"]["markIndex"], 0);
+    cmd(&mut c, json!({"cmd": "look", "to": "back"}));
+    assert_eq!(
+        c.state()["analysis"]["markIndex"],
+        0,
+        "it stays while the user steps away"
+    );
+    cmd(&mut c, json!({"cmd": "marksStep", "to": "next"}));
+    assert_eq!(c.state()["analysis"]["markIndex"], 1);
+    cmd(&mut c, json!({"cmd": "marksOpen", "index": 0}));
+    let s = c.state();
     assert_eq!(s["orientation"], "black", "Black at the bottom");
     let san = s["mark"]["san"].as_str().unwrap();
     assert_eq!(s["status"], format!("3\u{2026} {san}?? \u{2014} Blunder"));

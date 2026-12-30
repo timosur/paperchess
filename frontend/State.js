@@ -185,6 +185,7 @@ function analysis(v) {
         "marks": count(v.marks, 0, MAX_MARKS, 0),
         "canStart": v.canStart === true,
         "evaluation": evaluation,
+        "markIndex": count(v.markIndex, 0, MAX_MARKS, null),
         "markedPlies": plies
     };
 }
