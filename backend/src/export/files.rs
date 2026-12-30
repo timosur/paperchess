@@ -125,7 +125,7 @@ pub fn stem(kind: Kind, slug: &str, now: SystemTime) -> String {
 }
 
 /// UTC date and time of `now`, by hand (no clock crate): year, month, day, hour, minute.
-fn utc(now: SystemTime) -> (i64, u32, u32, u32, u32) {
+pub(super) fn utc(now: SystemTime) -> (i64, u32, u32, u32, u32) {
     let secs = now
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)

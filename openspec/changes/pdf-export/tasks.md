@@ -28,7 +28,7 @@ These are the tests of the PAPER-26 report and the open facts of PAPER-20. Their
 
 ## 3. PGN
 
-- [ ] 3.1 `export/pgn.rs`: the seven-tag roster, optional `FEN`/`SetUp`/`Termination`, SAN from the game's own move list, wrapping at 80 characters, ASCII. Tests: `export: PGN of a game` (replay the PGN with the repository's chess library and compare the final FEN), a start position that is not standard, a game in progress `*`, a name with `"`.
+- [x] 3.1 `export/pgn.rs`: the seven-tag roster, optional `FEN`/`SetUp`/`Termination`, SAN from the game's own move list, wrapping at 80 characters, ASCII. Tests: `export: PGN of a game` (replay the PGN with the repository's chess library and compare the final FEN), a start position that is not standard, a game in progress `*`, a name with `"`.
 
 ## 4. Controller, screen and texts
 

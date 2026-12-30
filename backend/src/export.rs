@@ -11,9 +11,55 @@
 
 pub mod files;
 pub mod pdf;
+pub mod pgn;
 pub mod pieces;
 
 #[cfg(test)]
 mod check;
 #[cfg(test)]
+mod testdata;
+#[cfg(test)]
 mod tests;
+
+/// How a game ended, as the documents need it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    WhiteWins,
+    BlackWins,
+    Draw,
+    InProgress,
+}
+
+impl Outcome {
+    /// The PGN result token.
+    pub fn token(self) -> &'static str {
+        match self {
+            Outcome::WhiteWins => "1-0",
+            Outcome::BlackWins => "0-1",
+            Outcome::Draw => "1/2-1/2",
+            Outcome::InProgress => "*",
+        }
+    }
+}
+
+/// Everything a game document needs, as plain data: the controller fills it from the game
+/// (section 4); this module never reads the game itself.
+#[derive(Debug, Clone)]
+pub struct GameData {
+    /// The start position as FEN, `None` for the standard one.
+    pub start_fen: Option<String>,
+    /// The moves in SAN, in order.
+    pub sans: Vec<String>,
+    pub outcome: Outcome,
+    /// `Checkmate`, `Resignation`, … for the PGN `Termination` tag.
+    pub termination: Option<String>,
+    pub white: String,
+    pub black: String,
+    /// UTC year, month, day.
+    pub date: (i64, u32, u32),
+    /// The result line of the document, from the same text as the screen's status
+    /// (`Checkmate — Stockfish wins.`).
+    pub status_text: String,
+    /// The side shown at the bottom of the board.
+    pub bottom: shakmaty::Color,
+}
