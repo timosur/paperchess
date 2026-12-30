@@ -962,3 +962,45 @@ fn a_clock_that_stays_behind_ends_the_lock_after_one_limit_of_observed_time() {
     assert!(!rig.file(marker::FILE).exists());
     c.shutdown();
 }
+
+/// When a lock ends, the game and event streams that it left stop: nothing runs on the start menu.
+#[test]
+fn a_released_lock_leaves_no_stream_running() {
+    use paperchess::lichess::client::ApiPath;
+    use paperchess::lichess::net::{StreamKind, StreamSpec};
+    let rig = Rig::new("streams");
+    rig.sign_in();
+    rig.fake
+        .on("GET", "/api/account/playing", Reply::json(EMPTY));
+    rig.fake
+        .on("GET", "/api/stream/event", Reply::lines(&[]).hold_open());
+    rig.fake.on(
+        "GET",
+        &format!("/api/board/game/stream/{GAME}"),
+        Reply::lines(&[]).hold_open(),
+    );
+    rig.game_marker(1800);
+    let mut c = rig.start();
+    let token = Token::new("lip_abcdefghijklmnop").expect("token");
+    let net = c.ensure_net().expect("handle");
+    for (kind, path) in [
+        (StreamKind::Events, "/api/stream/event".to_string()),
+        (StreamKind::Game, format!("/api/board/game/stream/{GAME}")),
+    ] {
+        net.start_stream(
+            kind,
+            StreamSpec {
+                path: ApiPath::new(&path).expect("path"),
+                form: None,
+                token: Some(token.clone()),
+                idle_limit: None,
+            },
+        );
+    }
+    until(&mut c, "the lock to end", |c| !c.lichess_mode());
+    assert!(
+        c.net().is_none_or(|n| n.active_streams().is_empty()),
+        "no stream on the start menu"
+    );
+    c.shutdown();
+}

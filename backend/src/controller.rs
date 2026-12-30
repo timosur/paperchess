@@ -1132,7 +1132,7 @@ impl Controller {
 
     /// Where a sign-in that ended returns to: the Lichess menu, or the seek screen it came from.
     fn sign_in_return(&mut self) -> Screen {
-        if std::mem::take(&mut self.sign_in_from_seek) {
+        if std::mem::take(&mut self.sign_in_from_seek) && self.return_to_seek() {
             Screen::Seek
         } else {
             Screen::LichessMenu
@@ -1225,7 +1225,11 @@ impl Controller {
                         }
                     }
                     if reaction.unauthorized {
-                        self.stop_all_streams();
+                        if self.screen == Screen::Seek {
+                            self.seek_unauthorized();
+                        } else {
+                            self.stop_all_streams();
+                        }
                     }
                 }
             }

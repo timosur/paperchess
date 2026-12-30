@@ -29,6 +29,19 @@ pub(super) struct Pick {
     rated: bool,
 }
 
+impl Pick {
+    /// A `gameStart` that can be the game of this pick: a lobby game with its `rated`, its speed
+    /// and, when the event says, no more clock than the control gives.
+    fn fits(&self, start: &GameStart) -> bool {
+        start.lobby
+            && start.rated == Some(self.rated)
+            && start.speed.as_deref() == Some(self.control.speed())
+            && start
+                .seconds_left
+                .is_none_or(|s| s <= u64::from(self.control.time) * 60)
+    }
+}
+
 pub(super) enum Step {
     /// The choices; nothing was sent.
     Choosing,
@@ -68,9 +81,11 @@ pub(super) struct Seek {
     events_open: bool,
     /// A `gameStart` of a lobby game without moves is aborted until then (after a cancel).
     guard_until: Option<Instant>,
+    /// The pick of the seek that was cancelled: only its game is aborted by the guard.
+    guard_pick: Option<Pick>,
     pending: Option<Match>,
-    /// Ids of the abort requests that are on their way.
-    aborts: Vec<u64>,
+    /// The abort requests that are on their way: request id, game id, whether it is the retry.
+    aborts: Vec<(u64, String, bool)>,
     aborted: Vec<String>,
     sleep: Option<SleepDetector>,
 }
@@ -83,6 +98,7 @@ impl Seek {
             sign_in_again: false,
             events_open: false,
             guard_until: None,
+            guard_pick: None,
             pending: None,
             aborts: Vec::new(),
             aborted: Vec::new(),
@@ -152,7 +168,8 @@ fn error_text(e: &NetError, seek_request: bool) -> Option<&'static str> {
 impl Controller {
     /// `seek {"control":"10+5","rated":false}`: the choice was made.
     pub(super) fn seek_command(&mut self, control: Option<&str>, rated: Option<bool>) {
-        let startable = matches!(self.seek.step, Step::Choosing | Step::Lost { .. });
+        // `Lost` leaves only through its own resolution (`fail_seek`): its marker is unresolved.
+        let startable = matches!(self.seek.step, Step::Choosing);
         let Some(control) = control.and_then(Control::find) else {
             eprintln!("paperchess: ignored a seek without a known time control");
             return;
@@ -199,6 +216,7 @@ impl Controller {
             return;
         }
         let now = Instant::now();
+        let pick = self.seek.pick();
         match self.seek.step {
             Step::Opening(_) => {
                 // Nothing was sent: nothing can match.
@@ -206,15 +224,18 @@ impl Controller {
                 self.end_seek(Some(texts::SEEK_CANCELLED));
             }
             Step::Waiting { .. } | Step::Closing { .. } => {
-                if let Some(m) = self.seek.pending.take() {
-                    // A game was matched whose marker could not be written: it is not abandoned.
-                    self.abort_game(&m.id);
-                }
+                self.abort_pending();
                 self.end_seek(Some(texts::SEEK_CANCELLED));
                 self.seek.guard_until = Some(now + rules::LATE_GUARD);
+                self.seek.guard_pick = pick;
             }
             _ => {}
         }
+    }
+
+    /// A `401` left a marker that stays until the user signs in again: `Back` would delete it.
+    fn keeps_marker_for_sign_in(&self) -> bool {
+        self.seek.sign_in_again && self.lock.is_some()
     }
 
     /// `Back` from the choices: only while no seek request was sent (and none is waiting to be
@@ -222,6 +243,7 @@ impl Controller {
     pub(super) fn leave_seek(&mut self) {
         if self.screen != Screen::Seek
             || !matches!(self.seek.step, Step::Choosing)
+            || self.keeps_marker_for_sign_in()
             || self.lock.as_ref().is_some_and(|l| l.resumed)
         {
             return;
@@ -230,6 +252,13 @@ impl Controller {
         self.seek.status = None;
         self.screen = Screen::LichessMenu;
         self.settle();
+    }
+
+    /// A game was matched whose marker could not be written: it is not abandoned.
+    fn abort_pending(&mut self) {
+        if let Some(m) = self.seek.pending.take() {
+            self.abort_game(&m.id);
+        }
     }
 
     // ---- starting ----
@@ -276,6 +305,11 @@ impl Controller {
 
     /// The event stream answered `200`: send the seek.
     fn send_seek(&mut self, pick: Pick, now: Instant) {
+        if !self.flow.gate_open(now) {
+            // Lichess asked the app to wait meanwhile: the screen shows the gate's text.
+            self.fail_seek(None);
+            return;
+        }
         let Some(token) = self.flow.token().cloned() else {
             self.end_seek(Some(texts::SEEK_COULD_NOT_START));
             return;
@@ -336,14 +370,43 @@ impl Controller {
     fn unauthorized(&mut self) {
         let reaction = self.flow.token_rejected();
         self.net_changed |= reaction.changed;
+        self.seek_unauthorized();
+    }
+
+    /// The seek's side of a `401`. The marker goes only when nothing can be running: before the
+    /// seek was sent or accepted. Otherwise a game may exist, and its marker stays until the user
+    /// signs in again or out.
+    pub(super) fn seek_unauthorized(&mut self) {
         self.stop_all_streams();
-        self.drop_lock();
+        if matches!(
+            self.seek.step,
+            Step::Opening(_) | Step::Waiting { opened: false, .. }
+        ) {
+            self.drop_lock();
+        }
         self.seek.step = Step::Choosing;
         self.seek.pending = None;
         self.seek.guard_until = None;
         self.seek.status = Some(texts::TOKEN_INVALID);
         self.seek.sign_in_again = true;
         self.net_changed = true;
+    }
+
+    /// The lock ended (`release_lock`): the streams stop, unless the late-match guard or a match
+    /// still to store needs the event stream.
+    pub(super) fn stop_streams_after_lock(&mut self) {
+        let keep_events = self.seek.wants_events(Instant::now());
+        let Some(net) = self.net.as_mut() else { return };
+        for kind in net.active_streams() {
+            if keep_events && kind == StreamKind::Events {
+                continue;
+            }
+            net.stop_stream(kind);
+        }
+        if !keep_events {
+            net.backoff(StreamKind::Events).started();
+            self.seek.events_open = false;
+        }
     }
 
     pub(super) fn stop_all_streams(&mut self) {
@@ -488,10 +551,19 @@ impl Controller {
 
     /// An answer to a request of the seek (an abort). `true` when it was one of ours.
     pub(super) fn on_seek_response(&mut self, id: u64, result: &Result<Reply, NetError>) -> bool {
-        let Some(at) = self.seek.aborts.iter().position(|a| *a == id) else {
+        let Some(at) = self.seek.aborts.iter().position(|a| a.0 == id) else {
             return false;
         };
-        self.seek.aborts.remove(at);
+        let (_, game, retried) = self.seek.aborts.remove(at);
+        // A request that failed on the way (not a refusal) is sent once more.
+        let failed = match result {
+            Ok(r) => r.status >= 500,
+            Err(NetError::RateLimited { .. }) => false,
+            Err(_) => true,
+        };
+        if failed && !retried {
+            self.send_abort(&game, true);
+        }
         match result {
             Ok(r) if r.status == 401 => self.unauthorized(),
             Err(NetError::RateLimited { retry_after_secs }) => {
@@ -510,25 +582,33 @@ impl Controller {
             return;
         }
         match self.seek.step {
-            Step::Waiting { pick, .. } | Step::Closing { pick, .. } | Step::Lost { pick, .. }
-                if start.lobby && start.rated.is_none_or(|r| r == pick.rated) =>
+            Step::Waiting { pick, .. } | Step::Closing { pick, .. }
+                if !start.has_moved && pick.fits(&start) =>
             {
-                self.seek.pending = Some(Match {
-                    id: start.id,
-                    pick,
-                    next_try: now,
-                });
-                self.try_match(now);
+                self.adopt(start, pick, now);
+            }
+            // A game that did start while the stream was down may have moved already.
+            Step::Lost { pick, .. } if pick.fits(&start) => {
+                self.adopt(start, pick, now);
             }
             Step::Choosing
-                if start.lobby
-                    && !start.has_moved
-                    && self.seek.guard_until.is_some_and(|g| now < g) =>
+                if !start.has_moved
+                    && self.seek.guard_until.is_some_and(|g| now < g)
+                    && self.seek.guard_pick.is_some_and(|p| p.fits(&start)) =>
             {
                 self.abort_game(&start.id);
             }
             _ => {}
         }
+    }
+
+    fn adopt(&mut self, start: GameStart, pick: Pick, now: Instant) {
+        self.seek.pending = Some(Match {
+            id: start.id,
+            pick,
+            next_try: now,
+        });
+        self.try_match(now);
     }
 
     /// Store the `game` marker and open the game. A marker that cannot be written leaves the
@@ -556,6 +636,7 @@ impl Controller {
         self.open_game_stream(&id);
         self.seek.step = Step::Choosing;
         self.seek.guard_until = None;
+        self.seek.guard_pick = None;
         self.screen = Screen::Game;
         self.net_changed = true;
     }
@@ -590,25 +671,37 @@ impl Controller {
         {
             return;
         }
+        if self.send_abort(id, false) {
+            if self.seek.aborted.len() >= ABORTED_MAX {
+                self.seek.aborted.remove(0);
+            }
+            self.seek.aborted.push(id.to_string());
+        }
+    }
+
+    /// Submit the abort request; `true` when it is on its way.
+    fn send_abort(&mut self, id: &str, retried: bool) -> bool {
         let Some(token) = self.flow.token().cloned() else {
-            return;
+            return false;
         };
         let Ok(path) = ApiPath::new(&format!("/api/board/game/{id}/abort")) else {
-            return;
+            return false;
         };
-        let Ok(net) = self.ensure_net() else { return };
+        let Ok(net) = self.ensure_net() else {
+            return false;
+        };
         let sent = net.submit(Request {
             priority: Priority::Action,
             method: Method::PostForm(Vec::new()),
             path,
             token: Some(token),
         });
-        if let Ok(request) = sent {
-            self.seek.aborts.push(request);
-            if self.seek.aborted.len() >= ABORTED_MAX {
-                self.seek.aborted.remove(0);
+        match sent {
+            Ok(request) => {
+                self.seek.aborts.push((request, id.to_string(), retried));
+                true
             }
-            self.seek.aborted.push(id.to_string());
+            Err(_) => false,
         }
     }
 
@@ -629,11 +722,13 @@ impl Controller {
             self.seek_slept();
         }
         match self.seek.step {
-            Step::Waiting { since, .. }
+            Step::Waiting { since, pick, .. }
                 if mono.saturating_duration_since(since) >= rules::SEEK_LIMIT =>
             {
+                self.abort_pending();
                 self.end_seek(Some(texts::SEEK_NO_OPPONENT_20));
                 self.seek.guard_until = Some(mono + rules::LATE_GUARD);
+                self.seek.guard_pick = Some(pick);
             }
             Step::Closing { until, .. } if mono >= until && self.seek.pending.is_none() => {
                 self.fail_seek(Some(texts::SEEK_NO_OPPONENT));
@@ -715,6 +810,7 @@ impl Controller {
     /// The streams of the seek keep the network handle alive, also while a reconnect waits.
     pub(super) fn seek_needs_net(&self) -> bool {
         self.seek.wants_events(Instant::now())
+            || !self.seek.aborts.is_empty()
             || self.seek.events_open
             || self.screen == Screen::Game
     }
@@ -729,7 +825,7 @@ impl Controller {
             Step::Opening(_) | Step::Waiting { .. } | Step::Closing { .. }
         );
         let phase = match self.seek.step {
-            Step::Resumed => "locked",
+            Step::Resumed | Step::Lost { .. } => "locked",
             _ if waiting => "waiting",
             _ => "choose",
         };
@@ -751,7 +847,7 @@ impl Controller {
             "controls": controls,
             "label": pick.filter(|_| waiting).map(|p| p.control.label),
             "rated": pick.is_some_and(|p| p.rated),
-            "back": matches!(self.seek.step, Step::Choosing),
+            "back": matches!(self.seek.step, Step::Choosing) && !self.keeps_marker_for_sign_in(),
             "signInAgain": self.seek.sign_in_again && !self.flow.is_signed_in(),
         })
     }

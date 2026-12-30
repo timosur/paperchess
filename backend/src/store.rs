@@ -30,6 +30,10 @@ pub fn write_private(dir: &Path, name: &str, bytes: &[u8], mode: u32) -> io::Res
         f.sync_all()?;
         drop(f);
         fs::rename(&tmp, dir.join(name))?;
+        #[cfg(test)]
+        if tests::FAIL_AFTER_RENAME.with(|f| f.get()) {
+            return Err(io::Error::other("injected: failed after the rename"));
+        }
         File::open(dir)?.sync_all()
     })();
     if result.is_err() {
@@ -39,8 +43,15 @@ pub fn write_private(dir: &Path, name: &str, bytes: &[u8], mode: u32) -> io::Res
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        /// Test-only fault: the write fails after the rename (a file is on disk, the call errs).
+        /// Needs no `chmod`, so it also works as root.
+        pub(crate) static FAIL_AFTER_RENAME: Cell<bool> = const { Cell::new(false) };
+    }
     use std::os::unix::fs::PermissionsExt;
 
     fn tmpdir(tag: &str) -> std::path::PathBuf {

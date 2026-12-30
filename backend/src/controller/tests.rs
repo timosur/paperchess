@@ -3318,3 +3318,35 @@ fn an_unchanged_offline_game_is_not_written_again_at_the_end() {
         before
     );
 }
+
+// ---- the seek screen and a marker that fails after the rename ----
+
+/// A write that errs after the rename leaves a marker file on disk. When `play` cannot take the
+/// lock, no file may stay: a marker without a lock would shut offline play out after a restart.
+/// The fault comes from a test-only hook in `store.rs`, not from `chmod` (CI runs as root).
+#[test]
+fn a_seek_screen_whose_marker_write_fails_after_the_rename_leaves_no_marker_file() {
+    let dir = Dir::new();
+    let mut s = settings(&dir);
+    // Nothing is reachable: the menu's name request fails at once.
+    s.lichess_url = "http://127.0.0.1:1".to_string();
+    crate::lichess::token::save(
+        &dir.0,
+        &crate::lichess::client::Token::new("lip_abcdefghijklmnop").unwrap(),
+        4_000_000_000,
+    )
+    .unwrap();
+    let mut c = Controller::new(s);
+    cmd(&mut c, json!({"cmd": "lichess"}));
+    assert_eq!(c.state()["screen"], "lichessMenu");
+    crate::store::tests::FAIL_AFTER_RENAME.with(|f| f.set(true));
+    cmd(&mut c, json!({"cmd": "play"}));
+    crate::store::tests::FAIL_AFTER_RENAME.with(|f| f.set(false));
+    assert_eq!(c.state()["screen"], "lichessMenu");
+    assert!(!c.lichess_mode());
+    assert!(
+        !dir.0.join(crate::lichess::marker::FILE).exists(),
+        "no marker file without a lock"
+    );
+    assert_eq!(c.state()["notice"], texts::GAME_NOT_STARTED);
+}

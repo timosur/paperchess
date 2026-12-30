@@ -35,6 +35,15 @@ impl Control {
         self.time * 60 + 40 * self.increment
     }
 
+    /// The speed Lichess gives the game: Rapid below 1500 s of estimate, Classical from there.
+    pub fn speed(&self) -> &'static str {
+        if self.estimate() >= 1500 {
+            "classical"
+        } else {
+            "rapid"
+        }
+    }
+
     pub fn find(key: &str) -> Option<&'static Control> {
         CONTROLS.iter().find(|c| c.key == key)
     }
@@ -102,6 +111,10 @@ pub struct GameStart {
     /// `game.hasMoved`; a missing field counts as moved (nothing is aborted on a guess).
     pub has_moved: bool,
     pub rated: Option<bool>,
+    /// `game.speed` (`rapid`, `classical`, …).
+    pub speed: Option<String>,
+    /// `game.secondsLeft`: the clock of the player, when the event carries it.
+    pub seconds_left: Option<u64>,
 }
 
 /// The `gameStart` of an event-stream line, or `None` for another line or one without a valid
@@ -124,6 +137,11 @@ pub fn game_start(line: &Value) -> Option<GameStart> {
             .and_then(Value::as_bool)
             .unwrap_or(true),
         rated: game.get("rated").and_then(Value::as_bool),
+        speed: game
+            .get("speed")
+            .and_then(Value::as_str)
+            .map(|s| s.chars().take(20).collect()),
+        seconds_left: game.get("secondsLeft").and_then(Value::as_u64),
     })
 }
 

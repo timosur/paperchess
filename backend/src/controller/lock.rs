@@ -323,6 +323,7 @@ impl Controller {
             eprintln!("paperchess: deleting lichess.json failed: {}", e.kind());
         }
         self.seek_abandon();
+        self.stop_streams_after_lock();
         self.lock_ended = Some(match lock.marker.phase {
             Phase::Game => texts::GAME_MUST_HAVE_ENDED,
             Phase::Seeking => texts::SEEK_ENDED,
@@ -359,8 +360,17 @@ impl Controller {
         if self.screen != Screen::LichessMenu || !self.flow.is_signed_in() || self.lock.is_some() {
             return;
         }
+        if self.begin_seek_mode() {
+            self.seek.enter();
+            self.screen = Screen::Seek;
+        }
+    }
+
+    /// The steps into the Lichess seek mode: the game is on disk, the engine is gone, the
+    /// placeholder marker is written. `false` when a step failed (the menu says so).
+    fn begin_seek_mode(&mut self) -> bool {
         if !self.save_before_lichess() {
-            return;
+            return false;
         }
         if let Some(mut engine) = self.engine.take() {
             engine.kill();
@@ -376,11 +386,18 @@ impl Controller {
             self.lock_ended = Some(texts::GAME_NOT_STARTED);
             self.net_changed = true;
             self.settle();
-            return;
+            return false;
         }
         self.lock_ended = None;
-        self.seek.enter();
-        self.screen = Screen::Seek;
+        true
+    }
+
+    /// The sign-in that was opened from the seek screen ended: back to the seek screen, through
+    /// the same steps as entering it (the sign-in screen is offline mode, where the engine may
+    /// have started). A marker that is still there (a seek that may be running) is kept. `false`
+    /// when the steps failed: the Lichess menu shows the text.
+    pub(super) fn return_to_seek(&mut self) -> bool {
+        self.lock.is_some() || self.begin_seek_mode()
     }
 
     /// Before a Lichess mode starts (a seek, later puzzles): the offline game is on disk, or the

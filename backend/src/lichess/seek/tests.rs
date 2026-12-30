@@ -48,7 +48,9 @@ fn a_game_start_line_is_read_without_trusting_it() {
             id: "5IrD6Gzz".into(),
             lobby: true,
             has_moved: false,
-            rated: Some(true)
+            rated: Some(true),
+            speed: None,
+            seconds_left: None
         })
     );
     // `id` instead of `gameId`, and nothing else

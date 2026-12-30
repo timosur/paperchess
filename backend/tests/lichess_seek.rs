@@ -31,8 +31,13 @@ fn now_ms() -> u64 {
 }
 
 fn game_start(id: &str, source: &str, has_moved: bool) -> String {
+    game_start_of(id, source, has_moved, "rapid", false)
+}
+
+fn game_start_of(id: &str, source: &str, has_moved: bool, speed: &str, rated: bool) -> String {
     json!({"type":"gameStart","game":{"gameId":id,"id":id,"source":source,"hasMoved":has_moved,
-        "rated":false,"status":{"id":20,"name":"started"},"variant":{"key":"standard"}}})
+        "speed":speed,"rated":rated,"status":{"id":20,"name":"started"},
+        "variant":{"key":"standard"}}})
     .to_string()
 }
 
@@ -41,6 +46,8 @@ struct Rig {
     fake: FakeLichess,
     url: Option<String>,
     idle: Option<Duration>,
+    /// Run with the fake engine, so that a start of the engine can be seen.
+    engine: bool,
 }
 
 impl Rig {
@@ -53,6 +60,7 @@ impl Rig {
             fake: FakeLichess::start(),
             url: None,
             idle: None,
+            engine: false,
         };
         token::save(
             &rig.dir,
@@ -77,7 +85,14 @@ impl Rig {
     fn start(&self) -> Controller {
         let mut s = Settings::from_env();
         s.data_dir = self.dir.clone();
-        s.engine_path = PathBuf::from("/nonexistent/engine");
+        s.engine_path = if self.engine {
+            s.engine_args = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fake_engine.sh")
+                .into_os_string()];
+            PathBuf::from("/bin/bash")
+        } else {
+            PathBuf::from("/nonexistent/engine")
+        };
         s.role_available = false;
         s.role_path = self.dir.join("no-role");
         s.lichess_url = self.url.clone().unwrap_or_else(|| self.fake.url());
@@ -327,39 +342,6 @@ fn a_lobby_game_that_starts_after_cancelling_is_aborted_and_not_shown() {
 }
 
 #[test]
-fn a_game_started_elsewhere_is_left_alone() {
-    let rig = Rig::new("elsewhere");
-    rig.fake.on(
-        "GET",
-        EVENTS,
-        Reply::stream(vec![
-            Step::Pause(Duration::from_millis(300)),
-            Step::Line(game_start("friend001", "friend", false)),
-            Step::Pause(Duration::from_millis(300)),
-            Step::Line(game_start("moved002", "lobby", true)),
-        ])
-        .hold_open(),
-    );
-    rig.fake.on("POST", SEEK, Reply::lines(&[""]).hold_open());
-    let mut c = waiting(&rig);
-    // During the seek a friend's game is not the seek's.
-    run_for(&mut c, 450);
-    assert_eq!(phase(&c), "waiting");
-    assert_eq!(rig.marker().expect("marker").phase, Phase::Seeking);
-    // After a cancel neither a friend's game nor a lobby game that has moves is aborted.
-    send(&mut c, json!({"cmd":"seekCancel"}));
-    run_for(&mut c, 600);
-    let aborts = rig
-        .fake
-        .requests()
-        .into_iter()
-        .filter(|r| r.path.ends_with("/abort"))
-        .count();
-    assert_eq!(aborts, 0);
-    assert_eq!(c.state()["screen"], "seek");
-}
-
-#[test]
 fn a_game_start_during_the_seek_stores_the_game_marker_and_opens_the_game() {
     let rig = Rig::new("matched");
     rig.fake.on(
@@ -556,7 +538,7 @@ fn a_lost_event_stream_without_a_game_deletes_the_marker_once_the_stream_is_back
         rig.marker().is_some(),
         "the marker stays: a match may have happened"
     );
-    assert_eq!(phase(&c), "choose");
+    assert_eq!(phase(&c), "locked");
     // Back is not offered while the marker waits to be resolved.
     assert_eq!(seek_screen(&c)["back"], false);
     until(&mut c, "the stream to be back", |_| {
@@ -634,6 +616,18 @@ fn check_bad_token(rig: &Rig, c: &mut Controller) {
     // No stream is left running.
     assert!(c.net().is_none_or(|n| n.active_streams().is_empty()));
     send(c, json!({"cmd":"signIn"}));
+    complete_sign_in(rig, c);
+    until(c, "signed in again", |c| c.state()["screen"] == "seek");
+    let l = seek_screen(c);
+    assert_eq!(
+        (l["phase"].as_str(), l["signInAgain"].as_bool()),
+        (Some("choose"), Some(false))
+    );
+    assert_eq!(l["status"], "");
+}
+
+/// The sign-in screen is open: the phone goes through Lichess and the callback arrives.
+fn complete_sign_in(rig: &Rig, c: &mut Controller) {
     assert_eq!(c.state()["screen"], "signIn");
     let wifi = c.state()["lichess"]["wifi"]
         .as_str()
@@ -663,13 +657,6 @@ fn check_bad_token(rig: &Rig, c: &mut Controller) {
         page["state"].as_str().expect("state")
     );
     assert_eq!(http_get(port, &callback).0, 200);
-    until(c, "signed in again", |c| c.state()["screen"] == "seek");
-    let l = seek_screen(c);
-    assert_eq!(
-        (l["phase"].as_str(), l["signInAgain"].as_bool()),
-        (Some("choose"), Some(false))
-    );
-    assert_eq!(l["status"], "");
 }
 
 fn http_get(port: u16, target: &str) -> (u16, Vec<(String, String)>, String) {
@@ -767,7 +754,7 @@ fn a_tablet_that_slept_during_the_seek_closes_it_and_says_so() {
         l["status"],
         "The seek ended while the tablet was asleep. Seek again."
     );
-    assert_eq!(l["phase"], "choose");
+    assert_eq!(l["phase"], "locked");
     // The seek may have matched unseen: the marker stays until the stream says otherwise.
     assert!(rig.marker().is_some());
 }
@@ -804,4 +791,413 @@ fn back_works_only_before_the_seek_request_and_only_cancel_after_it() {
     send(&mut c, json!({"cmd":"seekBack"}));
     assert_eq!(c.state()["screen"], "lichessMenu");
     assert!(rig.marker().is_none());
+}
+
+// ---- which game is the seek's ----
+
+fn aborts(rig: &Rig) -> usize {
+    rig.fake
+        .requests()
+        .into_iter()
+        .filter(|r| r.path.ends_with("/abort"))
+        .count()
+}
+
+#[test]
+fn a_game_that_does_not_fit_the_pick_is_not_the_match() {
+    let rig = Rig::new("elsewhere");
+    rig.fake.on(
+        "GET",
+        EVENTS,
+        Reply::stream(vec![
+            // The opening batch: all games that are running right now.
+            Step::Line(game_start_of(
+                "corr0001",
+                "lobby",
+                true,
+                "correspondence",
+                false,
+            )),
+            Step::Line(game_start_of(
+                "corr0002",
+                "lobby",
+                false,
+                "correspondence",
+                false,
+            )),
+            Step::Pause(Duration::from_millis(300)),
+            Step::Line(game_start_of("friend01", "friend", false, "rapid", false)),
+            Step::Line(game_start_of("rated001", "lobby", false, "rapid", true)),
+            Step::Line(game_start_of(
+                "classic1",
+                "lobby",
+                false,
+                "classical",
+                false,
+            )),
+            Step::Line(game_start_of("moved001", "lobby", true, "rapid", false)),
+            // More time than the control gives: a game of another seek.
+            Step::Line(
+                json!({"type":"gameStart","game":{"gameId":"clock001","source":"lobby",
+                    "hasMoved":false,"speed":"rapid","rated":false,"secondsLeft":601}})
+                .to_string(),
+            ),
+        ])
+        .hold_open(),
+    );
+    rig.fake.on("POST", SEEK, Reply::lines(&[""]).hold_open());
+    let mut c = waiting(&rig);
+    run_for(&mut c, 600);
+    assert_eq!(phase(&c), "waiting");
+    assert_eq!(c.state()["screen"], "seek");
+    assert_eq!(rig.marker().expect("marker").phase, Phase::Seeking);
+    assert!(rig
+        .fake
+        .requests()
+        .iter()
+        .all(|r| !r.path.contains("/game/stream/")));
+    assert_eq!(aborts(&rig), 0);
+}
+
+#[test]
+fn games_that_are_not_the_cancelled_seeks_are_not_aborted() {
+    let rig = Rig::new("not-aborted");
+    rig.fake.on(
+        "GET",
+        EVENTS,
+        Reply::stream(vec![
+            Step::Pause(Duration::from_millis(500)),
+            Step::Line(game_start_of("friend01", "friend", false, "rapid", false)),
+            Step::Line(game_start_of(
+                "corr0001",
+                "lobby",
+                false,
+                "correspondence",
+                false,
+            )),
+            Step::Line(game_start_of("rated001", "lobby", false, "rapid", true)),
+            Step::Line(game_start_of("moved001", "lobby", true, "rapid", false)),
+        ])
+        .hold_open(),
+    );
+    rig.fake.on("POST", SEEK, Reply::lines(&[""]).hold_open());
+    let mut c = waiting(&rig);
+    send(&mut c, json!({"cmd":"seekCancel"}));
+    run_for(&mut c, 900);
+    assert_eq!(aborts(&rig), 0);
+    assert_eq!(c.state()["screen"], "seek");
+}
+
+#[test]
+fn a_game_that_starts_long_after_the_cancel_is_not_aborted() {
+    let rig = Rig::new("late-30s");
+    rig.fake.on(
+        "GET",
+        EVENTS,
+        Reply::stream(vec![
+            Step::Pause(Duration::from_millis(600)),
+            Step::Line(game_start("late0001", "lobby", false)),
+        ])
+        .hold_open(),
+    );
+    rig.fake.on("POST", SEEK, Reply::lines(&[""]).hold_open());
+    rig.fake.on(
+        "POST",
+        "/api/board/game/late0001/abort",
+        Reply::json("{\"ok\":true}"),
+    );
+    let mut c = waiting(&rig);
+    send(&mut c, json!({"cmd":"seekCancel"}));
+    // 31 s later (the injected clocks): the guard is over.
+    c.poll_seek(Instant::now() + Duration::from_secs(31), now_ms() + 31_000);
+    run_for(&mut c, 1000);
+    assert_eq!(aborts(&rig), 0);
+}
+
+// ---- a seek that is lost cannot be replaced ----
+
+#[test]
+fn a_seek_in_the_lost_state_is_refused_and_its_marker_stays() {
+    let rig = Rig::new("lost-seek");
+    rig.fake.on_seq(
+        "GET",
+        EVENTS,
+        vec![
+            Reply::stream(vec![
+                Step::Pause(Duration::from_millis(300)),
+                Step::DropMidLine("{\"ty".into()),
+            ]),
+            Reply::lines(&[]).hold_open(),
+        ],
+    );
+    rig.fake.on("POST", SEEK, Reply::lines(&[""]).hold_open());
+    let mut c = waiting(&rig);
+    until(&mut c, "the lost seek", |c| {
+        c.state()["lichess"]["status"] == "The seek was cancelled."
+    });
+    let before = rig.marker().expect("marker");
+    assert_eq!(
+        phase(&c),
+        "locked",
+        "no choices while the lost seek is open"
+    );
+    start_seek(&mut c, "10+0", true);
+    run_for(&mut c, 200);
+    assert_eq!(rig.seek_requests(), 1, "no second seek");
+    let after = rig.marker().expect("the marker of the lost seek stays");
+    assert_eq!((after.time, after.increment, after.rated), (10, 5, false));
+    assert_eq!(after.phase, before.phase);
+    assert_eq!(c.state()["screen"], "seek");
+}
+
+// ---- a 401 drops the marker only when nothing can be running ----
+
+#[test]
+fn a_401_in_the_lost_state_keeps_the_marker() {
+    let rig = Rig::new("401-lost");
+    rig.fake.on_seq(
+        "GET",
+        EVENTS,
+        vec![
+            Reply::stream(vec![
+                Step::Pause(Duration::from_millis(300)),
+                Step::DropMidLine("{\"ty".into()),
+            ]),
+            Reply::status(401),
+        ],
+    );
+    rig.fake.on("POST", SEEK, Reply::lines(&[""]).hold_open());
+    let mut c = waiting(&rig);
+    until(&mut c, "the sign-in prompt", |c| {
+        c.state()["lichess"]["signInAgain"] == true
+    });
+    assert_eq!(
+        rig.marker().expect("the marker stays").phase,
+        Phase::Seeking
+    );
+    // `Back` would delete it: it is not offered.
+    assert_eq!(seek_screen(&c)["back"], false);
+    send(&mut c, json!({"cmd":"seekBack"}));
+    assert_eq!(c.state()["screen"], "seek");
+    assert!(rig.marker().is_some());
+}
+
+#[test]
+fn a_late_401_on_an_abort_keeps_the_marker_of_the_game_that_started_since() {
+    let rig = Rig::new("401-abort");
+    rig.fake.on(
+        "GET",
+        EVENTS,
+        Reply::stream(vec![
+            Step::Pause(Duration::from_millis(400)),
+            Step::Line(game_start("late0001", "lobby", false)),
+            Step::Pause(Duration::from_millis(1200)),
+            Step::Line(game_start(GAME_ID, "lobby", false)),
+        ])
+        .hold_open(),
+    );
+    rig.fake.on("POST", SEEK, Reply::lines(&[""]).hold_open());
+    rig.fake.on(
+        "POST",
+        "/api/board/game/late0001/abort",
+        Reply::status(401).delay_head(Duration::from_millis(2000)),
+    );
+    rig.fake.on(
+        "GET",
+        &format!("/api/board/game/stream/{GAME_ID}"),
+        Reply::lines(&[]).hold_open(),
+    );
+    let mut c = waiting(&rig);
+    send(&mut c, json!({"cmd":"seekCancel"}));
+    until(&mut c, "the abort", |_| aborts(&rig) == 1);
+    // A new seek, and its match, while the abort has not answered.
+    start_seek(&mut c, "10+5", false);
+    until(&mut c, "the game", |c| c.state()["screen"] == "game");
+    run_for(&mut c, 2500);
+    let m = rig.marker().expect("the game marker stays");
+    assert_eq!(
+        (m.phase, m.game_id.as_deref()),
+        (Phase::Game, Some(GAME_ID))
+    );
+}
+
+#[test]
+fn a_401_from_the_account_while_the_seek_opens_shows_the_sign_in_again_state() {
+    let rig = Rig::new("401-account");
+    rig.fake.on(
+        "GET",
+        "/api/account",
+        Reply::status(401).delay_head(Duration::from_millis(300)),
+    );
+    rig.fake.on(
+        "GET",
+        EVENTS,
+        Reply::lines(&[])
+            .hold_open()
+            .delay_head(Duration::from_secs(5)),
+    );
+    rig.fake.on("POST", SEEK, Reply::lines(&[""]).hold_open());
+    let mut c = rig.start();
+    open_seek(&mut c);
+    start_seek(&mut c, "10+0", false);
+    until(&mut c, "the sign-in prompt", |c| {
+        c.state()["lichess"]["signInAgain"] == true
+    });
+    assert_eq!(phase(&c), "choose");
+    assert!(rig.marker().is_none(), "nothing was sent: no marker");
+    assert!(c.net().is_none_or(|n| n.active_streams().is_empty()));
+}
+
+// ---- the sign-in round trip from the seek screen ----
+
+/// A 401 on the event stream, then `Sign in again`, then a move by touch on the sign-in screen
+/// (offline mode: the engine starts).
+fn sign_in_with_the_engine_running(rig: &Rig) -> Controller {
+    rig.fake.on("GET", EVENTS, Reply::status(401));
+    let mut c = rig.start();
+    // A game is in progress when the seek screen is opened (the engine is off, nothing is asked).
+    send(
+        &mut c,
+        json!({"cmd":"newGame","colour":"white","strength":1800}),
+    );
+    send(&mut c, json!({"cmd":"menu"}));
+    open_seek(&mut c);
+    start_seek(&mut c, "10+0", false);
+    until(&mut c, "the 401", |c| {
+        c.state()["lichess"]["signInAgain"] == true
+    });
+    send(&mut c, json!({"cmd":"signIn"}));
+    assert_eq!(c.state()["screen"], "signIn");
+    send(&mut c, json!({"cmd":"move","from":"e2","to":"e4"}));
+    until(&mut c, "the engine", |c| c.engine_running());
+    c
+}
+
+#[test]
+fn cancelling_the_sign_in_from_the_seek_screen_stops_the_engine_and_locks() {
+    let mut rig = Rig::new("signin-cancel");
+    rig.engine = true;
+    let mut c = sign_in_with_the_engine_running(&rig);
+    send(&mut c, json!({"cmd":"signInCancel"}));
+    assert_eq!(c.state()["screen"], "seek");
+    assert!(!c.engine_running());
+    assert!(c.lichess_mode());
+    assert_eq!(
+        rig.marker().expect("placeholder marker").phase,
+        Phase::Seeking
+    );
+    c.shutdown();
+}
+
+#[test]
+fn signing_in_again_from_the_seek_screen_stops_the_engine_and_locks() {
+    let mut rig = Rig::new("signin-done");
+    rig.engine = true;
+    let mut c = sign_in_with_the_engine_running(&rig);
+    complete_sign_in(&rig, &mut c);
+    until(&mut c, "the seek screen", |c| c.state()["screen"] == "seek");
+    assert!(!c.engine_running());
+    assert!(c.lichess_mode());
+    assert_eq!(
+        rig.marker().expect("placeholder marker").phase,
+        Phase::Seeking
+    );
+    c.shutdown();
+}
+
+// ---- the rate gate, the aborts and the 20 minutes ----
+
+#[test]
+fn a_seek_is_not_sent_when_lichess_asked_the_app_to_wait_meanwhile() {
+    let rig = Rig::new("gate");
+    rig.fake.on(
+        "GET",
+        "/api/account",
+        Reply::too_many(60).delay_head(Duration::from_millis(100)),
+    );
+    rig.fake.on(
+        "GET",
+        EVENTS,
+        Reply::lines(&[])
+            .hold_open()
+            .delay_head(Duration::from_millis(1500)),
+    );
+    rig.fake.on("POST", SEEK, Reply::lines(&[""]).hold_open());
+    let mut c = rig.start();
+    open_seek(&mut c);
+    start_seek(&mut c, "10+0", false);
+    until(&mut c, "the end of the seek", |c| phase(c) == "choose");
+    run_for(&mut c, 200);
+    assert_eq!(rig.seek_requests(), 0);
+    assert!(rig.marker().is_none());
+    assert!(seek_screen(&c)["status"]
+        .as_str()
+        .is_some_and(|s| s.starts_with("Lichess asked the app to wait")));
+}
+
+#[test]
+fn a_failed_abort_is_sent_once_more_and_the_handle_waits_for_it() {
+    let rig = Rig::new("abort-retry");
+    rig.fake.on(
+        "GET",
+        EVENTS,
+        Reply::stream(vec![
+            Step::Pause(Duration::from_millis(300)),
+            Step::Line(game_start("late0001", "lobby", false)),
+        ])
+        .hold_open(),
+    );
+    rig.fake.on("POST", SEEK, Reply::lines(&[""]).hold_open());
+    rig.fake.on_seq(
+        "POST",
+        "/api/board/game/late0001/abort",
+        vec![Reply::status(503), Reply::json("{\"ok\":true}")],
+    );
+    let mut c = waiting(&rig);
+    send(&mut c, json!({"cmd":"seekCancel"}));
+    until(&mut c, "the retry", |_| {
+        rig.fake
+            .requests_for("/api/board/game/late0001/abort")
+            .len()
+            == 2
+    });
+    run_for(&mut c, 300);
+    assert_eq!(
+        rig.fake
+            .requests_for("/api/board/game/late0001/abort")
+            .len(),
+        2,
+        "once more, not again and again"
+    );
+}
+
+#[test]
+fn the_20_minute_limit_aborts_a_match_whose_marker_could_not_be_written() {
+    let rig = Rig::new("limit-pending");
+    rig.fake.on(
+        "GET",
+        EVENTS,
+        Reply::stream(vec![
+            Step::Pause(Duration::from_millis(300)),
+            Step::Line(game_start(GAME_ID, "lobby", false)),
+        ])
+        .hold_open(),
+    );
+    rig.fake.on("POST", SEEK, Reply::lines(&[""]).hold_open());
+    rig.fake.on(
+        "POST",
+        &format!("/api/board/game/{GAME_ID}/abort"),
+        Reply::json("{\"ok\":true}"),
+    );
+    let mut c = waiting(&rig);
+    // The marker cannot be written: a directory sits where the temp file goes.
+    fs::create_dir_all(rig.dir.join(".lichess.json.tmp")).expect("blocker");
+    run_for(&mut c, 600);
+    assert_eq!(c.state()["screen"], "seek", "the match is not stored");
+    c.poll_seek(
+        Instant::now() + Duration::from_secs(21 * 60),
+        now_ms() + 21 * 60_000,
+    );
+    until(&mut c, "the abort", |_| aborts(&rig) == 1);
+    assert_eq!(phase(&c), "choose");
 }
