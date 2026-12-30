@@ -206,7 +206,7 @@ fn checked(raw: Raw) -> Result<Opening, String> {
         ));
     }
     let chars = raw.idea.chars().count();
-    if chars < MIN_IDEA_CHARS || chars > MAX_IDEA_CHARS {
+    if !(MIN_IDEA_CHARS..=MAX_IDEA_CHARS).contains(&chars) {
         return Err(format!(
             "the idea of `{}` has {chars} characters; it must have \
              {MIN_IDEA_CHARS} to {MAX_IDEA_CHARS}",
