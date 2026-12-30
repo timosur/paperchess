@@ -95,7 +95,7 @@ pub fn counts_text(counts: Counts) -> String {
     .map(|(n, one, many)| counted(n, one, many))
     .collect();
     if parts.is_empty() {
-        "No mistakes found.".to_string()
+        crate::texts::NO_MISTAKES.to_string()
     } else {
         parts.join(" \u{b7} ")
     }

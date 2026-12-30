@@ -248,3 +248,63 @@ mod rows {
         assert!(row_detail(&max, NOW).starts_with("Stockfish · Max · "));
     }
 }
+
+#[test]
+fn the_analysis_texts_are_the_spec_strings() {
+    assert_eq!(
+        ANALYSIS_LICHESS_OPEN,
+        "Analysis is not available while a Lichess game is open."
+    );
+    assert_eq!(ANALYSIS_NO_ENGINE, "Stockfish is not available.");
+    assert_eq!(
+        ANALYSIS_ENGINE_BUSY,
+        "Stockfish is playing its move. Try again in a moment."
+    );
+    assert_eq!(
+        ANALYSIS_FAILED,
+        "Stockfish stopped. Tap Analyse to try again."
+    );
+    assert_eq!(ANALYSIS_NOT_SAVED, "The analysis could not be saved.");
+    assert_eq!(NO_MISTAKES, "No mistakes found.");
+}
+
+#[test]
+fn the_progress_line_has_the_time_only_when_it_is_known() {
+    assert_eq!(analysing(1, 81, None), "Analysing… 1 of 81");
+    assert_eq!(
+        analysing(23, 81, Some(60)),
+        "Analysing… 23 of 81 · about 60 s left"
+    );
+    assert_eq!(
+        analysing(3, 161, Some(130)),
+        "Analysing… 3 of 161 · about 2 min 30 s left"
+    );
+    assert_eq!(
+        analysis_stopped(40, 81),
+        "Analysis stopped at 40 of 81. Tap Analyse to go on."
+    );
+}
+
+#[test]
+fn a_mark_reads_as_the_spec_says() {
+    assert_eq!(
+        mark_status(12, false, "Qxf7", "??", "Blunder"),
+        "12. Qxf7?? — Blunder"
+    );
+    assert_eq!(
+        mark_status(12, true, "Qxf7", "?", "Mistake"),
+        "12… Qxf7? — Mistake"
+    );
+    assert_eq!(
+        mark_row_title(12, false, "Qxf7", "??", "Blunder"),
+        "12. Qxf7??  Blunder"
+    );
+    assert_eq!(
+        mark_row_detail("+0.8", "\u{2212}4.1", "Nc3"),
+        "You had +0.8, now \u{2212}4.1 · better Nc3"
+    );
+    assert_eq!(
+        mark_better("Nc3", "+0.4", "\u{2212}5.2"),
+        "Better: Nc3 (+0.4). After your move: \u{2212}5.2."
+    );
+}
