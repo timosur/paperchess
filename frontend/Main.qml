@@ -34,6 +34,13 @@ Rectangle {
         backend: backend
     }
 
+    // The game, and an archived game in the viewer, which draws the same board.
+    GameScreen {
+        anchors.fill: parent
+        visible: backend.state !== null && (backend.state.screen === "offline" || backend.state.screen === "review")
+        backend: backend
+    }
+
     // The opening catalogue: the list and one opening on a board.
     OpeningsScreen {
         anchors.fill: parent
@@ -42,13 +49,6 @@ Rectangle {
 
     OpeningScreen {
         anchors.fill: parent
-        backend: backend
-    }
-
-    // The game, and an archived game in the viewer, which draws the same board.
-    GameScreen {
-        anchors.fill: parent
-        visible: backend.state !== null && (backend.state.screen === "offline" || backend.state.screen === "review")
         backend: backend
     }
 }
