@@ -34,8 +34,8 @@ The start menu offers five named strengths (`Gentle`, `Easy`, `Normal`, `Strong`
 
 ## Open questions
 
-1. **Which steps?** Recommended: `Under 1320`, 1500, 1800, 2100, 2500, `Max`. Alternative: add 2800 (seven buttons, 160 px wide each; still above the 120 px minimum but the labels get tight).
-2. **The weakest button.** Recommended: keep it, as `Under 1320` with `Skill Level` 2 (the old `Gentle`), honest about having no number. Alternative: drop it, so the weakest opponent is 1320 and absolute beginners lose their opponent. Open: whether Skill Level 2 plays clearly below 1320 (unverified, design 1; a test plays games to check it).
-3. **Time per move.** Recommended: keep `go movetime 3000` and say nothing more. Open: whether top Elo values play weaker than their label at 3 s (unverified, design 4); a manual check measures it. If it is clearly weaker, the alternative is to drop 2500 or to give higher steps more time.
-4. **The old `Max`.** Recommended: it stays `Max` (unlimited, no Elo); the highest Elo button 2500 is below Stockfish's own maximum so that `Max` is a real step up. Alternative: replace `Max` by the engine's maximum (3190 in Stockfish 17.1).
-5. **Header text.** Recommended: the bare number (`Stockfish · 1800 · …`). Alternative: `Stockfish · Elo 1800 · …`, which is longer but clearer.
+1. **Which steps?** Recommended: `Under 1320`, 1500, 1800, 2100, 2500, `Max`. Alternative: add 2800 (seven buttons, 160 px wide each; still above the 120 px minimum but the labels get tight). **DECIDED (board member): six steps, `Under 1320`, 1500, 1800, 2100, 2500, `Max`.**
+2. **The weakest button.** Recommended: keep it, as `Under 1320` with `Skill Level` 2 (the old `Gentle`), honest about having no number. Alternative: drop it, so the weakest opponent is 1320 and absolute beginners lose their opponent. Open: whether Skill Level 2 plays clearly below 1320 (unverified, design 1; a test plays games to check it). **DECIDED: keep `Under 1320`.**
+3. **Time per move.** Recommended: keep `go movetime 3000` and say nothing more. Open: whether top Elo values play weaker than their label at 3 s (unverified, design 4); a manual check measures it. If it is clearly weaker, the alternative is to drop 2500 or to give higher steps more time. **DECIDED: keep `go movetime 3000`.**
+4. **The old `Max`.** Recommended: it stays `Max` (unlimited, no Elo); the highest Elo button 2500 is below Stockfish's own maximum so that `Max` is a real step up. Alternative: replace `Max` by the engine's maximum (3190 in Stockfish 17.1). **DECIDED: `Max` stays unlimited.**
+5. **Header text.** Recommended: the bare number (`Stockfish · 1800 · …`). Alternative: `Stockfish · Elo 1800 · …`, which is longer but clearer. **DECIDED: the bare number.**

@@ -3,7 +3,7 @@
 ## Context
 
 - Stockfish limits itself when `UCI_LimitStrength` is `true`; then it plays at `UCI_Elo` and ignores `Skill Level`. Run against the sandbox's `/usr/games/stockfish` (17.1): `option name UCI_Elo type spin default 1320 min 1320 max 3190` and `option name Skill Level type spin default 20 min 0 max 20`. The `sf_19` documentation was not available in planning, so the range for 18 and 19 is **(unverified)**; task 1.1 checks it, and the code reads the range from the engine (decision 1).
-- That the Elo scale is Stockfish's own calibration against engines of the CCRL list, measured at a long time control (120 s + 1 s, recalled from the Stockfish documentation, **unverified**: task 1.1 reads the source text before the note is worded). It is not a Lichess rating, which lies on another scale and varies with the time control.
+- Calibration (task 1.1, read from `src/search.h` of Stockfish master, 2026): `UCI_Elo` is converted to a skill level "anchored to the Stash engine", by a fit of games between Stockfish at various skill levels and Stash versions; "Skill 0 .. 19 now covers CCRL Blitz Elo from 1320 to 3190, approximately". So the scale is CCRL **Blitz** (not 120 s + 1 s as first recalled), and `UCI_Elo 1320` is `Skill 0`. It is not a Lichess rating. **Unverified:** the same comment in Stockfish 17.1 (the installed one) and in 18/19; only master was read. By the same fit, `Skill Level 2` lies at about 1550 on this scale, not below 1320 (decision 1).
 - Today: `Level` in `engine.rs` has five values with `skill()` and `name()`; `save.rs` stores `strength` as the skill number and rejects any other (`Damage::Strength`); the controller's `newGame` takes a `strength` number; the header text comes from `texts::opponent`; `frontend/Texts.js` has the `levels` list that `MenuScreen.qml` draws as five buttons of 236 px.
 - The engine process is reused between games (`Engine::new_game` sends `ucinewgame`, the options and `isready`), so an option set for one game stays set for the next unless it is sent again.
 
@@ -17,7 +17,7 @@
 
 ### 1. Below 1320: keep `Skill Level`, label it `Under 1320`
 
-Elo limiting cannot go below `UCI_Elo`'s minimum (1320 in 17.1). Options: (a) drop the weakest level, (b) extrapolate by sending a number outside the range (refused or clamped by the engine, so a lie), (c) keep `Skill Level` for the weakest button and label it for what is known. **Chosen (c)**: the button reads `Under 1320`; it sends `UCI_LimitStrength false` and `Skill Level 2`, as `Gentle` did. It claims no number. Whether Skill Level 2 really plays below 1320 is **(unverified)**: task 1.4 plays 20 games of `Under 1320` against `1320` with the real engine and records the score; if `Under 1320` does not score under 50 %, the label is wrong and the skill value must be lowered before the change is done (the task says which value to try: 0).
+Elo limiting cannot go below `UCI_Elo`'s minimum (1320 in 17.1). Options: (a) drop the weakest level, (b) extrapolate by sending a number outside the range (refused or clamped by the engine, so a lie), (c) keep `Skill Level` for the weakest button and label it for what is known. **Chosen (c)**: the button reads `Under 1320`; it sends `UCI_LimitStrength false` and `Skill Level 2`, as `Gentle` did. It claims no number. Task 1.1 found that by Stockfish's own fit `Skill Level 2` is about 1550, so `Under 1320` very likely needs `Skill Level 0`. Whether the weakest setting really plays below 1320 is **(unverified)**: task 1.3 plays 20 games of `Under 1320` against `1320` with the real engine and records the score; if `Under 1320` does not score under 50 %, the label is wrong and the skill value must be lowered before the change is done (the task says which value to try: 0).
 
 The engine's range is read from the `uci` handshake line `option name UCI_Elo … min A max B`. A numbered strength is clamped into `A..=B`; if the line is missing or unparseable, the defaults 1320 and 3190 apply. So an engine that has a different minimum never gets a value it refuses, and the header shows the number that was asked for (clamping changes only the option sent, logged once to stderr).
 
@@ -39,7 +39,7 @@ The first start preselects `1800` (the old `Normal`).
 
 ### 3. The note: Stockfish's scale, not Lichess
 
-Under the row, in the smaller text of the menu, one line: `Stockfish's own Elo scale — not a Lichess rating.` It fits 1260 px at the small font. The menu stays fixed: the note is always there, so nothing moves (scenario "Layout" of `start-menu` extended). The wording is final only after task 1.1.
+Under the row, in the smaller text of the menu, one line: `Stockfish's own Elo scale — not a Lichess rating.` It fits 1260 px at the small font. The menu stays fixed: the note is always there, so nothing moves (scenario "Layout" of `start-menu` extended). Task 1.1 confirms the wording: the scale is Stockfish's own (CCRL Blitz anchored), not Lichess.
 
 ### 4. `go movetime 3000` stays
 
@@ -76,7 +76,7 @@ Only the strength row and the note change. Row: y 990, six buttons 200 × 140 at
 ## Risks / Trade-offs
 
 - The numbers are Stockfish's, not a player's; the note says so. A user may still read 1800 as a Lichess rating: accepted, the note is the mitigation.
-- Skill Level 2 may not be below 1320: measured in 1.4.
+- Skill Level 2 may not be below 1320: measured in 1.3.
 - 3 s per move may weaken high Elo: measured in M1.
 - Old saves play at a slightly different strength than before (Easy ≈ 1500 is a guess): said in `README.md`.
 
