@@ -71,6 +71,11 @@ fn nothing_for_the_network_exists_until_sign_in() {
     assert_eq!(c.net_created(), 1);
     c.ensure_net().expect("the same handle");
     assert_eq!(c.net_created(), 1, "one handle, not one per call");
+    // A new thread names itself once it runs: wait for it (the negative checks above do not race).
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while network_threads() != vec!["li-api".to_string()] && std::time::Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     assert_eq!(network_threads(), vec!["li-api".to_string()]);
     assert!(c.net_fd().is_some());
 
