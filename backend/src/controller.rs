@@ -1135,13 +1135,14 @@ impl Controller {
         let side = |c: Color| if c == Color::White { "white" } else { "black" };
         let pos = &r.positions[r.ply];
         let plies = r.entry.moves.len();
-        let status = if r.ply == 0 {
-            texts::START_POSITION.to_string()
-        } else if r.ply == plies {
-            texts::result_status(&r.entry.summary())
-                .map_or_else(|| texts::move_of(r.ply, plies), str::to_string)
-        } else {
-            texts::move_of(r.ply, plies)
+        let result = (r.ply == plies)
+            .then(|| texts::result_status(&r.entry.summary()))
+            .flatten();
+        // The result comes first, also for a game resigned before its first move.
+        let status = match result {
+            Some(text) => text.to_string(),
+            None if r.ply == 0 => texts::START_POSITION.to_string(),
+            None => texts::move_of(r.ply, plies),
         };
         let last_move = r
             .ply

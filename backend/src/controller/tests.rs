@@ -3254,3 +3254,20 @@ fn a_stale_entry_of_the_same_game_is_replaced_at_the_next_new_game_after_a_resta
     assert!(all[0].moves.is_empty());
     assert_eq!(c.state()["keepFailed"], false);
 }
+
+// Review R3: a game resigned before its first move shows its result, not `Start position`
+#[test]
+fn a_game_resigned_before_its_first_move_shows_the_result_in_the_viewer() {
+    let dir = Dir::new();
+    let mut game = Game::new(Color::White, 1800);
+    game.resign().unwrap();
+    let entry = Entry::from_game(&game, now_secs()).unwrap();
+    assert!(entry.moves.is_empty());
+    archive::store(&dir.0, &entry).unwrap();
+    let mut c = start(&dir);
+    open_list(&mut c);
+    open_game(&mut c, &entry.id);
+    let s = c.state();
+    assert_eq!(s["view"], json!({"kind": "archive", "ply": 0, "plies": 0}));
+    assert_eq!(s["status"], texts::RESIGNED);
+}
