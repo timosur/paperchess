@@ -233,17 +233,11 @@ impl Controller {
         }
     }
 
-    /// A `401` left a marker that stays until the user signs in again: `Back` would delete it.
-    fn keeps_marker_for_sign_in(&self) -> bool {
-        self.seek.sign_in_again && self.lock.is_some()
-    }
-
     /// `Back` from the choices: only while no seek request was sent (and none is waiting to be
     /// resolved).
     pub(super) fn leave_seek(&mut self) {
         if self.screen != Screen::Seek
             || !matches!(self.seek.step, Step::Choosing)
-            || self.keeps_marker_for_sign_in()
             || self.lock.as_ref().is_some_and(|l| l.resumed)
         {
             return;
@@ -378,13 +372,21 @@ impl Controller {
     /// signs in again or out.
     pub(super) fn seek_unauthorized(&mut self) {
         self.stop_all_streams();
-        if matches!(
-            self.seek.step,
-            Step::Opening(_) | Step::Waiting { opened: false, .. }
-        ) {
-            self.drop_lock();
+        match self.seek.step {
+            Step::Opening(_) | Step::Waiting { opened: false, .. } => {
+                self.drop_lock();
+                self.seek.step = Step::Choosing;
+            }
+            // A game may exist: the marker stays and the seek stays unresolved (`Back` and a
+            // new seek are refused) until the new sign-in re-opens the event stream.
+            Step::Waiting { pick, .. } | Step::Closing { pick, .. } | Step::Lost { pick, .. } => {
+                self.seek.step = Step::Lost {
+                    pick,
+                    resolve: None,
+                };
+            }
+            Step::Resumed | Step::Choosing => {}
         }
-        self.seek.step = Step::Choosing;
         self.seek.pending = None;
         self.seek.guard_until = None;
         self.seek.status = Some(texts::TOKEN_INVALID);
@@ -392,9 +394,24 @@ impl Controller {
         self.net_changed = true;
     }
 
+    /// The user signed in again on the seek screen: a seek left unresolved by the `401` looks for its
+    /// game with a new event stream, which runs the normal resolution of `Lost`.
+    pub(super) fn seek_signed_in_again(&mut self) {
+        self.seek.clear_sign_in_again();
+        if matches!(self.seek.step, Step::Lost { .. }) {
+            self.seek.status = Some(texts::SEEK_LOST);
+            if !self.start_events() {
+                self.fail_seek(Some(texts::SEEK_LOST));
+            }
+        }
+        self.net_changed = true;
+    }
+
     /// The lock ended (`release_lock`): the streams stop, unless the late-match guard or a match
     /// still to store needs the event stream.
     pub(super) fn stop_streams_after_lock(&mut self) {
+        // Kept for a lock that is released while the guard still runs (a wall-clock jump can end the
+        // lock within 30 s of a cancel); not reachable by a test without that jump.
         let keep_events = self.seek.wants_events(Instant::now());
         let Some(net) = self.net.as_mut() else { return };
         for kind in net.active_streams() {
@@ -847,7 +864,7 @@ impl Controller {
             "controls": controls,
             "label": pick.filter(|_| waiting).map(|p| p.control.label),
             "rated": pick.is_some_and(|p| p.rated),
-            "back": matches!(self.seek.step, Step::Choosing) && !self.keeps_marker_for_sign_in(),
+            "back": matches!(self.seek.step, Step::Choosing),
             "signInAgain": self.seek.sign_in_again && !self.flow.is_signed_in(),
         })
     }

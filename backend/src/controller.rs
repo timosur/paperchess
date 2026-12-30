@@ -1264,7 +1264,7 @@ impl Controller {
                     if reaction.to_menu {
                         self.screen = self.sign_in_return();
                         if self.screen == Screen::Seek {
-                            self.seek.clear_sign_in_again();
+                            self.seek_signed_in_again();
                         }
                     }
                     if reaction.unauthorized {

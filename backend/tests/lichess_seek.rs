@@ -488,7 +488,12 @@ fn a_lost_event_stream_cancels_the_seek_keeps_the_marker_and_a_started_game_is_f
                 Step::Pause(Duration::from_millis(300)),
                 Step::DropMidLine("{\"ty".into()),
             ]),
-            Reply::stream(vec![Step::Line(game_start(GAME_ID, "lobby", true))]).hold_open(),
+            Reply::stream(vec![
+                // Moved, same speed and `rated`, but not a lobby game: never the match.
+                Step::Line(game_start_of("friend01", "friend", true, "rapid", false)),
+                Step::Line(game_start(GAME_ID, "lobby", true)),
+            ])
+            .hold_open(),
         ],
     );
     rig.fake.on("POST", SEEK, Reply::lines(&[""]).hold_open());
@@ -836,6 +841,12 @@ fn a_game_that_does_not_fit_the_pick_is_not_the_match() {
                 false,
             )),
             Step::Line(game_start_of("moved001", "lobby", true, "rapid", false)),
+            // No `rated` at all: not known to be the pick.
+            Step::Line(
+                json!({"type":"gameStart","game":{"gameId":"norated1","source":"lobby",
+                    "hasMoved":false,"speed":"rapid"}})
+                .to_string(),
+            ),
             // More time than the control gives: a game of another seek.
             Step::Line(
                 json!({"type":"gameStart","game":{"gameId":"clock001","source":"lobby",
@@ -982,6 +993,90 @@ fn a_401_in_the_lost_state_keeps_the_marker() {
     assert!(rig.marker().is_some());
 }
 
+/// The event stream drops, the next connection is refused with `401`, and the user signs in again
+/// from the seek screen. `after` is what the stream does after the sign-in.
+fn lost_then_401_then_signed_in(rig: &Rig, after: Reply) -> Controller {
+    rig.fake.on_seq(
+        "GET",
+        EVENTS,
+        vec![
+            Reply::stream(vec![
+                Step::Pause(Duration::from_millis(300)),
+                Step::DropMidLine("{\"ty".into()),
+            ]),
+            Reply::status(401),
+            after,
+        ],
+    );
+    rig.fake.on("POST", SEEK, Reply::lines(&[""]).hold_open());
+    rig.fake.on(
+        "GET",
+        &format!("/api/board/game/stream/{GAME_ID}"),
+        Reply::lines(&[]).hold_open(),
+    );
+    let mut c = waiting(rig);
+    until(&mut c, "the sign-in prompt", |c| {
+        c.state()["lichess"]["signInAgain"] == true
+    });
+    send(&mut c, json!({"cmd":"signIn"}));
+    complete_sign_in(rig, &mut c);
+    until(&mut c, "the seek screen", |c| c.state()["screen"] == "seek");
+    c
+}
+
+#[test]
+fn after_a_401_in_the_lost_state_and_a_new_sign_in_the_seek_stays_unresolved_until_a_game_is_found()
+{
+    let rig = Rig::new("401-lost-signin");
+    let mut c = lost_then_401_then_signed_in(
+        &rig,
+        Reply::stream(vec![
+            Step::Pause(Duration::from_millis(300)),
+            Step::Line(game_start(GAME_ID, "lobby", true)),
+        ])
+        .hold_open(),
+    );
+    // Unresolved: no way back, no new seek, the marker of the old seek stays.
+    assert_eq!(seek_screen(&c)["back"], false);
+    send(&mut c, json!({"cmd":"seekBack"}));
+    start_seek(&mut c, "10+0", true);
+    assert_eq!(c.state()["screen"], "seek");
+    let m = rig.marker().expect("the marker stays");
+    assert_eq!(
+        (m.phase, m.time, m.increment, m.rated),
+        (Phase::Seeking, 10, 5, false)
+    );
+    assert_eq!(rig.seek_requests(), 1, "no second seek");
+    // The event stream was opened again to look for the game.
+    until(&mut c, "the event stream again", |_| {
+        rig.fake.requests_for(EVENTS).len() == 3
+    });
+    until(&mut c, "the game", |c| c.state()["screen"] == "game");
+    let m = rig.marker().expect("marker");
+    assert_eq!(
+        (m.phase, m.game_id.as_deref()),
+        (Phase::Game, Some(GAME_ID))
+    );
+}
+
+#[test]
+fn after_a_401_in_the_lost_state_and_a_new_sign_in_the_marker_goes_when_no_game_came() {
+    let rig = Rig::new("401-lost-nogame");
+    let mut c = lost_then_401_then_signed_in(&rig, Reply::lines(&[]).hold_open());
+    assert_eq!(seek_screen(&c)["back"], false);
+    until(&mut c, "the event stream again", |_| {
+        rig.fake.requests_for(EVENTS).len() == 3
+    });
+    run_for(&mut c, 200);
+    assert!(rig.marker().is_some(), "still within the wait for a game");
+    send(&mut c, json!({"cmd":"seekBack"}));
+    assert!(rig.marker().is_some(), "Back is refused");
+    c.poll_seek(Instant::now() + Duration::from_secs(6), now_ms());
+    assert!(rig.marker().is_none());
+    assert_eq!(seek_screen(&c)["back"], true);
+    assert_eq!(phase(&c), "choose");
+}
+
 #[test]
 fn a_late_401_on_an_abort_keeps_the_marker_of_the_game_that_started_since() {
     let rig = Rig::new("401-abort");
@@ -1080,6 +1175,7 @@ fn cancelling_the_sign_in_from_the_seek_screen_stops_the_engine_and_locks() {
     let mut c = sign_in_with_the_engine_running(&rig);
     send(&mut c, json!({"cmd":"signInCancel"}));
     assert_eq!(c.state()["screen"], "seek");
+    assert_eq!(seek_screen(&c)["back"], true);
     assert!(!c.engine_running());
     assert!(c.lichess_mode());
     assert_eq!(
@@ -1087,6 +1183,27 @@ fn cancelling_the_sign_in_from_the_seek_screen_stops_the_engine_and_locks() {
         Phase::Seeking
     );
     c.shutdown();
+}
+
+#[test]
+fn cancelling_a_sign_in_after_a_401_that_dropped_the_marker_leaves_back_and_no_marker() {
+    let rig = Rig::new("401-cancel-nomarker");
+    rig.fake.on("GET", EVENTS, Reply::status(401));
+    let mut c = rig.start();
+    open_seek(&mut c);
+    start_seek(&mut c, "10+0", false);
+    until(&mut c, "the sign-in prompt", |c| {
+        c.state()["lichess"]["signInAgain"] == true
+    });
+    assert!(rig.marker().is_none(), "nothing was sent: no marker");
+    send(&mut c, json!({"cmd":"signIn"}));
+    send(&mut c, json!({"cmd":"signInCancel"}));
+    assert_eq!(c.state()["screen"], "seek");
+    assert_eq!(seek_screen(&c)["back"], true);
+    send(&mut c, json!({"cmd":"seekBack"}));
+    assert_eq!(c.state()["screen"], "lichessMenu");
+    assert!(rig.marker().is_none());
+    assert!(!c.lichess_mode());
 }
 
 #[test]
@@ -1151,7 +1268,10 @@ fn a_failed_abort_is_sent_once_more_and_the_handle_waits_for_it() {
     rig.fake.on_seq(
         "POST",
         "/api/board/game/late0001/abort",
-        vec![Reply::status(503), Reply::json("{\"ok\":true}")],
+        vec![
+            Reply::status(503),
+            Reply::json("{\"ok\":true}").delay_head(Duration::from_millis(1500)),
+        ],
     );
     let mut c = waiting(&rig);
     send(&mut c, json!({"cmd":"seekCancel"}));
@@ -1169,6 +1289,10 @@ fn a_failed_abort_is_sent_once_more_and_the_handle_waits_for_it() {
         2,
         "once more, not again and again"
     );
+    // The late-match guard has run out; the retry has not answered yet: the handle stays.
+    c.poll_seek(Instant::now() + Duration::from_secs(31), now_ms() + 31_000);
+    drop(c.poll_net());
+    assert!(c.net().is_some(), "the handle waits for the open abort");
 }
 
 #[test]
