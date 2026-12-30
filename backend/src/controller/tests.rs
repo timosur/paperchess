@@ -2758,3 +2758,461 @@ fn looking_never_starts_or_restarts_the_engine() {
     look(&mut c, json!("end"));
     assert!(c.engine.is_none());
 }
+
+// ---- the list and the viewer (game-archive, sections 5.3 and 6) ----
+
+const SCHOLAR: [&str; 7] = ["e2e4", "e7e5", "d1h5", "b8c6", "f1c4", "g8f6", "h5f7"];
+
+fn uci(moves: &[&str]) -> Vec<String> {
+    moves.iter().map(|m| m.to_string()).collect()
+}
+
+/// Put a game of the user (White) with these moves in the archive: ended (checkmate) or left
+/// unfinished, as the moves say. Returns its id.
+fn archive_moves(dir: &Dir, moves: &[&str], ended_at: u64) -> String {
+    let game = Game::from_uci_moves(Color::White, 1800, Color::White, &uci(moves)).unwrap();
+    let mut entry = Entry::from_game(&game, ended_at).unwrap();
+    entry.ended_at = ended_at;
+    archive::store(&dir.0, &entry).unwrap();
+    entry.id
+}
+
+fn scholar(dir: &Dir) -> String {
+    archive_moves(dir, &SCHOLAR, now_secs())
+}
+
+fn open_list(c: &mut Controller) {
+    cmd(c, json!({"cmd": "recent"}));
+}
+
+fn open_game(c: &mut Controller, id: &str) {
+    cmd(c, json!({"cmd": "openGame", "id": id}));
+}
+
+fn recent_ids(c: &Controller) -> Vec<String> {
+    c.state()["recent"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+// Spec scenario "Open a game"
+#[test]
+fn opening_a_game_shows_its_final_position_and_result() {
+    let dir = Dir::new();
+    let id = scholar(&dir);
+    let mut c = start(&dir);
+    open_list(&mut c);
+    assert_eq!(c.state()["screen"], "recent");
+    open_game(&mut c, &id);
+    let s = c.state();
+    assert_eq!(s["screen"], "review");
+    assert_eq!(s["view"], json!({"kind": "archive", "ply": 7, "plies": 7}));
+    assert_eq!(s["status"], texts::CHECKMATE_USER_WINS);
+    assert_eq!(s["notice"], "");
+    assert_eq!(s["opponent"], "Stockfish · 1800 · You played White");
+    assert_eq!(s["lastMove"], json!({"from": "h5", "to": "f7"}));
+    assert_eq!(s["check"], "e8");
+    assert_eq!(s["legalMoves"], json!([]));
+    assert_eq!(s["gameOver"], false, "no game-over panel in the viewer");
+    assert_eq!(
+        s["moves"],
+        json!(["e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6", "Qxf7#"])
+    );
+    assert_eq!(
+        s["fen"],
+        "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4"
+    );
+    assert_eq!(s["orientation"], "white");
+    assert_eq!(s["userColour"], "white");
+}
+
+// Spec scenarios "Step back and forward" and "Start and End"
+#[test]
+fn stepping_in_the_viewer_changes_the_shown_position_only() {
+    let dir = Dir::new();
+    let id = scholar(&dir);
+    let mut c = start(&dir);
+    let save = save_bytes_or_none(&dir);
+    let file = fs::read(dir.0.join("games").join(format!("{id}.json"))).unwrap();
+    open_list(&mut c);
+    open_game(&mut c, &id);
+    for _ in 0..3 {
+        look(&mut c, json!("back"));
+    }
+    look(&mut c, json!("forward"));
+    let s = c.state();
+    assert_eq!(s["view"]["ply"], 5);
+    assert_eq!(s["status"], "Move 5 of 7");
+    assert_eq!(s["lastMove"], json!({"from": "f1", "to": "c4"}));
+    assert_eq!(s["check"], Value::Null);
+    look(&mut c, json!("start"));
+    let s = c.state();
+    assert_eq!(s["status"], texts::START_POSITION);
+    assert_eq!(s["fen"], FEN_START);
+    assert_eq!(s["lastMove"], Value::Null);
+    look(&mut c, json!("back"));
+    assert_eq!(view(&c)["ply"], 0, "the start is the first position");
+    look(&mut c, json!("end"));
+    assert_eq!(view(&c)["ply"], 7);
+    assert_eq!(c.state()["status"], texts::CHECKMATE_USER_WINS);
+    look(&mut c, json!("forward"));
+    assert_eq!(view(&c)["ply"], 7, "nothing after the last move");
+    look(&mut c, json!(3));
+    assert_eq!(view(&c)["ply"], 3);
+    assert_eq!(
+        save_bytes_or_none(&dir),
+        save,
+        "the saved game is unchanged"
+    );
+    assert_eq!(
+        fs::read(dir.0.join("games").join(format!("{id}.json"))).unwrap(),
+        file,
+        "the file is unchanged"
+    );
+    assert!(!c.state()["gameInProgress"].as_bool().unwrap());
+}
+
+fn save_bytes_or_none(dir: &Dir) -> Option<Vec<u8>> {
+    fs::read(dir.0.join("save")).ok()
+}
+
+#[test]
+fn an_unfinished_game_ends_on_a_move_count_not_a_result() {
+    let dir = Dir::new();
+    let id = archive_moves(&dir, &["e2e4", "e7e5"], now_secs());
+    let mut c = start(&dir);
+    open_list(&mut c);
+    open_game(&mut c, &id);
+    assert_eq!(c.state()["status"], "Move 2 of 2");
+}
+
+// Spec scenario "Castling and en passant"
+#[test]
+fn castling_and_en_passant_positions_are_shown_correctly() {
+    let dir = Dir::new();
+    let castle = archive_moves(
+        &dir,
+        &["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "e1g1"],
+        now_secs(),
+    );
+    let ep = archive_moves(
+        &dir,
+        &["e2e4", "a7a6", "e4e5", "d7d5", "e5d6"],
+        now_secs() - 100,
+    );
+    let mut c = start(&dir);
+    open_list(&mut c);
+    open_game(&mut c, &castle);
+    let s = c.state();
+    assert_eq!(
+        s["fen"],
+        "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1 b kq - 5 4"
+    );
+    assert_eq!(s["moves"][6], "O-O");
+    assert_eq!(s["lastMove"], json!({"from": "e1", "to": "g1"}));
+    cmd(&mut c, json!({"cmd": "recent"}));
+    open_game(&mut c, &ep);
+    let s = c.state();
+    assert_eq!(
+        s["fen"],
+        "rnbqkbnr/1pp1pppp/p2P4/8/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 3"
+    );
+    assert_eq!(s["moves"][4], "exd6");
+}
+
+// Spec scenario "A game from another start position"
+#[test]
+fn a_game_from_another_start_position_opens_at_that_position_at_the_start() {
+    let dir = Dir::new();
+    let fen = "7k/8/6K1/8/8/8/8/R7 w - - 0 1";
+    let game = {
+        let mut g = Game::from_fen(Color::White, 1800, fen).unwrap();
+        g.user_move_uci("a1a8").unwrap();
+        g
+    };
+    let entry = Entry::from_game(&game, now_secs()).unwrap();
+    archive::store(&dir.0, &entry).unwrap();
+    let mut c = start(&dir);
+    open_list(&mut c);
+    open_game(&mut c, &entry.id);
+    look(&mut c, json!("start"));
+    assert_eq!(c.state()["fen"], fen);
+    assert_eq!(c.state()["status"], texts::START_POSITION);
+}
+
+// Spec scenario "Back to the list"
+#[test]
+fn back_to_the_list_shows_the_page_the_game_was_on() {
+    let dir = Dir::new();
+    let now = now_secs();
+    let ids: Vec<String> = (0..11)
+        .map(|i| archive_moves(&dir, &["e2e4", "e7e5"], now - 1000 + i))
+        .collect();
+    let mut c = start(&dir);
+    open_list(&mut c);
+    cmd(&mut c, json!({"cmd": "recentPage", "page": 2}));
+    let rows = recent_ids(&c);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0], ids[2], "the oldest three are on page 2");
+    open_game(&mut c, &rows[1]);
+    assert_eq!(c.state()["screen"], "review");
+    cmd(&mut c, json!({"cmd": "recent"}));
+    let s = c.state();
+    assert_eq!(s["screen"], "recent");
+    assert_eq!(s["recent"]["page"], 2);
+    assert_eq!(s["view"], Value::Null);
+    // `menu` from the viewer goes to the menu, and the list opens at page 1 again.
+    open_game(&mut c, &rows[1]);
+    cmd(&mut c, json!({"cmd": "menu"}));
+    assert_eq!(c.state()["screen"], "menu");
+    open_list(&mut c);
+    assert_eq!(c.state()["recent"]["page"], 1);
+}
+
+// Spec scenario "The file is damaged when it is opened"
+#[test]
+fn a_file_damaged_since_the_list_was_made_leaves_the_list_with_a_notice() {
+    let dir = Dir::new();
+    let keep = scholar(&dir);
+    let bad = archive_moves(&dir, &["e2e4", "e7e5"], now_secs() - 50);
+    let mut c = start(&dir);
+    let path = dir.0.join("games").join(format!("{bad}.json"));
+    fs::write(&path, b"{ not json").unwrap();
+    open_list(&mut c);
+    assert_eq!(c.state()["recentCount"], 2);
+    open_game(&mut c, &bad);
+    let s = c.state();
+    assert_eq!(s["screen"], "recent");
+    assert_eq!(s["notice"], texts::GAME_UNREADABLE);
+    assert_eq!(recent_ids(&c), [keep.clone()]);
+    assert_eq!(s["recentCount"], 1);
+    assert!(path.exists(), "the file is not deleted");
+    // The notice goes with the next command.
+    cmd(&mut c, json!({"cmd": "state"}));
+    assert_eq!(c.state()["notice"], texts::GAME_UNREADABLE);
+    open_game(&mut c, &keep);
+    cmd(&mut c, json!({"cmd": "recent"}));
+    assert_eq!(c.state()["notice"], "");
+}
+
+// Spec scenario "Hostile commands"
+#[test]
+fn hostile_commands_in_the_list_and_the_viewer_change_nothing() {
+    let dir = Dir::new();
+    let id = scholar(&dir);
+    let mut c = start(&dir);
+    // Not in the list yet: `openGame`, `look` and `recentPage` do nothing in the menu.
+    open_game(&mut c, &id);
+    look(&mut c, json!("back"));
+    cmd(&mut c, json!({"cmd": "recentPage", "page": 1}));
+    assert_eq!(c.state()["screen"], "menu");
+    open_list(&mut c);
+    let list = c.state();
+    for bad in [
+        json!({"cmd": "openGame", "id": "0000000000000000"}),
+        json!({"cmd": "openGame", "id": "../save"}),
+        json!({"cmd": "openGame", "id": 5}),
+        json!({"cmd": "openGame", "id": null}),
+        json!({"cmd": "openGame"}),
+        json!({"cmd": "openGame", "id": id.to_uppercase()}),
+        json!({"cmd": "recentPage", "page": 0}),
+        json!({"cmd": "recentPage", "page": 2}),
+        json!({"cmd": "recentPage", "page": -1}),
+        json!({"cmd": "recentPage", "page": "1"}),
+        json!({"cmd": "recentPage"}),
+        json!({"cmd": "look", "to": "back"}),
+        json!({"cmd": "move", "from": "e2", "to": "e4"}),
+        json!({"cmd": "newGame", "colour": "white", "strength": 1800}),
+        json!({"cmd": "continueGame"}),
+        json!({"cmd": "takeBack"}),
+        json!({"cmd": "resign"}),
+        json!({"cmd": "connectBoard"}),
+    ] {
+        cmd(&mut c, bad);
+        assert_eq!(c.state(), list);
+    }
+    open_game(&mut c, &id);
+    let viewer = c.state();
+    assert_eq!(viewer["screen"], "review");
+    for bad in [
+        json!({"cmd": "openGame", "id": id}),
+        json!({"cmd": "recentPage", "page": 1}),
+        json!({"cmd": "look", "to": 99}),
+        json!({"cmd": "look", "to": -3}),
+        json!({"cmd": "look", "to": "sideways"}),
+        json!({"cmd": "look", "to": null}),
+        json!({"cmd": "look"}),
+        json!({"cmd": "forward"}),
+        json!({"cmd": "move", "from": "e2", "to": "e4"}),
+        json!({"cmd": "newGame", "colour": "white", "strength": 1800}),
+        json!({"cmd": "confirmNewGame"}),
+        json!({"cmd": "continueGame"}),
+        json!({"cmd": "takeBack"}),
+        json!({"cmd": "resign"}),
+        json!({"cmd": "restartEngine"}),
+        json!({"cmd": "connectBoard"}),
+        json!({"cmd": "promote", "piece": "q"}),
+    ] {
+        cmd(&mut c, bad);
+        assert_eq!(c.state(), viewer);
+    }
+    cmd(&mut c, json!({"cmd": "flip"}));
+    assert_eq!(c.state()["orientation"], "black");
+    assert_eq!(c.state()["view"], viewer["view"]);
+    assert_eq!(c.game().moves().len(), 0, "the live game is untouched");
+}
+
+// Spec scenario "The viewer never wakes the engine"
+#[test]
+fn the_viewer_starts_no_engine_and_reads_no_board() {
+    let dir = Dir::new();
+    let id = scholar(&dir);
+    let mut s = settings(&dir);
+    s.engine_path = dir.0.join("no-such-engine");
+    s.engine_args = Vec::new();
+    let mut c = Controller::new(s);
+    let engine_before = c.game().engine();
+    open_list(&mut c);
+    open_game(&mut c, &id);
+    look(&mut c, json!("start"));
+    assert!(c.engine.is_none());
+    cmd(&mut c, json!({"cmd": "menu"}));
+    assert!(c.engine.is_none());
+    assert_eq!(c.game().engine(), engine_before);
+}
+
+#[test]
+fn the_viewer_does_not_read_a_move_from_the_board() {
+    use crate::board::device::{FakeDevice, FakeOpener};
+    use crate::board::position::{board_from_placement, encode_report};
+    let dir = Dir::new();
+    let id = scholar(&dir);
+    let (device, state) = FakeDevice::new();
+    let mut opener = FakeOpener::new();
+    opener.devices.push_back(device);
+    fs::create_dir_all(&dir.0).unwrap();
+    let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
+    new_game(&mut c, "white", 1800);
+    cmd(&mut c, json!({"cmd": "connectBoard"}));
+    let report =
+        |placement: &str| encode_report(&board_from_placement(placement).unwrap()).to_vec();
+    for _ in 0..3 {
+        state
+            .lock()
+            .unwrap()
+            .reports
+            .push_back(report("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"));
+        c.poll_board();
+    }
+    cmd(&mut c, json!({"cmd": "menu"}));
+    open_list(&mut c);
+    open_game(&mut c, &id);
+    for _ in 0..30 {
+        state
+            .lock()
+            .unwrap()
+            .reports
+            .push_back(report("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR"));
+        c.poll_board();
+    }
+    assert_eq!(c.game().moves().len(), 0, "no move is read in the viewer");
+    assert_eq!(c.state()["board"], "connected");
+}
+
+// ---- state fields (section 6.1) ----
+
+// Spec scenarios "A page of games" and "Row texts"
+#[test]
+fn the_list_has_pages_of_eight_with_row_texts_made_by_the_backend() {
+    let dir = Dir::new();
+    let now = now_secs();
+    for i in 0..11 {
+        archive_moves(&dir, &SCHOLAR, now - 10 * i);
+    }
+    let mut c = start(&dir);
+    assert_eq!(c.state()["recentCount"], 11);
+    assert_eq!(c.state()["recent"], Value::Null, "only on the list screen");
+    open_list(&mut c);
+    let s = c.state();
+    let r = &s["recent"];
+    assert_eq!(
+        (r["count"].clone(), r["page"].clone(), r["pages"].clone()),
+        (json!(11), json!(1), json!(2))
+    );
+    assert_eq!(r["rows"].as_array().unwrap().len(), 8);
+    assert_eq!(r["rows"][0]["title"], "You won — checkmate");
+    let date = texts::date_text(now, now).unwrap();
+    assert_eq!(
+        r["rows"][0]["detail"],
+        format!("Stockfish · 1800 · You played White · 4 moves · {date}")
+    );
+    let first_page = recent_ids(&c);
+    cmd(&mut c, json!({"cmd": "recentPage", "page": 2}));
+    let s = c.state();
+    assert_eq!(s["recent"]["page"], 2);
+    assert_eq!(recent_ids(&c).len(), 3);
+    assert!(recent_ids(&c).iter().all(|id| !first_page.contains(id)));
+    cmd(&mut c, json!({"cmd": "recentPage", "page": 1}));
+    assert_eq!(recent_ids(&c), first_page);
+}
+
+// Spec scenario "No games"
+#[test]
+fn an_empty_archive_gives_an_empty_page() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    open_list(&mut c);
+    let s = c.state();
+    assert_eq!(s["recentCount"], 0);
+    assert_eq!(s["recentUnreadable"], false);
+    assert_eq!(
+        s["recent"],
+        json!({"count": 0, "page": 1, "pages": 1, "unreadable": false, "rows": []})
+    );
+    cmd(&mut c, json!({"cmd": "menu"}));
+    assert_eq!(c.state()["screen"], "menu");
+}
+
+// Spec scenario "Directory unreadable"
+#[test]
+fn an_unreadable_games_folder_gives_an_empty_list_that_says_so() {
+    let dir = Dir::new();
+    use std::os::unix::fs::PermissionsExt;
+    let games = dir.0.join("games");
+    fs::create_dir_all(&games).unwrap();
+    fs::set_permissions(&games, fs::Permissions::from_mode(0o000)).unwrap();
+    // Root reads anything: the case cannot be made there.
+    if fs::read_dir(&games).is_ok() {
+        eprintln!("SKIPPED: a folder with no permissions can still be read (running as root)");
+        fs::set_permissions(&games, fs::Permissions::from_mode(0o755)).unwrap();
+        return;
+    }
+    let mut c = start(&dir);
+    open_list(&mut c);
+    let s = c.state();
+    assert_eq!(s["recentUnreadable"], true);
+    assert_eq!(s["recentCount"], 0);
+    assert_eq!(s["recent"]["unreadable"], true);
+    assert_eq!(s["recent"]["rows"], json!([]));
+    cmd(&mut c, json!({"cmd": "menu"}));
+    new_game(&mut c, "white", 1800);
+    assert_eq!(c.state()["screen"], "offline", "games can still be played");
+    fs::set_permissions(&games, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn a_game_that_ends_is_in_the_list_without_reading_the_folder_again() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    assert_eq!(c.state()["recentCount"], 0);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    cmd(&mut c, json!({"cmd": "resign"}));
+    assert_eq!(c.state()["recentCount"], 1);
+    cmd(&mut c, json!({"cmd": "menu"}));
+    open_list(&mut c);
+    assert_eq!(c.state()["recent"]["rows"][0]["title"], "You resigned");
+}
