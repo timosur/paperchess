@@ -261,6 +261,20 @@ Rectangle {
         }
     }
 
+    // The opening catalogue: always there, also while a game is in progress.
+    ScreenButton {
+        objectName: "menu-openings"
+        x: 72
+        y: 1490
+        width: 1260
+        height: 140
+        active: menu.ready
+        label: Texts.menuOpenings
+        onClicked: menu.send({
+                "cmd": "openings"
+            })
+    }
+
     ConfirmDialog {
         id: confirmNewGame
 

@@ -21,7 +21,7 @@ Rectangle {
         id: backend
     }
 
-    // The backend names the screen: `menu` (also before the first state), `recent`, `offline` or `review`.
+    // The backend names the screen: `menu` (also before the first state), `recent`, `offline`, `review`, `openings` or `opening`.
     MenuScreen {
         id: menuScreen
 
@@ -30,6 +30,17 @@ Rectangle {
     }
 
     RecentScreen {
+        anchors.fill: parent
+        backend: backend
+    }
+
+    // The opening catalogue: the list and one opening on a board.
+    OpeningsScreen {
+        anchors.fill: parent
+        backend: backend
+    }
+
+    OpeningScreen {
         anchors.fill: parent
         backend: backend
     }

@@ -131,10 +131,10 @@ TestCase {
         mutate("ply", "1");
         mutate("fen", "nonsense");
         cases.push(null, 7, "x", []);
-        const long = [];
+        const tooLong = [];
         for (let i = 0; i < 25; i++)
-            long.push("e4");
-        mutate("san", long);
+            tooLong.push("e4");
+        mutate("san", tooLong);
         for (const bad of cases) {
             const s = after({
                     "screen": "opening",
