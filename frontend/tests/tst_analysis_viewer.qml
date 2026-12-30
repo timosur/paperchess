@@ -780,6 +780,28 @@ TestCase {
     }
 
     // The notice line reads what the backend wrote, at the marked move.
+    function test_the_current_move_stays_visible_when_the_bar_appears() {
+        const moves = [];
+        for (let i = 0; i < 80; i++)
+            moves.push("Nf3");
+        const at = (ply, mode) => ({
+                "moves": moves,
+                "view": {
+                    "kind": "archive",
+                    "ply": ply,
+                    "plies": 80,
+                    "mode": mode
+                }
+            });
+        const screen = makeScreen(archived(0, H.analysis({
+                "state": "done"
+            }), at(0, "viewer")));
+        screen.backend.state = atMark({}, at(42, "mistakes"));
+        const list = button(screen, "moveList");
+        const top = Math.floor(Math.floor((42 - 1) / 2) / 4) * list.rowHeight;
+        tryVerify(() => top >= list.contentY && top + list.rowHeight <= list.contentY + list.height);
+    }
+
     function test_the_status_and_notice_at_a_mark_are_the_backends_texts() {
         const screen = makeScreen(atMark({}));
         compare(button(screen, "statusLine").text, "2. Nf3?? — Blunder");

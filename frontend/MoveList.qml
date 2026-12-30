@@ -46,6 +46,7 @@ Flickable {
     }
 
     onContentHeightChanged: showCurrent()
+    onHeightChanged: showCurrent()
     onCurrentChanged: showCurrent()
 
     Flow {
