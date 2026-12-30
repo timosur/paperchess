@@ -177,3 +177,24 @@ fn rate_limited_names_the_minutes() {
         "Lichess asked the app to wait. Trying again in about 3 min."
     );
 }
+
+/// lichess-seek: the texts of the seek.
+#[test]
+fn the_seek_texts() {
+    assert_eq!(SEEK_CANCELLED, "Seek cancelled.");
+    assert_eq!(SEEK_NO_OPPONENT, "No opponent was found. Try again.");
+    assert_eq!(
+        SEEK_NO_OPPONENT_20,
+        "No opponent was found in 20 minutes. Try again."
+    );
+    assert_eq!(
+        SEEK_COULD_NOT_START,
+        "Could not start the seek. Check the connection."
+    );
+    assert_eq!(SEEK_REFUSED, "Lichess refused the seek.");
+    assert_eq!(SEEK_LOST, "The seek was cancelled.");
+    assert_eq!(
+        SEEK_ASLEEP,
+        "The seek ended while the tablet was asleep. Seek again."
+    );
+}

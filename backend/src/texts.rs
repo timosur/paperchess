@@ -117,6 +117,17 @@ pub const SEEK_ENDED: &str = "The seek ended when the app closed.";
 pub const GAME_NOT_STARTED: &str =
     "The game could not be started: the tablet could not save its state.";
 
+// ---- Lichess: the seek ----
+
+pub const SEEK_CANCELLED: &str = "Seek cancelled.";
+pub const SEEK_NO_OPPONENT: &str = "No opponent was found. Try again.";
+pub const SEEK_NO_OPPONENT_20: &str = "No opponent was found in 20 minutes. Try again.";
+pub const SEEK_COULD_NOT_START: &str = "Could not start the seek. Check the connection.";
+pub const SEEK_REFUSED: &str = "Lichess refused the seek.";
+/// The event stream failed while the seek waited.
+pub const SEEK_LOST: &str = "The seek was cancelled.";
+pub const SEEK_ASLEEP: &str = "The seek ended while the tablet was asleep. Seek again.";
+
 /// While Lichess has asked the app to wait (minutes, rounded up):
 /// `Lichess asked the app to wait. Trying again in about 3 min.`
 pub fn rate_limited(minutes: u64) -> String {

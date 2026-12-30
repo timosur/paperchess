@@ -238,6 +238,28 @@ impl Flow {
         json!({ "account": account, "name": name, "text": text, "status": status })
     }
 
+    // ---- the rate gate, for the seek ----
+
+    /// Lichess answered `429` to a request of the games: no request starts until the gate opens.
+    pub fn rate_limited(&mut self, now: Instant, retry_after_secs: Option<u64>) {
+        self.gate.on_too_many_requests(now, retry_after_secs);
+    }
+
+    /// Requests may start (no `429` wait is running).
+    pub fn gate_open(&self, now: Instant) -> bool {
+        self.gate.is_open(now)
+    }
+
+    /// How long the `429` wait still lasts.
+    pub fn gate_remaining(&self, now: Instant) -> Option<std::time::Duration> {
+        self.gate.remaining(now)
+    }
+
+    /// The text of a running `429` wait.
+    pub fn gate_text(&self, now: Instant) -> Option<String> {
+        self.gate.text(now)
+    }
+
     // ---- sign-out ----
 
     /// `Sign out`: the file is deleted first. When that fails nothing else happens (no revoke, the

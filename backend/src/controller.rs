@@ -42,6 +42,7 @@ use crate::texts;
 use crate::usb_role::UsbRole;
 
 mod lock;
+mod seek;
 #[cfg(test)]
 mod tests;
 
@@ -210,6 +211,10 @@ pub struct Controller {
     net_changed: bool,
     /// The locking marker of a Lichess game or seek, while there is one (`controller/lock.rs`).
     lock: Option<lock::Lock>,
+    /// The seek screen and its seek (`controller/seek.rs`).
+    seek: seek::Seek,
+    /// The sign-in screen was opened from the seek screen (`Sign in again`) and returns there.
+    sign_in_from_seek: bool,
     /// The offline game changed or its last save failed: the next save has to write it.
     dirty: bool,
 }
@@ -284,6 +289,8 @@ impl Controller {
             flow,
             net_changed: false,
             lock: None,
+            seek: seek::Seek::new(),
+            sign_in_from_seek: false,
             dirty,
         };
         c.load_lock();
@@ -453,6 +460,11 @@ impl Controller {
             "signInCancel" => self.sign_in_cancel(),
             "signOut" => self.sign_out(),
             "play" => self.enter_seek(),
+            "seek" => self.seek_command(
+                text("control"),
+                command.get("rated").and_then(Value::as_bool),
+            ),
+            "seekCancel" => self.seek_cancel(),
             "seekBack" => self.leave_seek(),
             "continueGame" if self.offline_mode() => self.continue_game(),
             "newGame" if self.offline_mode() => {
@@ -810,9 +822,16 @@ impl Controller {
     /// network handle is made here, and nothing connects to Lichess before the callback.
     fn sign_in(&mut self) {
         let from_menu = self.screen == Screen::LichessMenu && !self.flow.is_signed_in();
+        let from_seek =
+            self.screen == Screen::Seek && self.seek.sign_in_again() && !self.flow.is_signed_in();
         let again = self.screen == Screen::SignIn && self.flow.sign_in_failed();
-        if !(from_menu || again) {
+        if !(from_menu || from_seek || again) {
             return;
+        }
+        if from_menu {
+            self.sign_in_from_seek = false;
+        } else if from_seek {
+            self.sign_in_from_seek = true;
         }
         self.screen = Screen::SignIn;
         let origin = self.settings.lichess_url.clone();
@@ -826,7 +845,16 @@ impl Controller {
     /// `Cancel` on the sign-in screen (refused while the code is being exchanged).
     fn sign_in_cancel(&mut self) {
         if self.screen == Screen::SignIn && self.flow.cancel_sign_in() {
-            self.screen = Screen::LichessMenu;
+            self.screen = self.sign_in_return();
+        }
+    }
+
+    /// Where a sign-in that ended returns to: the Lichess menu, or the seek screen it came from.
+    fn sign_in_return(&mut self) -> Screen {
+        if std::mem::take(&mut self.sign_in_from_seek) {
+            Screen::Seek
+        } else {
+            Screen::LichessMenu
         }
     }
 
@@ -850,7 +878,7 @@ impl Controller {
             .as_ref()
             .is_some_and(|n| n.active_streams().is_empty());
         let checking = self.lock.as_ref().is_some_and(|l| l.check.is_some());
-        if idle && !self.flow.busy() && !checking {
+        if idle && !self.flow.busy() && !checking && !self.seek_needs_net() {
             self.net = None;
         }
     }
@@ -867,6 +895,7 @@ impl Controller {
         let Some(net) = self.net.as_mut() else {
             return Vec::new();
         };
+        let events = net.drain(EVENTS_PER_TURN);
         let mut left = Vec::new();
         let mut check_answer = None;
         let check_id = self
@@ -874,7 +903,7 @@ impl Controller {
             .as_ref()
             .and_then(|l| l.check.as_ref())
             .map(|c| c.id);
-        for event in net.drain(EVENTS_PER_TURN) {
+        for event in events {
             // The deadline check of a lock is the controller's, not the account flow's.
             if matches!(&event, NetEvent::Response { id, .. } if Some(*id) == check_id) {
                 if let NetEvent::Response { result, .. } = event {
@@ -882,9 +911,7 @@ impl Controller {
                         // The token is dead: the account flow learns it too.
                         let reaction = self.flow.token_rejected();
                         self.net_changed |= reaction.changed;
-                        for kind in net.active_streams() {
-                            net.stop_stream(kind);
-                        }
+                        self.stop_all_streams();
                         check_answer = Some(Err(NetError::Status(401)));
                     } else {
                         check_answer = Some(result);
@@ -892,22 +919,33 @@ impl Controller {
                 }
                 continue;
             }
-            let handled = matches!(
-                event,
-                NetEvent::Auth { .. } | NetEvent::SignedIn { .. } | NetEvent::Response { .. }
-            );
-            if !handled {
-                left.push(event);
-                continue;
-            }
-            let reaction = self.flow.on_event(net, event);
-            self.net_changed |= reaction.changed;
-            if reaction.to_menu {
-                self.screen = Screen::LichessMenu;
-            }
-            if reaction.unauthorized {
-                for kind in net.active_streams() {
-                    net.stop_stream(kind);
+            match event {
+                // The streams belong to the seek and the game.
+                NetEvent::Stream { kind, event, .. } => {
+                    self.on_stream(kind, event);
+                    continue;
+                }
+                NetEvent::Response { id, result } if self.on_seek_response(id, &result) => {
+                    continue;
+                }
+                event @ (NetEvent::Auth { .. }
+                | NetEvent::SignedIn { .. }
+                | NetEvent::Response { .. }) => {
+                    let Some(net) = self.net.as_ref() else {
+                        left.push(event);
+                        continue;
+                    };
+                    let reaction = self.flow.on_event(net, event);
+                    self.net_changed |= reaction.changed;
+                    if reaction.to_menu {
+                        self.screen = self.sign_in_return();
+                        if self.screen == Screen::Seek {
+                            self.seek.clear_sign_in_again();
+                        }
+                    }
+                    if reaction.unauthorized {
+                        self.stop_all_streams();
+                    }
                 }
             }
         }
@@ -955,7 +993,8 @@ impl Controller {
                 wait = wait.min(due);
             }
         }
-        if let Some(due) = self.lock_due(Instant::now()) {
+        let now = Instant::now();
+        for due in [self.lock_due(now), self.seek_due()].into_iter().flatten() {
             wait = wait.min(due);
         }
         wait
@@ -1095,7 +1134,8 @@ impl Controller {
             "lichess": match self.screen {
                 Screen::LichessMenu => self.flow.menu_state(),
                 Screen::SignIn => self.flow.sign_in_state(),
-                Screen::Menu | Screen::Offline | Screen::Seek | Screen::Game => Value::Null,
+                Screen::Seek => self.seek_state(),
+                Screen::Menu | Screen::Offline | Screen::Game => Value::Null,
             },
             "fen": g.fen(),
             "orientation": side(g.orientation()),
@@ -1303,8 +1343,9 @@ pub fn serve(
         }
         send |= controller.poll_engine();
         send |= controller.poll_lock(Instant::now(), lock::wall_now_ms());
+        send |= controller.poll_seek(Instant::now(), lock::wall_now_ms());
         send |= controller.poll_board();
-        // The account events are handled in `poll_net`; the games' (section 4) will be too.
+        // The account events and the seek's are handled in `poll_net`.
         drop(controller.poll_net());
         send |= controller.take_net_changed();
         debug_assert!(

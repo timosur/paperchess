@@ -148,6 +148,9 @@ impl Controller {
             Phase::Seeking => Screen::Seek,
             Phase::Game => Screen::Game,
         };
+        if marker.phase == Phase::Seeking {
+            self.seek.resumed();
+        }
         let mut lock = Lock::new(marker, clock, now);
         lock.resumed = true;
         self.lock = Some(lock);
@@ -187,8 +190,6 @@ impl Controller {
 
     /// Start a lock with a new marker (written at once). When it cannot be written no lock is
     /// set.
-    // 4.3: the `seeking` -> `game` marker change goes here too; a failed write must keep the old
-    // marker and retry.
     pub(super) fn begin_lock(&mut self, marker: Marker) -> io::Result<()> {
         let clock = LockClock::from_marker(&marker);
         self.lock = Some(Lock::new(marker, clock, Instant::now()));
@@ -197,6 +198,29 @@ impl Controller {
             self.lock = None;
         }
         written
+    }
+
+    /// Change the marker of the lock (the seek's choice, then the match): the new file is written
+    /// first, and when that fails the old marker and lock stay as they were, for the caller to
+    /// try again. The lock clock starts over with the new marker.
+    pub(super) fn replace_lock(&mut self, marker: Marker) -> io::Result<()> {
+        let clock = LockClock::from_marker(&marker);
+        let new = Lock::new(marker, clock, Instant::now());
+        let stamped = new.clock.stamp(&new.marker);
+        if let Err(e) = marker::save(&self.settings.data_dir, &stamped) {
+            eprintln!("paperchess: writing lichess.json failed: {}", e.kind());
+            return Err(e);
+        }
+        self.lock = Some(new);
+        Ok(())
+    }
+
+    /// The lock ends without leaving the screen: the marker goes.
+    pub(super) fn drop_lock(&mut self) {
+        if let Err(e) = marker::delete(&self.settings.data_dir) {
+            eprintln!("paperchess: deleting lichess.json failed: {}", e.kind());
+        }
+        self.lock = None;
     }
 
     /// One look at the lock, with the clocks as arguments (tests inject them): count the time,
@@ -298,6 +322,7 @@ impl Controller {
         if let Err(e) = marker::delete(&self.settings.data_dir) {
             eprintln!("paperchess: deleting lichess.json failed: {}", e.kind());
         }
+        self.seek_abandon();
         self.lock_ended = Some(match lock.marker.phase {
             Phase::Game => texts::GAME_MUST_HAVE_ENDED,
             Phase::Seeking => texts::SEEK_ENDED,
@@ -327,8 +352,9 @@ impl Controller {
         Some(check.map_or(tick, |c| c.min(tick)))
     }
 
-    /// `play` (the seek): the offline engine ends and the offline reply stays pending. The seek
-    /// itself comes with section 4.3; for now this opens the seek screen with a `seeking` marker.
+    /// `play`: the seek screen. The offline engine ends and the offline reply stays pending, so the
+    /// engine is off from here on; a placeholder `seeking` marker is written (the choice replaces
+    /// it). `seekBack` takes both away again.
     pub(super) fn enter_seek(&mut self) {
         if self.screen != Screen::LichessMenu || !self.flow.is_signed_in() || self.lock.is_some() {
             return;
@@ -353,6 +379,7 @@ impl Controller {
             return;
         }
         self.lock_ended = None;
+        self.seek.enter();
         self.screen = Screen::Seek;
     }
 
@@ -364,21 +391,5 @@ impl Controller {
         self.save_failed = self.dirty;
         self.net_changed = true;
         !self.dirty
-    }
-
-    /// `Back` from the seek screen: the marker goes and offline play comes back. Today this also
-    /// ends a seek started in this run; that is harmless until 4.3 sends the seek request, and
-    /// then `seekBack` works only before the request is sent and only `seekCancel` after it
-    /// (task 4.3).
-    pub(super) fn leave_seek(&mut self) {
-        if self.screen != Screen::Seek || self.lock.as_ref().is_some_and(|l| l.resumed) {
-            return;
-        }
-        if let Err(e) = marker::delete(&self.settings.data_dir) {
-            eprintln!("paperchess: deleting lichess.json failed: {}", e.kind());
-        }
-        self.lock = None;
-        self.screen = Screen::LichessMenu;
-        self.settle();
     }
 }
