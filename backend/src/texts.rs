@@ -49,11 +49,11 @@ pub const PROMOTED_TO_QUEEN: &str = "Promoted to a queen — change it on the sc
 const BOARD_DIFFERS_BEFORE: &str = "Board and game do not match: ";
 const BOARD_DIFFERS_AFTER: &str = ". Move the pieces to match, or play on the screen.";
 
-/// The first line of the header: `Stockfish · Strong · You play Black`. `level` is the strength's
-/// name (`Gentle`, `Easy`, `Normal`, `Strong`, `Max`).
-pub fn opponent(level: &str, user_is_white: bool) -> String {
+/// The first line of the header: `Stockfish · 1800 · You play Black`. `strength` is the strength's
+/// label (an Elo number or `Max`).
+pub fn opponent(strength: &str, user_is_white: bool) -> String {
     let colour = if user_is_white { "White" } else { "Black" };
-    format!("Stockfish · {level} · You play {colour}")
+    format!("Stockfish · {strength} · You play {colour}")
 }
 
 /// Joins the two messages of the notice line.

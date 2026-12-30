@@ -42,6 +42,8 @@ const DEFAULT_ELO_RANGE: (u16, u16) = (1320, 3190);
 /// Stockfish's own `UCI_Elo` range (17.1); used until the engine reports another one.
 /// The `Skill Level` that `Max` sends.
 const MAX_SKILL: u8 = 20;
+/// The strength of the first game and of a state the frontend cannot match (`1800`).
+pub const DEFAULT_STRENGTH: Strength = Strength::Elo(1800);
 
 /// How strong the engine plays in a game: a number of Elo points
 /// (`UCI_LimitStrength` and `UCI_Elo`, Stockfish's own scale; 1320 is its minimum) or `Max` (no limit). The number
@@ -60,6 +62,20 @@ impl Strength {
             20 => Some(Strength::Max),
             1320..=3190 => Some(Strength::Elo(n)),
             _ => None,
+        }
+    }
+
+    /// The strength a *saved* number stands for: the numbers of [`Strength::from_number`], and
+    /// the levels of the versions before `engine-elo` (2, 6, 11, 16), which play at the closest
+    /// new strength (the old 20 is `Max`). Only reading a save file uses this: a new save writes
+    /// the new number, and `newGame` accepts only [`Strength::from_number`].
+    pub fn from_saved(n: u16) -> Option<Strength> {
+        match n {
+            2 => Some(Strength::Elo(1320)),
+            6 => Some(Strength::Elo(1500)),
+            11 => Some(Strength::Elo(1800)),
+            16 => Some(Strength::Elo(2100)),
+            _ => Strength::from_number(n),
         }
     }
 
@@ -110,64 +126,6 @@ fn parse_elo_range(line: &str) -> Option<(u16, u16)> {
     match (min, max) {
         (Some(min), Some(max)) if min <= max => Some((min, max)),
         _ => None,
-    }
-}
-
-/// The five old strength levels. Legacy until sections 3 and 4 of `engine-elo`: the save file and
-/// the controller still carry their skill numbers; [`Level::strength`] is the bridge to the engine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Level {
-    Gentle,
-    Easy,
-    Normal,
-    Strong,
-    Max,
-}
-
-impl Level {
-    pub const ALL: [Level; 5] = [
-        Level::Gentle,
-        Level::Easy,
-        Level::Normal,
-        Level::Strong,
-        Level::Max,
-    ];
-
-    /// The value of Stockfish's `Skill Level` option.
-    pub fn skill(self) -> u8 {
-        match self {
-            Level::Gentle => 2,
-            Level::Easy => 6,
-            Level::Normal => 11,
-            Level::Strong => 16,
-            Level::Max => 20,
-        }
-    }
-
-    /// The name the screens show.
-    pub fn name(self) -> &'static str {
-        match self {
-            Level::Gentle => "Gentle",
-            Level::Easy => "Easy",
-            Level::Normal => "Normal",
-            Level::Strong => "Strong",
-            Level::Max => "Max",
-        }
-    }
-
-    /// The strength the old level corresponds to (design 6 of `engine-elo`).
-    pub fn strength(self) -> Strength {
-        match self {
-            Level::Gentle => Strength::Elo(1320),
-            Level::Easy => Strength::Elo(1500),
-            Level::Normal => Strength::Elo(1800),
-            Level::Strong => Strength::Elo(2100),
-            Level::Max => Strength::Max,
-        }
-    }
-
-    pub fn from_skill(skill: u8) -> Option<Level> {
-        Level::ALL.into_iter().find(|l| l.skill() == skill)
     }
 }
 

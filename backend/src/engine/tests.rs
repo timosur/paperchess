@@ -132,18 +132,6 @@ fn ask(game: &Game, engine: &mut Engine) -> u64 {
 
 // ---- strength ----
 
-#[test]
-fn levels_map_to_skill_values() {
-    let skills: Vec<u8> = Level::ALL.iter().map(|l| l.skill()).collect();
-    assert_eq!(skills, [2, 6, 11, 16, 20]);
-    assert_eq!(Level::Gentle.skill(), 2);
-    assert_eq!(Level::Easy.skill(), 6);
-    assert_eq!(Level::Normal.skill(), 11);
-    assert_eq!(Level::Strong.skill(), 16);
-    assert_eq!(Level::Max.skill(), 20);
-    assert_eq!(Level::from_skill(16), Some(Level::Strong));
-    assert_eq!(Level::from_skill(3), None);
-}
 /// Every strength with the two option lines the engine must get for it (spec: `engine`,
 /// scenarios "Choosing a numbered strength", "Choosing a weaker level", "Choosing Max").
 fn option_table() -> Vec<(Strength, [&'static str; 2])> {
@@ -190,22 +178,6 @@ fn strength_numbers_and_labels() {
     }
     assert_eq!(Strength::Elo(1800).label(), "1800");
     assert_eq!(Strength::Max.label(), "Max");
-}
-
-#[test]
-fn old_levels_map_to_the_new_strengths() {
-    // Design 6: Gentle ≈ 1320, Easy ≈ 1500, Normal ≈ 1800, Strong ≈ 2100.
-    let mapped: Vec<Strength> = Level::ALL.iter().map(|l| l.strength()).collect();
-    assert_eq!(
-        mapped,
-        [
-            Strength::Elo(1320),
-            Strength::Elo(1500),
-            Strength::Elo(1800),
-            Strength::Elo(2100),
-            Strength::Max
-        ]
-    );
 }
 
 #[test]
@@ -1347,4 +1319,25 @@ fn an_engine_that_died_after_its_game_ended_changes_nothing() {
     };
     assert_eq!(apply_event(&mut g, &mut engine, ev), Applied::Dropped);
     assert_ne!(g.engine(), EngineState::Stopped);
+}
+
+#[test]
+fn saved_numbers_read_old_levels_as_the_closest_new_strength() {
+    // Design 6 (migration): the levels of the versions before `engine-elo`.
+    assert_eq!(Strength::from_saved(2), Some(Strength::Elo(1320)));
+    assert_eq!(Strength::from_saved(6), Some(Strength::Elo(1500)));
+    assert_eq!(Strength::from_saved(11), Some(Strength::Elo(1800)));
+    assert_eq!(Strength::from_saved(16), Some(Strength::Elo(2100)));
+    assert_eq!(Strength::from_saved(20), Some(Strength::Max));
+    // The new numbers stay as they are.
+    for n in [1320, 1500, 2500, 3190] {
+        assert_eq!(Strength::from_saved(n), Some(Strength::Elo(n)));
+    }
+    for n in [0, 1, 3, 7, 19, 21, 1000, 1319, 3191, 65535] {
+        assert_eq!(Strength::from_saved(n), None, "{n}");
+    }
+    // `newGame` does not take the old levels.
+    for n in [2, 6, 11, 16] {
+        assert_eq!(Strength::from_number(n), None, "{n}");
+    }
 }

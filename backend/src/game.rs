@@ -113,7 +113,7 @@ struct Ply {
 #[derive(Debug, Clone)]
 pub struct Game {
     user: Color,
-    strength: u8,
+    strength: u16,
     orientation: Color,
     /// `positions[i]` is the position after `i` plies; `positions[0]` is the start.
     positions: Vec<Chess>,
@@ -134,11 +134,11 @@ fn hash_of(pos: &Chess) -> u64 {
 impl Game {
     /// A new game from the standard start. When the user plays Black, the engine moves first
     /// and its reply is pending.
-    pub fn new(user: Color, strength: u8) -> Game {
+    pub fn new(user: Color, strength: u16) -> Game {
         Game::from_position(user, strength, Chess::default())
     }
 
-    fn from_position(user: Color, strength: u8, start: Chess) -> Game {
+    fn from_position(user: Color, strength: u16, start: Chess) -> Game {
         let mut g = Game {
             user,
             strength,
@@ -160,7 +160,7 @@ impl Game {
 
     /// A game from a FEN, for tests of positions that are long to reach by moves.
     #[cfg(test)]
-    pub fn from_fen(user: Color, strength: u8, fen: &str) -> Option<Game> {
+    pub fn from_fen(user: Color, strength: u16, fen: &str) -> Option<Game> {
         let pos: Chess = fen
             .parse::<Fen>()
             .ok()?
@@ -176,7 +176,7 @@ impl Game {
     /// resigned (resigning is not a move, so the list cannot tell).
     pub fn from_san_moves(
         user: Color,
-        strength: u8,
+        strength: u16,
         start_fen: &str,
         moves: &[String],
         resigned: bool,
@@ -221,7 +221,7 @@ impl Game {
     /// White and Black, so who played them follows from `user`. `orientation` is kept as saved.
     pub fn from_uci_moves(
         user: Color,
-        strength: u8,
+        strength: u16,
         orientation: Color,
         moves: &[String],
     ) -> Result<Game, MoveError> {
@@ -265,7 +265,7 @@ impl Game {
         self.user
     }
 
-    pub fn strength(&self) -> u8 {
+    pub fn strength(&self) -> u16 {
         self.strength
     }
 

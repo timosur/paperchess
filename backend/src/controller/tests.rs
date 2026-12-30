@@ -56,7 +56,7 @@ fn cmd(c: &mut Controller, command: Value) {
     c.handle_command(&command.to_string());
 }
 
-fn new_game(c: &mut Controller, colour: &str, strength: u8) {
+fn new_game(c: &mut Controller, colour: &str, strength: u16) {
     cmd(
         c,
         json!({"cmd": "newGame", "colour": colour, "strength": strength}),
@@ -88,7 +88,7 @@ fn moves(c: &Controller) -> Vec<String> {
 fn a_new_game_as_white_waits_for_the_user_and_is_not_in_progress() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    new_game(&mut c, "white", 11);
+    new_game(&mut c, "white", 1800);
     let s = c.state();
     assert_eq!(s["gameInProgress"], false);
     assert_eq!(s["engine"], "idle");
@@ -102,7 +102,7 @@ fn a_new_game_as_white_waits_for_the_user_and_is_not_in_progress() {
 fn a_new_game_as_black_is_in_progress_and_the_engine_moves_first() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    new_game(&mut c, "black", 6);
+    new_game(&mut c, "black", 1500);
     let s = c.state();
     assert_eq!(s["gameInProgress"], true);
     assert_eq!(s["engine"], "thinking");
@@ -120,7 +120,7 @@ fn a_new_game_as_black_is_in_progress_and_the_engine_moves_first() {
 fn a_move_is_played_saved_and_answered_by_the_engine() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    new_game(&mut c, "white", 11);
+    new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     let s = c.state();
     assert_eq!(s["moves"], json!(["e4"]));
@@ -147,7 +147,7 @@ fn a_move_is_played_saved_and_answered_by_the_engine() {
 fn moves_accumulate() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    new_game(&mut c, "white", 11);
+    new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     wait_until(&mut c, |c| c.game().moves().len() == 2);
     mv(&mut c, "g1", "f3");
@@ -159,7 +159,7 @@ fn moves_accumulate() {
 fn an_illegal_move_is_refused_and_nothing_changes() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    new_game(&mut c, "white", 11);
+    new_game(&mut c, "white", 1800);
     let before = c.state();
     mv(&mut c, "e2", "e5");
     mv(&mut c, "e7", "e5");
@@ -171,7 +171,7 @@ fn an_illegal_move_is_refused_and_nothing_changes() {
 fn bad_commands_are_ignored_and_never_panic() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    new_game(&mut c, "white", 11);
+    new_game(&mut c, "white", 1800);
     let before = c.state();
     let long = "x".repeat(10_000);
     for text in [
@@ -192,9 +192,17 @@ fn bad_commands_are_ignored_and_never_panic() {
         "{\"cmd\": \"move\", \"from\": \"e2e\", \"to\": \"4\"}",
         "{\"cmd\": \"promote\", \"piece\": \"k\"}",
         "{\"cmd\": \"promote\"}",
-        "{\"cmd\": \"newGame\", \"colour\": \"green\", \"strength\": 11}",
+        "{\"cmd\": \"newGame\", \"colour\": \"green\", \"strength\": 1800}",
         "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": 12}",
-        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": \"11\"}",
+        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": 2}",
+        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": 6}",
+        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": 11}",
+        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": 16}",
+        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": 1319}",
+        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": 3191}",
+        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": 1800.5}",
+        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": 65536}",
+        "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": \"1800\"}",
         "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": -1}",
         "{\"cmd\": \"newGame\", \"colour\": \"white\", \"strength\": 99999999999}",
         "{\"cmd\": \"takeBack\"}",
@@ -210,7 +218,7 @@ fn bad_commands_are_ignored_and_never_panic() {
 fn take_back_during_a_search_undoes_the_move_and_drops_the_reply() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    new_game(&mut c, "white", 11);
+    new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     cmd(&mut c, json!({"cmd": "takeBack"}));
     let s = c.state();
@@ -230,7 +238,7 @@ fn take_back_during_a_search_undoes_the_move_and_drops_the_reply() {
 fn resign_ends_the_game_with_its_text_and_is_saved() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    new_game(&mut c, "white", 11);
+    new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     wait_until(&mut c, |c| c.game().moves().len() == 2);
     cmd(&mut c, json!({"cmd": "resign"}));
@@ -250,7 +258,7 @@ fn resign_ends_the_game_with_its_text_and_is_saved() {
 fn flip_turns_the_board_without_changing_the_game() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    new_game(&mut c, "white", 11);
+    new_game(&mut c, "white", 1800);
     cmd(&mut c, json!({"cmd": "flip"}));
     let s = c.state();
     assert_eq!(s["orientation"], "black");
@@ -263,7 +271,7 @@ fn a_restored_game_continues_with_position_turn_and_moves() {
     let dir = Dir::new();
     {
         let mut c = start(&dir);
-        new_game(&mut c, "white", 16);
+        new_game(&mut c, "white", 2100);
         mv(&mut c, "e2", "e4");
         wait_until(&mut c, |c| c.game().moves().len() == 2);
     }
@@ -271,7 +279,7 @@ fn a_restored_game_continues_with_position_turn_and_moves() {
     let s = c.state();
     assert_eq!(s["moves"], json!(["e4", "e5"]));
     assert_eq!(s["turn"], "white");
-    assert_eq!(c.game().strength(), 16);
+    assert_eq!(c.game().strength(), 2100);
     assert_eq!(s["status"], texts::YOUR_MOVE);
 }
 
@@ -281,7 +289,7 @@ fn a_restored_game_in_the_engines_turn_asks_the_engine() {
     let dir = Dir::new();
     {
         let mut c = start(&dir);
-        new_game(&mut c, "white", 11);
+        new_game(&mut c, "white", 1800);
         mv(&mut c, "e2", "e4");
         // Dropped without waiting for the reply: the save holds the user's move only.
     }
@@ -315,7 +323,7 @@ fn a_failed_save_is_shown_and_play_continues() {
     let mut s = settings(&dir);
     s.data_dir = blocker.join("data");
     let mut c = Controller::new(s);
-    new_game(&mut c, "white", 11);
+    new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     assert_eq!(c.state()["moves"], json!(["e4"]));
     wait_until(&mut c, |c| c.game().moves().len() == 2);
@@ -434,7 +442,7 @@ fn a_new_game_with_a_stopped_engine_starts_a_fresh_one() {
     let dir = Dir::new();
     let mut c = start(&dir);
     c.game.engine_stopped();
-    new_game(&mut c, "black", 2);
+    new_game(&mut c, "black", 1320);
     assert_eq!(c.state()["engine"], "thinking");
     wait_until(&mut c, |c| c.game().moves().len() == 1);
 }
@@ -515,7 +523,7 @@ fn a_failed_save_of_the_last_move_shows_the_game_over_text_and_the_notice() {
     assert_eq!(state["status"], texts::CHECKMATE_USER_WINS);
     assert_eq!(state["notice"], texts::SAVE_FAILED);
     // Resigning another game: the same.
-    new_game(&mut c, "white", 11);
+    new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     cmd(&mut c, json!({"cmd": "resign"}));
     assert_eq!(c.state()["status"], texts::RESIGNED);
@@ -690,40 +698,16 @@ fn a_board_move_after_the_game_is_over_is_refused() {
 
 // ---- the board connection (tasks 8.1–8.3) ----
 
-// Spec scenario "Opponent line": five levels, both colours.
-#[test]
-fn the_opponent_line_names_the_strength_and_the_users_colour() {
-    let dir = Dir::new();
-    let mut c = start(&dir);
-    for (skill, name) in [
-        (2, "Gentle"),
-        (6, "Easy"),
-        (11, "Normal"),
-        (16, "Strong"),
-        (20, "Max"),
-    ] {
-        for (colour, side) in [("white", "White"), ("black", "Black")] {
-            new_game(&mut c, colour, skill);
-            let s = c.state();
-            assert_eq!(
-                s["opponent"],
-                format!("Stockfish · {name} · You play {side}")
-            );
-            assert_eq!(s["strength"], skill);
-        }
-    }
-}
-
 #[test]
 fn the_opponent_line_stays_after_the_game_ended() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    new_game(&mut c, "black", 16);
+    new_game(&mut c, "black", 2100);
     assert_eq!(c.state()["gameOver"], false);
     cmd(&mut c, json!({"cmd": "resign"}));
     let s = c.state();
     assert_eq!(s["gameOver"], true);
-    assert_eq!(s["opponent"], "Stockfish · Strong · You play Black");
+    assert_eq!(s["opponent"], "Stockfish · 2100 · You play Black");
     assert_eq!(s["status"], texts::RESIGNED);
 }
 
@@ -732,7 +716,7 @@ fn the_opponent_line_stays_after_the_game_ended() {
 fn the_status_names_the_users_turn_when_no_board_is_connected() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    new_game(&mut c, "white", 11);
+    new_game(&mut c, "white", 1800);
     assert_eq!(c.state()["status"], "Your move");
     assert_eq!(c.state()["notice"], "");
 }
@@ -847,7 +831,7 @@ mod board_link {
         let dir = Dir::new();
         let (opener, state) = opener_with_board();
         let mut c = started(&dir, opener);
-        new_game(&mut c, "white", 11);
+        new_game(&mut c, "white", 1800);
         cmd(&mut c, json!({"cmd": "connectBoard"}));
         state.lock().unwrap().reports.push_back(a_report());
         c.poll_board();
@@ -923,7 +907,7 @@ mod board_link {
     fn thinking_wins_over_connecting_in_the_status() {
         let dir = Dir::new();
         let mut c = started(&dir, FakeOpener::new());
-        new_game(&mut c, "white", 11);
+        new_game(&mut c, "white", 1800);
         cmd(&mut c, json!({"cmd": "connectBoard"}));
         mv(&mut c, "e2", "e4");
         assert_eq!(c.status_text(), texts::THINKING);
@@ -935,7 +919,7 @@ mod board_link {
         let dir = Dir::new();
         let (opener, state) = opener_with_board();
         let mut c = started(&dir, opener);
-        new_game(&mut c, "white", 11);
+        new_game(&mut c, "white", 1800);
         cmd(&mut c, json!({"cmd": "connectBoard"}));
         c.poll_board();
         mv(&mut c, "e2", "e4");
@@ -982,7 +966,7 @@ mod board_play {
             opener.devices.push_back(device);
             fs::create_dir_all(&dir.0).unwrap();
             let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
-            new_game(&mut c, "white", 11);
+            new_game(&mut c, "white", 1800);
             cmd(&mut c, json!({"cmd": "connectBoard"}));
             let mut p = Play {
                 c,
@@ -1120,7 +1104,7 @@ mod board_play {
         opener.devices.push_back(device);
         fs::create_dir_all(&dir.0).unwrap();
         let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
-        new_game(&mut c, "white", 11);
+        new_game(&mut c, "white", 1800);
         mv(&mut c, "e2", "e4");
         wait_until(&mut c, |c| c.game().moves().len() >= 2);
         let fen = c.game().fen();
@@ -1163,7 +1147,7 @@ mod board_play {
             p.engine_replied();
             assert_eq!(p.last_written(), leds(&["e7", "e5"]), "{how}");
             let command = match how {
-                "newGame" => json!({"cmd": "newGame", "colour": "white", "strength": 11}),
+                "newGame" => json!({"cmd": "newGame", "colour": "white", "strength": 1800}),
                 other => json!({ "cmd": other }),
             };
             cmd(&mut p.c, command);
@@ -1324,7 +1308,7 @@ mod board_play {
         assert_eq!(events[1]["event"], "gameOver");
         c.changed();
         assert!(c.take_events().is_empty(), "once per game");
-        new_game(&mut c, "white", 11);
+        new_game(&mut c, "white", 1800);
         c.game = Game::from_fen(Color::White, 11, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
         mv(&mut c, "a1", "a8");
         assert_eq!(c.take_events().len(), 1, "a new game can end again");
@@ -1358,7 +1342,7 @@ mod board_play {
         opener.devices.push_back(device);
         fs::create_dir_all(&dir.0).unwrap();
         let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
-        new_game(&mut c, "white", 11);
+        new_game(&mut c, "white", 1800);
         cmd(&mut c, json!({"cmd": "connectBoard"}));
         let mut p = Play {
             c,
@@ -1411,7 +1395,7 @@ mod board_play {
         let mut opener = FakeOpener::new();
         opener.devices.push_back(device);
         let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
-        new_game(&mut c, "white", 11);
+        new_game(&mut c, "white", 1800);
         cmd(&mut c, json!({"cmd": "connectBoard"}));
         assert_eq!(c.state()["status"], texts::YOUR_MOVE);
         let report = encode_report(&board_from_placement(START).unwrap()).to_vec();
@@ -1463,7 +1447,7 @@ mod board_play {
     #[test]
     fn the_unplugged_text_goes_with_a_new_game_and_with_connect_and_disconnect() {
         for command in [
-            json!({"cmd": "newGame", "colour": "white", "strength": 11}),
+            json!({"cmd": "newGame", "colour": "white", "strength": 1800}),
             json!({"cmd": "connectBoard"}),
             json!({"cmd": "disconnectBoard"}),
         ] {
@@ -1529,7 +1513,7 @@ mod board_play {
     fn start_with_the_pieces_set_up_reads_the_next_board_move() {
         let mut p = in_the_menu();
         p.show(START, 3);
-        new_game(&mut p.c, "white", 11);
+        new_game(&mut p.c, "white", 1800);
         assert_eq!(p.state()["screen"], "offline");
         p.show(START, 3);
         assert_eq!(p.state()["status"], texts::YOUR_MOVE_ON_BOARD);
@@ -1574,7 +1558,7 @@ mod board_play {
         assert_eq!(c.state()["screen"], "menu");
         assert_eq!(c.state()["board"], "disconnected");
         assert_eq!(fs::read_to_string(dir.0.join("role")).unwrap(), "gadget");
-        new_game(&mut c, "white", 11);
+        new_game(&mut c, "white", 1800);
         assert_eq!(fs::read_to_string(dir.0.join("role")).unwrap(), "gadget");
     }
 
@@ -1598,7 +1582,7 @@ mod board_play {
         cmd(&mut c, json!({"cmd": "continueGame"}));
         assert_eq!(c.state()["screen"], "offline");
         cmd(&mut c, json!({"cmd": "menu"}));
-        new_game(&mut c, "black", 6);
+        new_game(&mut c, "black", 1500);
         assert_eq!(c.state()["screen"], "offline");
     }
 }
@@ -1641,7 +1625,7 @@ fn every_start_is_on_the_menu_with_the_saved_game_unchanged() {
     drop(c);
     {
         let mut c = start(&dir);
-        new_game(&mut c, "white", 11);
+        new_game(&mut c, "white", 1800);
         mv(&mut c, "e2", "e4");
         wait_until(&mut c, |c| c.game().moves().len() == 2);
         assert_eq!(screen(&c), "offline");
@@ -1658,11 +1642,11 @@ fn every_start_is_on_the_menu_with_the_saved_game_unchanged() {
 fn a_new_game_from_the_menu_opens_the_game_screen() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    new_game(&mut c, "black", 16);
+    new_game(&mut c, "black", 2100);
     let s = c.state();
     assert_eq!(s["screen"], "offline");
     assert_eq!(s["userColour"], "black");
-    assert_eq!(s["strength"], 16);
+    assert_eq!(s["strength"], 2100);
 }
 
 #[test]
@@ -1670,7 +1654,7 @@ fn an_invalid_new_game_changes_nothing_and_stays_on_the_menu() {
     let dir = Dir::new();
     let mut c = start(&dir);
     let before = c.state();
-    new_game(&mut c, "green", 11);
+    new_game(&mut c, "green", 1800);
     cmd(
         &mut c,
         json!({"cmd": "newGame", "colour": "white", "strength": 12}),
@@ -1685,7 +1669,7 @@ fn an_invalid_new_game_changes_nothing_and_stays_on_the_menu() {
 fn the_menu_and_back_keep_position_moves_turn_and_orientation() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    new_game(&mut c, "white", 11);
+    new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     wait_until(&mut c, |c| c.game().moves().len() == 2);
     cmd(&mut c, json!({"cmd": "flip"}));
@@ -1705,7 +1689,7 @@ fn the_menu_and_back_keep_position_moves_turn_and_orientation() {
 fn stockfish_replies_while_the_menu_is_open_and_the_reply_is_saved() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    new_game(&mut c, "white", 11);
+    new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     assert_eq!(c.state()["engine"], "thinking");
     cmd(&mut c, json!({"cmd": "menu"}));
@@ -1721,7 +1705,7 @@ fn stockfish_replies_while_the_menu_is_open_and_the_reply_is_saved() {
 fn closing_the_app_in_the_menu_leaves_the_save_and_puts_the_port_in_gadget() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    new_game(&mut c, "white", 11);
+    new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     wait_until(&mut c, |c| c.game().moves().len() == 2);
     cmd(&mut c, json!({"cmd": "menu"}));
@@ -1738,7 +1722,7 @@ fn the_engine_stopping_in_the_menu_shows_on_the_game_screen() {
     // bash cannot run the script: the engine dies at once.
     s.engine_args = vec![OsString::from("/nonexistent/engine.sh")];
     let mut c = Controller::new(s);
-    new_game(&mut c, "white", 11);
+    new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     cmd(&mut c, json!({"cmd": "menu"}));
     wait_until(&mut c, |c| c.state()["engine"] == "stopped");
@@ -1756,7 +1740,7 @@ fn a_game_restored_from_the_save_continues_exactly_where_it_stopped() {
     let dir = Dir::new();
     {
         let mut c = start(&dir);
-        new_game(&mut c, "black", 6);
+        new_game(&mut c, "black", 1500);
         wait_until(&mut c, |c| c.game().moves().len() == 1);
         mv(&mut c, "e7", "e5");
         cmd(&mut c, json!({"cmd": "menu"}));
@@ -1776,7 +1760,7 @@ fn after_a_crash_the_game_behind_the_menu_still_asks_the_engine() {
     let dir = Dir::new();
     {
         let mut c = start(&dir);
-        new_game(&mut c, "white", 11);
+        new_game(&mut c, "white", 1800);
         mv(&mut c, "e2", "e4");
     }
     let mut c = start(&dir);
@@ -1791,7 +1775,7 @@ fn a_resigned_game_stays_over_after_a_restart_and_takes_no_move() {
     let dir = Dir::new();
     {
         let mut c = start(&dir);
-        new_game(&mut c, "white", 11);
+        new_game(&mut c, "white", 1800);
         mv(&mut c, "e2", "e4");
         wait_until(&mut c, |c| c.game().moves().len() == 2);
         cmd(&mut c, json!({"cmd": "resign"}));
@@ -1804,4 +1788,101 @@ fn a_resigned_game_stays_over_after_a_restart_and_takes_no_move() {
     assert_eq!(c.state()["status"], texts::RESIGNED);
     mv(&mut c, "g1", "f3");
     assert_eq!(moves(&c), ["e4", "e5"]);
+}
+
+// Spec scenarios "Opponent line" and "Opponent line at the ends".
+#[test]
+fn the_opponent_line_names_the_strength_and_the_users_colour() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    for (strength, name) in [
+        (1320, "1320"),
+        (1800, "1800"),
+        (2100, "2100"),
+        (2500, "2500"),
+        (3190, "3190"),
+        (20, "Max"),
+    ] {
+        for (colour, side) in [("white", "White"), ("black", "Black")] {
+            new_game(&mut c, colour, strength);
+            let s = c.state();
+            assert_eq!(
+                s["opponent"],
+                format!("Stockfish · {name} · You play {side}")
+            );
+            assert_eq!(s["strength"], strength);
+        }
+    }
+}
+
+#[test]
+fn an_old_level_number_from_the_frontend_changes_nothing() {
+    // 2, 6, 11 and 16 are only read from old save files; `newGame` refuses them.
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 2100);
+    let before = c.state();
+    for old in [2, 6, 11, 16] {
+        new_game(&mut c, "black", old);
+        assert_eq!(c.state(), before, "level {old}");
+    }
+}
+
+#[test]
+fn a_new_game_at_2500_starts_the_engine_with_those_options() {
+    let dir = Dir::new();
+    let log = dir.0.with_extension("log3");
+    let _ = fs::remove_file(&log);
+    let mut s = settings(&dir);
+    s.engine_args.push(log.clone().into_os_string());
+    let mut c = Controller::new(s);
+    new_game(&mut c, "white", 2500);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    let text = fs::read_to_string(&log).unwrap_or_default();
+    let _ = fs::remove_file(&log);
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(
+        lines.contains(&"setoption name UCI_LimitStrength value true"),
+        "{lines:?}"
+    );
+    assert!(
+        lines.contains(&"setoption name UCI_Elo value 2500"),
+        "{lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|l| l.contains("Skill Level")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn a_save_with_an_old_level_continues_at_the_new_strength() {
+    // Spec "An old save with a level": each old number from a real file in the data folder.
+    for (old, header, new) in [
+        (2, "1320", 1320),
+        (6, "1500", 1500),
+        (11, "1800", 1800),
+        (16, "2100", 2100),
+        (20, "Max", 20),
+    ] {
+        let dir = Dir::new();
+        fs::create_dir_all(&dir.0).unwrap();
+        fs::write(
+            dir.0.join("save"),
+            format!(
+                r#"{{"version":1,"colour":"white","strength":{old},"startFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","moves":["e4","e5"]}}"#
+            ),
+        )
+        .unwrap();
+        let c = start(&dir);
+        let s = c.state();
+        assert_eq!(s["moves"], json!(["e4", "e5"]), "level {old}");
+        assert_eq!(s["strength"], new, "level {old}");
+        assert_eq!(
+            s["opponent"],
+            format!("Stockfish · {header} · You play White"),
+            "level {old}"
+        );
+    }
 }

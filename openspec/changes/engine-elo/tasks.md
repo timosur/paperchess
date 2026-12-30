@@ -16,11 +16,11 @@ Every section leaves `make check` passing (no warning). Tests use the real engin
 
 ## 3. Save file and migration
 
-- [ ] 3.1 `save.rs`: `strength` is `u16`; `decode` uses `Strength::from_saved` (2, 6, 11, 16 → 1320, 1500, 1800, 2100; 20, 1320..=3190 unchanged); the default game is White at `Elo(1800)` (scenarios `saved-game: An old save with a level`, `A new save round trip`, `An unknown strength`, `Nothing to restore`). Tests: each old level loads and re-encodes as the new number; a round trip at 1320, 2500, 3190, 20; the rejected values 3, 7, 1000, 3191, -1, `"Normal"`, a float, a number above `u16` give `Damage::Strength` or `Damage::Syntax` and fall back to `save.prev`; the lifecycle test in `backend/tests/save_lifecycle.rs` updated to the new default.
+- [x] 3.1 `save.rs`: `strength` is `u16`; `decode` uses `Strength::from_saved` (2, 6, 11, 16 → 1320, 1500, 1800, 2100; 20, 1320..=3190 unchanged); the default game is White at `Elo(1800)` (scenarios `saved-game: An old save with a level`, `A new save round trip`, `An unknown strength`, `Nothing to restore`). Tests: each old level loads and re-encodes as the new number; a round trip at 1320, 2500, 3190, 20; the rejected values 3, 7, 1000, 3191, -1, `"Normal"`, a float, a number above `u16` give `Damage::Strength` or `Damage::Syntax` and fall back to `save.prev`; the lifecycle test in `backend/tests/save_lifecycle.rs` updated to the new default.
 
 ## 4. Controller and texts
 
-- [ ] 4.1 `controller.rs`: `newGame` accepts the new number space only (a 2, 6, 11 or 16 is refused as a bad strength and the game stays); the state message's `strength` and the opponent text come from `Strength` (`texts::opponent`), scenarios `game-screen: Opponent line`, `Opponent line at the ends`. Tests: header text for 1320, 1800, 2100, 20; `newGame` with 2500 starts the engine with those options; with 11 nothing changes; `backend/tests/controller_flow.rs` calls that send `"strength": 11` updated to 1800.
+- [x] 4.1 `controller.rs`: `newGame` accepts the new number space only (a 2, 6, 11 or 16 is refused as a bad strength and the game stays); the state message's `strength` and the opponent text come from `Strength` (`texts::opponent`), scenarios `game-screen: Opponent line`, `Opponent line at the ends`. Tests: header text for 1320, 1800, 2100, 20; `newGame` with 2500 starts the engine with those options; with 11 nothing changes; `backend/tests/controller_flow.rs` calls that send `"strength": 11` updated to 1800.
 
 ## 5. Menu
 

@@ -15,7 +15,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use shakmaty::Color;
 
-use crate::engine::Level;
+use crate::engine::Strength;
 use crate::game::{Game, RestoreError, Status};
 
 /// Where the tablet keeps the game: outside `/home/root/xovi/exthome/appload/<name>/`, which an
@@ -50,7 +50,7 @@ enum ColourName {
 struct SaveFile {
     version: u32,
     colour: ColourName,
-    strength: u8,
+    strength: u16,
     #[serde(rename = "startFen")]
     start_fen: String,
     moves: Vec<String>,
@@ -75,7 +75,7 @@ pub enum Damage {
     Syntax,
     /// A version this app does not know.
     Version,
-    /// A strength that is not one of the five levels.
+    /// A strength that is neither a number from 1320 to 3190, 20 (`Max`) nor an old level.
     Strength,
     /// The moves do not replay.
     Replay(RestoreError),
@@ -107,14 +107,14 @@ pub fn decode(bytes: &[u8]) -> Result<Game, Damage> {
         return Err(Damage::Version);
     }
     let file: SaveFile = serde_json::from_slice(bytes).map_err(|_| Damage::Syntax)?;
-    Level::from_skill(file.strength).ok_or(Damage::Strength)?;
+    let strength = Strength::from_saved(file.strength).ok_or(Damage::Strength)?;
     let user = match file.colour {
         ColourName::White => Color::White,
         ColourName::Black => Color::Black,
     };
     Game::from_san_moves(
         user,
-        file.strength,
+        strength.number(),
         &file.start_fen,
         &file.moves,
         file.resigned,
@@ -316,9 +316,9 @@ pub fn load(dir: &Path) -> Loaded {
     }
 }
 
-/// The game a new start begins with: the user plays White at the `Normal` level.
+/// The game a new start begins with: the user plays White at `1800`.
 pub fn default_game() -> Game {
-    Game::new(Color::White, Level::Normal.skill())
+    Game::new(Color::White, crate::engine::DEFAULT_STRENGTH.number())
 }
 
 #[cfg(test)]
