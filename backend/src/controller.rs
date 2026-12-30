@@ -146,6 +146,9 @@ enum Screen {
     Recent,
     /// One archived game in the viewer.
     Review,
+    /// The opening catalogue: the list, and one opening on a board.
+    Openings,
+    Opening,
 }
 
 pub struct Controller {
@@ -192,6 +195,8 @@ pub struct Controller {
     recent_notice: Option<&'static str>,
     /// The archived game open in the viewer.
     review: Option<Review>,
+    /// The opening catalogue (screens `Openings` and `Opening`).
+    catalogue: crate::openings::Catalogue,
 }
 
 /// The rows of one page of `Recent games`.
@@ -274,6 +279,7 @@ impl Controller {
             recent_page: 1,
             recent_notice: None,
             review: None,
+            catalogue: Default::default(),
         };
         archive::remove_leftovers(&c.settings.data_dir);
         c.recent = archive::list(&c.settings.data_dir);
@@ -449,6 +455,16 @@ impl Controller {
             eprintln!("paperchess: ignored {:?} outside the game", short(cmd));
             return;
         }
+        // The catalogue takes its own commands, and `menu`; nothing of the game.
+        if matches!(self.screen, Screen::Openings | Screen::Opening)
+            && !matches!(
+                cmd,
+                "state" | "menu" | "openings" | "openingsSide" | "openOpening" | "openingPly"
+            )
+        {
+            eprintln!("paperchess: ignored {:?} in the catalogue", short(cmd));
+            return;
+        }
         if cmd != "state" {
             self.recent_notice = None;
         }
@@ -464,6 +480,22 @@ impl Controller {
             "menu" => {
                 self.screen = Screen::Menu;
                 self.review = None;
+                self.catalogue.close();
+            }
+            "openings" => self.open_openings(),
+            "openingsSide" if self.screen == Screen::Openings => {
+                self.catalogue.choose_side(text("side"))
+            }
+            "openOpening" if self.screen == Screen::Openings => {
+                if self.catalogue.open(text("id")) {
+                    self.screen = Screen::Opening;
+                }
+            }
+            "openingPly" if self.screen == Screen::Opening => {
+                self.catalogue.set_ply(command.get("ply"))
+            }
+            "openingsSide" | "openOpening" | "openingPly" => {
+                eprintln!("paperchess: ignored {:?} on this screen", short(cmd))
             }
             "recent" => self.open_recent(),
             "recentPage" => self.recent_page_command(command.get("page")),
@@ -666,13 +698,22 @@ impl Controller {
         }
     }
 
+    /// `openings`: the catalogue's list, from the menu or back from an opening; nothing from the
+    /// game or the archive screens.
+    fn open_openings(&mut self) {
+        if matches!(self.screen, Screen::Menu | Screen::Opening) {
+            self.catalogue.show_list();
+            self.screen = Screen::Openings;
+        }
+    }
+
     /// `recent`: the list, from the menu (first page) or back from the viewer (the page it was
     /// on).
     fn open_recent(&mut self) {
         match self.screen {
             Screen::Menu => self.recent_page = 1,
             Screen::Review | Screen::Recent => {}
-            Screen::Offline => return,
+            Screen::Offline | Screen::Openings | Screen::Opening => return,
         }
         self.review = None;
         self.recent_page = self.recent_page.clamp(1, self.recent_pages());
@@ -1107,8 +1148,13 @@ impl Controller {
             Screen::Offline => "offline",
             Screen::Recent => "recent",
             Screen::Review => "review",
+            Screen::Openings => "openings",
+            Screen::Opening => "opening",
         };
         map.insert("screen".into(), json!(screen));
+        for (key, value) in self.catalogue.state(self.screen == Screen::Openings) {
+            map.insert(key.into(), value);
+        }
         map.insert("recentCount".into(), json!(self.recent.games.len()));
         map.insert("recentUnreadable".into(), json!(self.recent.unreadable));
         map.insert(
