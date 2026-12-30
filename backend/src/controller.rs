@@ -563,7 +563,12 @@ impl Controller {
             "menu"
                 if matches!(
                     self.screen,
-                    Screen::Menu | Screen::Offline | Screen::Recent | Screen::Review
+                    Screen::Menu
+                        | Screen::Offline
+                        | Screen::Recent
+                        | Screen::Review
+                        | Screen::Openings
+                        | Screen::Opening
                 ) =>
             {
                 self.screen = Screen::Menu;
