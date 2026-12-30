@@ -128,7 +128,7 @@ fn the_lichess_texts_are_the_spec_strings() {
     );
     assert_eq!(
         SIGNIN_NOTHING_REACHED,
-        "Nothing has reached the tablet yet. Your phone must be on the same Wi-Fi as the tablet. A computer can use the USB cable and the second address."
+        "Nothing has reached the tablet yet. Your phone must be on the same Wi-Fi as the tablet."
     );
     assert_eq!(SIGNED_IN, "Signed in.");
     assert_eq!(signed_in_as("Alice"), "Signed in as Alice");

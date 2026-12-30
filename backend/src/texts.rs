@@ -86,7 +86,8 @@ pub const SIGNIN_TIMED_OUT: &str = "Sign-in timed out. Start again.";
 pub const SIGNIN_NO_ADDRESS: &str =
     "The tablet has no network address. Connect it to Wi-Fi and try again.";
 pub const SIGNIN_COULD_NOT_START: &str = "Sign-in could not start on this tablet.";
-pub const SIGNIN_NOTHING_REACHED: &str = "Nothing has reached the tablet yet. Your phone must be on the same Wi-Fi as the tablet. A computer can use the USB cable and the second address.";
+pub const SIGNIN_NOTHING_REACHED: &str =
+    "Nothing has reached the tablet yet. Your phone must be on the same Wi-Fi as the tablet.";
 pub const SIGNIN_UNREACHABLE: &str = "Could not reach Lichess. Check the Wi-Fi and try again.";
 pub const SIGNED_IN: &str = "Signed in.";
 

@@ -9,7 +9,7 @@
 //! per round), so one thread serves all connections and eviction needs no coordination.
 
 use std::io::{self, Read, Write};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
@@ -19,8 +19,6 @@ use super::oauth::{same_secret, Session};
 use super::LichessTimings;
 use crate::texts;
 
-/// The tablet's address on the USB cable.
-pub const USB_ADDRESS: Ipv4Addr = Ipv4Addr::new(10, 11, 99, 1);
 /// Connections served at the same time.
 pub const MAX_CONNECTIONS: usize = 4;
 /// The request line is at most this long (`414` beyond).
@@ -137,7 +135,6 @@ pub struct Params {
 pub struct Listener {
     port: u16,
     lan_url: String,
-    usb_url: String,
     stop: Arc<AtomicBool>,
 }
 
@@ -159,7 +156,6 @@ impl Listener {
         let port = listener.local_addr().map_err(|_| StartError::Bind)?.port();
         let nonce = session.nonce().to_string();
         let lan_url = format!("http://{lan_ip}:{port}/s/{nonce}");
-        let usb_url = format!("http://{USB_ADDRESS}:{port}/s/{nonce}");
         let stop = Arc::new(AtomicBool::new(false));
         let mut core = Core {
             session: session.clone(),
@@ -175,7 +171,6 @@ impl Listener {
         Ok(Listener {
             port,
             lan_url,
-            usb_url,
             stop,
         })
     }
@@ -187,11 +182,6 @@ impl Listener {
     /// `http://<LAN IP>:<port>/s/<nonce>`: the text of the QR code and the first address line.
     pub fn lan_url(&self) -> &str {
         &self.lan_url
-    }
-
-    /// `http://10.11.99.1:<port>/s/<nonce>`.
-    pub fn usb_url(&self) -> &str {
-        &self.usb_url
     }
 
     /// Close the listener (Cancel, leaving the screen, exit). The thread ends within a few

@@ -75,7 +75,7 @@ function optionalText(v) {
 }
 
 // The `lichess` object of the Lichess screens. Both shapes are always complete: the menu's
-// `account`, `name`, `text` and `status`, and the sign-in's `phase`, `qr`, `wifi`, `usb`, `hint` and
+// `account`, `name`, `text` and `status`, and the sign-in's `phase`, `qr`, `wifi`, `hint` and
 // `retry`. Unknown values become the safest ones: signed out, and a failed sign-in (which offers
 // `Cancel` and `Try again`, both harmless).
 function lichess(v) {
@@ -90,7 +90,6 @@ function lichess(v) {
         "phase": phase,
         "qr": qr(v.qr),
         "wifi": optionalText(v.wifi),
-        "usb": optionalText(v.usb),
         "hint": text(v.hint),
         "retry": v.retry === true || phase === "failed"
     };

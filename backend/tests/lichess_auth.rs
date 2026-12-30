@@ -1,6 +1,7 @@
 //! The sign-in listener (task 3.2): a plain `TcpStream` plays the browser, the timings are short.
-//! `127.0.0.1` stands for the Wi-Fi address and `127.0.0.2` for the USB one (the listener is on
-//! `0.0.0.0`, so both reach it and each connection has its own local address).
+//! `127.0.0.1` stands for the tablet's Wi-Fi address and `127.0.0.2` for another local address of
+//! the same machine (the listener is on `0.0.0.0`, so both reach it and each connection has its
+//! own local address): the pin to the address of the first request is tested with both.
 
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream};
@@ -12,7 +13,7 @@ use paperchess::lichess::oauth::Session;
 use paperchess::lichess::LichessTimings;
 
 const WIFI: &str = "127.0.0.1";
-const USB: &str = "127.0.0.2";
+const OTHER: &str = "127.0.0.2";
 
 struct Rig {
     listener: Listener,
@@ -139,10 +140,6 @@ fn the_urls_hold_the_address_the_port_and_the_nonce() {
         r.listener.lan_url(),
         format!("http://127.0.0.1:{p}/s/NONCE-xyz_789")
     );
-    assert_eq!(
-        r.listener.usb_url(),
-        format!("http://10.11.99.1:{p}/s/NONCE-xyz_789")
-    );
     assert!(r.listener.lan_url().len() <= 53, "fits a version 4 QR code");
 }
 
@@ -178,9 +175,9 @@ fn a_phone_on_wifi() {
 }
 
 #[test]
-fn a_computer_on_the_usb_cable() {
+fn a_request_on_another_local_address_is_pinned_to_it() {
     let r = rig();
-    let resp = get(USB, r.listener.port(), &short(&r));
+    let resp = get(OTHER, r.listener.port(), &short(&r));
     assert_eq!(resp.status, 302);
     let loc = resp.header("Location").expect("Location");
     assert_eq!(
@@ -195,7 +192,7 @@ fn a_computer_on_the_usb_cable() {
 fn two_addresses_one_callback() {
     let r = rig();
     let p = r.listener.port();
-    get(USB, p, &short(&r));
+    get(OTHER, p, &short(&r));
     get(WIFI, p, &short(&r));
     assert_eq!(next(&r), AuthEvent::Reached);
     none_for(&r, Duration::from_millis(50)); // `Reached` only once
@@ -220,7 +217,7 @@ fn a_callback_on_another_address() {
     let p = r.listener.port();
     get(WIFI, p, &short(&r));
     assert_eq!(next(&r), AuthEvent::Reached);
-    let resp = get(USB, p, &callback(&r, "code=CODE_1"));
+    let resp = get(OTHER, p, &callback(&r, "code=CODE_1"));
     assert_eq!(resp.status, 400);
     none_for(&r, Duration::from_millis(100));
     // The session is still open: the callback on the pinned address works.
@@ -511,7 +508,7 @@ fn the_phone_is_not_on_the_same_network() {
     assert_eq!(ev, AuthEvent::NothingReached);
     assert_eq!(
         status_text(&ev),
-        Some("Nothing has reached the tablet yet. Your phone must be on the same Wi-Fi as the tablet. A computer can use the USB cable and the second address.")
+        Some("Nothing has reached the tablet yet. Your phone must be on the same Wi-Fi as the tablet.")
     );
     // The session stays open.
     assert_eq!(get(WIFI, r.listener.port(), &short(&r)).status, 302);

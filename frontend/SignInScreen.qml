@@ -118,32 +118,6 @@ Rectangle {
         text: screen.info && screen.info.wifi ? screen.info.wifi : ""
     }
 
-    // Only where the tablet has the USB address (the backend sends null elsewhere).
-    Text {
-        objectName: "signInUsbLabel"
-        visible: screen.info !== null && screen.info.usb !== null
-        x: 24
-        y: 1270
-        width: 1356
-        height: 44
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 34
-        text: Texts.signInUsb
-    }
-
-    Text {
-        objectName: "signInUsb"
-        visible: screen.info !== null && screen.info.usb !== null
-        x: 24
-        y: 1314
-        width: 1356
-        height: 90
-        wrapMode: Text.WrapAnywhere
-        font.family: "monospace"
-        font.pixelSize: 34
-        text: screen.info && screen.info.usb ? screen.info.usb : ""
-    }
-
     Text {
         objectName: "signInHint"
         x: 24

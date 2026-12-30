@@ -163,7 +163,6 @@ fn listen(port: u16, seconds: u64) {
         Some(ip) => println!("PROBE listen: try on the phone (Wi-Fi): http://{ip}:{port}/"),
         None => println!("PROBE listen: no default route address found (no Wi-Fi?)"),
     }
-    println!("PROBE listen: try on a computer (USB cable): http://10.11.99.1:{port}/");
     let end = Instant::now() + Duration::from_secs(seconds);
     let mut seen = 0u32;
     while Instant::now() < end {

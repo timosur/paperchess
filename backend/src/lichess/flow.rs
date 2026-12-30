@@ -30,8 +30,6 @@ pub struct SignInSettings {
     pub bind: String,
     /// The tablet's address; `None` looks for the default route.
     pub lan_ip: Option<IpAddr>,
-    /// Show the USB address (`10.11.99.1`): only the reMarkable 1 and 2 have it.
-    pub show_usb: bool,
 }
 
 impl Default for SignInSettings {
@@ -39,8 +37,6 @@ impl Default for SignInSettings {
         SignInSettings {
             bind: "0.0.0.0:0".to_string(),
             lan_ip: None,
-            // The 32-bit ARM build runs on the reMarkable 1 and 2, the 64-bit one on the others.
-            show_usb: cfg!(target_arch = "arm"),
         }
     }
 }
@@ -73,7 +69,6 @@ struct SignIn {
     hint: bool,
     qr: Vec<String>,
     wifi: Option<String>,
-    usb: Option<String>,
 }
 
 impl SignIn {
@@ -91,7 +86,6 @@ impl SignIn {
         self.hint = false;
         self.qr.clear();
         self.wifi = None;
-        self.usb = None;
     }
 }
 
@@ -309,7 +303,6 @@ impl Flow {
             hint: false,
             qr: Vec::new(),
             wifi: None,
-            usb: None,
         };
         let params = Params {
             bind: self.settings.bind.clone(),
@@ -331,9 +324,6 @@ impl Flow {
                 Ok(rows) => {
                     sign_in.qr = rows;
                     sign_in.wifi = Some(listener.lan_url().to_string());
-                    if self.settings.show_usb {
-                        sign_in.usb = Some(listener.usb_url().to_string());
-                    }
                     sign_in.listener = Some(listener);
                 }
             },
@@ -360,7 +350,6 @@ impl Flow {
             hint: false,
             qr: Vec::new(),
             wifi: None,
-            usb: None,
         };
         s.end();
         self.sign_in = Some(s);
@@ -392,7 +381,6 @@ impl Flow {
             "status": s.status,
             "qr": s.qr,
             "wifi": s.wifi,
-            "usb": s.usb,
             "hint": s.hint.then_some(texts::SIGNIN_NOTHING_REACHED),
             "retry": s.phase == Phase::Failed,
         })

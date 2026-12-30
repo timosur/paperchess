@@ -55,7 +55,6 @@ function menuInfo(overrides) {
         "phase": "failed",
         "qr": [],
         "wifi": null,
-        "usb": null,
         "hint": "",
         "retry": false
     };
@@ -70,8 +69,7 @@ function signInInfo(overrides) {
         "phase": "waiting",
         "status": "Waiting for you…",
         "qr": qrRows(),
-        "wifi": "http://192.168.1.23:41234/s/AbCdEfGhIjKlMnOpQrStUv",
-        "usb": "http://10.11.99.1:41234/s/AbCdEfGhIjKlMnOpQrStUv"
+        "wifi": "http://192.168.1.23:41234/s/AbCdEfGhIjKlMnOpQrStUv"
     });
     for (var k in overrides)
         l[k] = overrides[k];

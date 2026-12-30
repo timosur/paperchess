@@ -55,7 +55,6 @@ var signInSteps = [
 ];
 var signInNote = "Lichess may say the connection is not secure. That is the link back to this tablet on your own network.";
 var signInWifi = "Wi-Fi:";
-var signInUsb = "USB cable:";
 var tryAgain = "Try again";
 
 // The second line of `Continue`: `Stockfish · Normal · You play White · Move 14`.

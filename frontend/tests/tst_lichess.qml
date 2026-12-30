@@ -287,16 +287,14 @@ TestCase {
         compare(H.find(screen, "signInStep3").text, "3. Come back to this screen.");
         compare(H.find(screen, "signInNote").text, "Lichess may say the connection is not secure. That is the link back to this tablet on your own network.");
         compare(H.find(screen, "signInWifi").text, "http://192.168.1.23:41234/s/AbCdEfGhIjKlMnOpQrStUv");
-        compare(H.find(screen, "signInUsb").text, "http://10.11.99.1:41234/s/AbCdEfGhIjKlMnOpQrStUv");
         compare(H.find(screen, "signInWifiLabel").text, "Wi-Fi:");
-        compare(H.find(screen, "signInUsbLabel").text, "USB cable:");
         const qr = H.find(screen, "signInQr");
         compare([qr.x, qr.y, qr.width, qr.height], [415, 520, 574, 574]);
         const cancel = H.find(screen, "signin-cancel");
         compare([cancel.x, cancel.y, cancel.width, cancel.height], [24, 1722, 600, 150]);
         verify(!H.find(screen, "signin-retry").visible);
         compare(H.find(screen, "signInHint").text, "");
-        checkLayout(screen, ["signInStatus", "signInTitle", "signInStep1", "signInStep2", "signInStep3", "signInNote", "signInQr", "signInWifiLabel", "signInWifi", "signInUsbLabel", "signInUsb", "signInHint", "signin-cancel", "signin-retry"]);
+        checkLayout(screen, ["signInStatus", "signInTitle", "signInStep1", "signInStep2", "signInStep3", "signInNote", "signInQr", "signInWifiLabel", "signInWifi", "signInHint", "signin-cancel", "signin-retry"]);
         mouseClick(cancel);
         compare(screen.backend.commands, [
                 {
@@ -305,24 +303,20 @@ TestCase {
             ]);
     }
 
-    function test_the_sign_in_screen_with_the_hint_a_failure_and_without_the_usb_address() {
-        const hint = "Nothing has reached the tablet yet. Your phone must be on the same Wi-Fi as the tablet. A computer can use the USB cable and the second address.";
+    function test_the_sign_in_screen_with_the_hint_and_a_failure() {
+        const hint = "Nothing has reached the tablet yet. Your phone must be on the same Wi-Fi as the tablet.";
         const screen = signIn(H.signInInfo({
-                "hint": hint,
-                "usb": null
+                "hint": hint
             }));
         compare(H.find(screen, "signInHint").text, hint);
-        verify(!H.find(screen, "signInUsb").visible, "no USB address where the tablet has none");
-        verify(!H.find(screen, "signInUsbLabel").visible);
-        const names = ["signInStatus", "signInTitle", "signInStep1", "signInStep2", "signInStep3", "signInNote", "signInQr", "signInWifiLabel", "signInWifi", "signInUsbLabel", "signInUsb", "signInHint", "signin-cancel", "signin-retry"];
+        const names = ["signInStatus", "signInTitle", "signInStep1", "signInStep2", "signInStep3", "signInNote", "signInQr", "signInWifiLabel", "signInWifi", "signInHint", "signin-cancel", "signin-retry"];
         checkLayout(screen, names);
         const failed = signIn(H.signInInfo({
                 "phase": "failed",
                 "retry": true,
                 "status": "Lichess refused the sign-in. Start again.",
                 "qr": [],
-                "wifi": null,
-                "usb": null
+                "wifi": null
             }));
         const retry = H.find(failed, "signin-retry");
         verify(retry.visible);
@@ -423,7 +417,6 @@ TestCase {
                         "length": 10000
                     }, () => "1".repeat(33)),
                     "wifi": {},
-                    "usb": 5,
                     "hint": "h".repeat(100000),
                     "retry": "yes"
                 }
@@ -469,7 +462,7 @@ TestCase {
                     compare(row.length, 33);
                 for (const key of ["status", "text", "hint"])
                     verify(s.lichess[key].length <= 300, key);
-                for (const key of ["name", "wifi", "usb"])
+                for (const key of ["name", "wifi"])
                     verify(s.lichess[key] === null || s.lichess[key].length <= 300, key);
                 verify(["waiting", "reached", "signingIn", "failed"].indexOf(s.lichess.phase) >= 0);
                 verify(["out", "in", "expired"].indexOf(s.lichess.account) >= 0);

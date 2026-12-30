@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 
 use fake_lichess::{FakeLichess, Reply};
 use paperchess::controller::{Controller, Settings};
-use paperchess::lichess::auth::USB_ADDRESS;
 use paperchess::lichess::client::Token;
 use paperchess::lichess::flow::SignInSettings;
 use paperchess::lichess::token;
@@ -44,7 +43,6 @@ impl Rig {
         s.sign_in = SignInSettings {
             bind: "127.0.0.1:0".into(),
             lan_ip: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
-            show_usb: true,
         };
         s
     }
@@ -288,7 +286,6 @@ fn the_sign_in_screen_and_the_whole_sign_in() {
         .iter()
         .all(|r| r.as_str().is_some_and(|r| r.len() == 33)));
     let wifi = l["wifi"].as_str().expect("wifi address").to_string();
-    let usb = l["usb"].as_str().expect("usb address").to_string();
     let (head, nonce) = wifi.split_once("/s/").expect("short address");
     let port: u16 = head
         .rsplit(':')
@@ -296,7 +293,6 @@ fn the_sign_in_screen_and_the_whole_sign_in() {
         .expect("port")
         .parse()
         .expect("number");
-    assert_eq!(usb, format!("http://{USB_ADDRESS}:{port}/s/{nonce}"));
     assert_eq!(nonce.len(), 22);
     assert!(
         rig.fake.requests().is_empty(),
