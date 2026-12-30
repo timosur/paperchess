@@ -33,7 +33,7 @@ See `proposal.md`. What shapes the approach:
 ```
 
 - `source`: `stockfish` (this change). `lichess` is for the later Lichess archive; it will add optional fields (opponent name, game id, ratings, time control) and raise `version` to 2. The loader accepts the versions it knows and treats others as damaged. Version-1 readers never see version 2: the reading app and the writing app are the same.
-- `strength` is the Stockfish skill number the save already uses (2, 6, 11, 16, 20); required for `stockfish`.
+- `strength` is the number the save uses since `engine-elo` (`Strength::number`): an Elo from 1320 to 3190, or 20 for `Max`; required for `stockfish`. Old skill levels are never written to the archive. The row shows the strength's label (`1800`, `Max`) instead of the earlier names `Normal`/`Strong`.
 - `result`: `white`, `black`, `draw` or `unfinished`. It is absolute, not relative to the user: "You won" is worked out from `colour`.
 - `reason`: `checkmate`, `stalemate`, `repetition`, `fifty-move`, `insufficient`, `resigned`, `left` (a game left behind by `New game`). For `unfinished` it is `left`. Later reasons (`timeout`, `agreed`) arrive with Lichess.
 - `moves`: UCI strings, replayed from `startFen` on loading; the result must be consistent with the replayed position (a `checkmate` file whose last position is no mate is damaged; `resigned` and `left` are accepted on any position). A start position that is not the standard one is accepted if `startFen` is a legal position (`game-analysis` and `local-puzzles` may start from other positions).
@@ -111,7 +111,7 @@ A listed file has a replayable full move list from a legal start position, the u
 ## Risks / Trade-offs
 
 - **Two changes touch the menu and `saved-game`.** `lichess-play` and this one both add menu buttons and edit `saved-game`. Merge one first; the second rebases its delta (`proposal.md`, Impact).
-- **Clock.** A tablet without Wi-Fi might have a wrong date; the order and the pruning then follow `endedAt`. The new game is never pruned. Verified by task 7.1 first (marked unverified here).
+- **Clock.** A tablet without Wi-Fi might have a wrong date; the order and the pruning then follow `endedAt`. The new game is never pruned. Task 1.1 (manual, **unverified**: no tablet here) asks whether the reMarkable 2 keeps its clock without Wi-Fi. The code assumes it may not: `endedAt` is the system clock as it is, a date before 2024-01-01 is left out of a row, and order and pruning never need the date to be right. See `docs/clock.md`.
 - **Archive and save can disagree after a crash** (archive written, save not yet replaced): the same `gameId` makes the retry idempotent; the old game shows once.
 - **Stale entry after take back** (decision 3): harmless, replaced at the next end.
 - **A user who never presses `New game`** sees the finished game in the list only once it ended; an unfinished running game is not in the list (it is `Continue`).
