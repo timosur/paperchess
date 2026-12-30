@@ -5,6 +5,7 @@
 //! engine, no network.
 
 pub mod marks;
+pub mod run;
 pub mod score;
 pub mod store;
 pub mod uci;
@@ -13,3 +14,5 @@ pub mod uci;
 pub const DEPTH: u32 = 12;
 /// The most time for one position, in milliseconds.
 pub const MOVETIME_MS: u32 = 2000;
+/// The result is written after this many new positions.
+pub const SAVE_EVERY: usize = 10;
