@@ -411,7 +411,7 @@ impl Controller {
     /// still to store needs the event stream.
     pub(super) fn stop_streams_after_lock(&mut self) {
         // Kept for a lock that is released while the guard still runs (a wall-clock jump can end the
-        // lock within 30 s of a cancel); not reachable by a test without that jump.
+        // lock within 30 s of a cancel).
         let keep_events = self.seek.wants_events(Instant::now());
         let Some(net) = self.net.as_mut() else { return };
         for kind in net.active_streams() {

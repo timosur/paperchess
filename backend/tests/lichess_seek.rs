@@ -1,6 +1,6 @@
 //! The seek through the controller against the fake Lichess (`lichess-seek` and the seek
 //! scenarios of `lichess-network`, task 4.3 of `lichess-play`). Time that matters (20 minutes,
-//! 5 s, sleep) is passed to `poll_seek`; nothing waits longer than about a second.
+//! 5 s, sleep) is passed to `pollseek`; nothing waits longer than about a second.
 
 #[path = "support/fake_lichess.rs"]
 mod fake_lichess;
@@ -1386,4 +1386,40 @@ fn a_401_while_the_seek_is_closing_keeps_the_seek_unresolved_after_signing_in_ag
     let rig = Rig::new("401-closing");
     let mut c = late_401_in_a_second_seek(&rig, Reply::lines(&[""]));
     assert_unresolved_and_events_reopened(&rig, &mut c);
+}
+
+/// A lock that ends within the 30 s guard after a cancel (a wall-clock jump can do it) keeps the
+/// event stream: a match that is still to come must be found and aborted.
+#[test]
+fn a_lock_released_within_the_late_match_guard_keeps_the_event_stream() {
+    use paperchess::lichess::net::StreamKind;
+    let rig = Rig::new("lock-in-guard");
+    rig.quiet();
+    rig.fake.on(
+        "GET",
+        "/api/account/playing",
+        Reply::json(r#"{"nowPlaying":[]}"#),
+    );
+    let mut c = waiting(&rig);
+    until(&mut c, "the event stream", |c| {
+        c.net()
+            .is_some_and(|n| n.active_streams().contains(&StreamKind::Events))
+    });
+    send(&mut c, json!({"cmd":"seekCancel"}));
+    // a new seek inside the guard of the cancelled one: its lock is the one that ends
+    start_seek(&mut c, "10+0", false);
+    until(&mut c, "the second seek request", |_| {
+        rig.seek_requests() == 2
+    });
+    c.poll_lock(
+        Instant::now() + Duration::from_secs(31 * 60),
+        now_ms() + 31 * 60 * 1000,
+    );
+    until(&mut c, "the check", |_| {
+        rig.fake.requests_for("/api/account/playing").len() == 1
+    });
+    until(&mut c, "the lock to end", |c| !c.lichess_mode());
+    let streams = c.net().expect("net").active_streams();
+    assert!(streams.contains(&StreamKind::Events), "{streams:?}");
+    assert!(!streams.contains(&StreamKind::Seek), "{streams:?}");
 }
