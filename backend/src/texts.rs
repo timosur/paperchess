@@ -56,6 +56,96 @@ pub fn opponent(strength: &str, user_is_white: bool) -> String {
     format!("Stockfish · {strength} · You play {colour}")
 }
 
+// ---- the archive (Recent games) ----
+
+/// A clock before this (2024-01-01 00:00:00 UTC) was never set: no date is shown.
+pub const FIRST_PLAUSIBLE_TIME: u64 = 1_704_067_200;
+
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/// Year, month (1 to 12) and day of a Unix time, in UTC (days since 1970-01-01 to the civil
+/// calendar, after Howard Hinnant's public-domain algorithm).
+pub fn civil_date(unix_seconds: u64) -> (u64, u64, u64) {
+    let z = unix_seconds / 86_400 + 719_468;
+    let era = z / 146_097;
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    (year, month, day)
+}
+
+/// `30 Dec`, with the year (`30 Dec 2025`) when it is not the year of `now`; `None` for a time
+/// before [`FIRST_PLAUSIBLE_TIME`]. UTC.
+pub fn date_text(ended_at: u64, now: u64) -> Option<String> {
+    if ended_at < FIRST_PLAUSIBLE_TIME {
+        return None;
+    }
+    let (year, month, day) = civil_date(ended_at);
+    let month = MONTHS[(month as usize - 1) % 12];
+    if year == civil_date(now).0 {
+        Some(format!("{day} {month}"))
+    } else {
+        Some(format!("{day} {month} {year}"))
+    }
+}
+
+/// The first line of a row: the result for the user.
+pub fn row_result(s: &crate::archive::Summary) -> String {
+    use crate::archive::{GameResult, Reason};
+    let user_won = match s.result {
+        GameResult::White => Some(s.colour == crate::archive::Colour::White),
+        GameResult::Black => Some(s.colour == crate::archive::Colour::Black),
+        _ => None,
+    };
+    let why = match s.reason {
+        Reason::Checkmate => "checkmate",
+        Reason::Stalemate => "stalemate",
+        Reason::Repetition => "threefold repetition",
+        Reason::FiftyMove => "50-move rule",
+        Reason::Insufficient => "insufficient material",
+        Reason::MoveLimit => "move limit",
+        Reason::Resigned | Reason::Left => "",
+    };
+    match (s.result, user_won, s.reason) {
+        (GameResult::Unfinished, _, _) => "Not finished".to_string(),
+        (_, Some(false), Reason::Resigned) => "You resigned".to_string(),
+        (_, Some(true), Reason::Resigned) => "Stockfish resigned".to_string(),
+        (GameResult::Draw, _, _) => format!("Draw — {why}"),
+        (_, Some(true), _) => format!("You won — {why}"),
+        _ => format!("You lost — {why}"),
+    }
+}
+
+/// The second line of a row: `Stockfish · 1800 · You played White · 31 moves · 30 Dec`. `now` is
+/// the time now, for the year.
+pub fn row_detail(s: &crate::archive::Summary, now: u64) -> String {
+    let strength = crate::engine::Strength::from_number(s.strength)
+        .unwrap_or(crate::engine::DEFAULT_STRENGTH)
+        .label();
+    let colour = match s.colour {
+        crate::archive::Colour::White => "White",
+        crate::archive::Colour::Black => "Black",
+    };
+    let moves = s.plies.div_ceil(2);
+    let moves = if moves == 1 {
+        "1 move".to_string()
+    } else {
+        format!("{moves} moves")
+    };
+    let mut text = format!("Stockfish · {strength} · You played {colour} · {moves}");
+    if let Some(date) = date_text(s.ended_at, now) {
+        text.push_str(" · ");
+        text.push_str(&date);
+    }
+    text
+}
+
 /// Joins the two messages of the notice line.
 pub const NOTICE_SEPARATOR: &str = "  ·  ";
 
