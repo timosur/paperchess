@@ -114,7 +114,6 @@ pub fn decode(bytes: &[u8]) -> Result<Game, Damage> {
         return Err(Damage::Version);
     }
     let file: SaveFile = serde_json::from_slice(bytes).map_err(|_| Damage::Syntax)?;
-    // A bad id is damage whatever else the file holds.
     let strength = Strength::from_saved(file.strength).ok_or(Damage::Strength)?;
     let user = match file.colour {
         ColourName::White => Color::White,
@@ -128,6 +127,7 @@ pub fn decode(bytes: &[u8]) -> Result<Game, Damage> {
         file.resigned,
     )
     .map_err(Damage::Replay)?;
+    // A bad id is damage whatever else the file holds.
     if let Some(id) = &file.game_id {
         if !game.set_id(id) {
             return Err(Damage::GameId);
