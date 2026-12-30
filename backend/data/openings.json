@@ -37,7 +37,7 @@
     "name": "King's Gambit",
     "eco": "C30",
     "san": ["e4", "e5", "f4"],
-    "idea": "White offers the f-pawn to pull Black's kingside pawns away from the center and open the f-file. After exf4 White develops quickly with Nf3 and Bc4; Black may keep the pawn or strike in the center."
+    "idea": "White offers the f-pawn to lure Black's e-pawn away from the center and open the f-file. After exf4 White develops quickly with Nf3 and Bc4; Black may keep the pawn or strike in the center."
   },
   {
     "id": "bishops-opening",
