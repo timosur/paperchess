@@ -121,6 +121,9 @@ pub fn lock_limit(time: u32, increment: u32) -> u64 {
     play.min(6 * 3600) + 10 * 60
 }
 
+/// The longest a lock can last: `lock_limit` at its 6 h cap, in seconds.
+pub const MAX_LOCK_SECS: u64 = 6 * 3600 + 10 * 60;
+
 /// The minutes of lock left, rounded up to a multiple of 10, at least 10, at most 999.
 pub fn minutes_left(limit: u64, locked_for: u64) -> u64 {
     let secs = limit.saturating_sub(locked_for);

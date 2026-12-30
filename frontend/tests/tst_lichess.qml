@@ -144,6 +144,18 @@ TestCase {
         compare(f.commands.length, 0);
     }
 
+    // lichess-game: a refusal is shown in the Lichess menu
+    function test_the_notice_is_shown_in_the_lichess_menu() {
+        const menu = lichessMenu(H.menuInfo({}));
+        compare(H.find(menu, "lichessNotice").text, "");
+        menu.backend.state = H.state({
+                "screen": "lichessMenu",
+                "lichess": H.menuInfo({}),
+                "notice": "The game could not be started."
+            });
+        compare(H.find(menu, "lichessNotice").text, "The game could not be started.");
+    }
+
     // game-screen: Back to the start menu
     function test_back_to_menu_leads_to_the_start_menu() {
         const menu = lichessMenu(H.menuInfo({}));

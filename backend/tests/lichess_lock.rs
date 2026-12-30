@@ -761,9 +761,13 @@ fn back_does_not_end_a_seeking_marker_restored_at_start() {
 /// lichess-game: The marker cannot be written
 #[test]
 fn a_seek_is_not_entered_when_its_marker_cannot_be_written() {
-    let rig = Rig::new("marker-fails");
+    let mut rig = Rig::new("marker-fails");
+    rig.pending_game();
     rig.sign_in();
+    // The engine stays slow: its reply is still pending at the failed entry.
+    rig.delay = "30";
     let mut c = rig.start();
+    rig.wait_gos(&mut c, 1);
     lichess_menu(&mut c);
     fs::create_dir(rig.file(marker::FILE)).expect("a directory in place of the marker");
     send(&mut c, json!({"cmd":"play"}));
@@ -771,6 +775,14 @@ fn a_seek_is_not_entered_when_its_marker_cannot_be_written() {
     assert_eq!(s["screen"], "lichessMenu", "{s}");
     assert_eq!(s["notice"], texts::GAME_NOT_STARTED, "{s}");
     assert!(!c.lichess_mode());
+    rig.wait_gos(&mut c, 2);
+    // A retry that works leaves no trace of the failure.
+    fs::remove_dir(rig.file(marker::FILE)).expect("remove the directory");
+    send(&mut c, json!({"cmd":"play"}));
+    let s = c.state();
+    assert_eq!(s["screen"], "seek", "{s}");
+    let notice = s["notice"].as_str().expect("notice");
+    assert!(!notice.contains(texts::GAME_NOT_STARTED), "{notice}");
     c.shutdown();
 }
 
@@ -798,6 +810,47 @@ fn a_full_list_without_the_game_keeps_the_lock() {
     assert!(rig.file(marker::FILE).exists());
     let asked = rig.fake.requests_for("/api/account/playing");
     assert_eq!(asked[0].query, "nb=50");
+    c.shutdown();
+}
+
+/// lichess-game: A full list at the cap releases the lock
+#[test]
+fn a_full_list_at_the_cap_releases_the_lock() {
+    let mut rig = Rig::new("full-list-cap");
+    rig.pending_game();
+    rig.sign_in();
+    let others: Vec<Value> = (0..50)
+        .map(|i| json!({"gameId": format!("zz{i:06}")}))
+        .collect();
+    rig.fake.on(
+        "GET",
+        "/api/account/playing",
+        Reply::json(&json!({"nowPlaying": others}).to_string()),
+    );
+    // 180 minutes with no increment: the longest game, whose limit is the 6 h cap.
+    let mut m = Marker::game(GAME, 180, 0, false, now());
+    m.locked_for = marker::MAX_LOCK_SECS;
+    rig.rig_marker(m);
+    let mut c = rig.start();
+    until(&mut c, "the lock to end", |c| !c.lichess_mode());
+    assert!(!rig.file(marker::FILE).exists());
+    c.shutdown();
+}
+
+/// lichess-account: a 401 on the deadline check expires the sign-in
+#[test]
+fn a_401_on_the_deadline_check_expires_the_account() {
+    let mut rig = Rig::new("check-401");
+    rig.pending_game();
+    rig.sign_in();
+    rig.fake
+        .on("GET", "/api/account/playing", Reply::status(401));
+    rig.game_marker(1800);
+    let mut c = rig.start();
+    until(&mut c, "the lock to end", |c| !c.lichess_mode());
+    send(&mut c, json!({"cmd": "lichess"}));
+    let s = c.state();
+    assert_eq!(s["lichess"]["account"], "expired", "{s}");
     c.shutdown();
 }
 

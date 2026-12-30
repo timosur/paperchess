@@ -277,7 +277,10 @@ impl Controller {
         let game = lock.marker.game_id.as_deref();
         let phase = lock.marker.phase;
         // A seek that is still open is adopted in section 6; here it ends with its lock.
+        let capped = lock.clock.locked_for >= marker::MAX_LOCK_SECS;
         match (classify(result, game), phase) {
+            // A full list without the game keeps the lock only until the 6 h cap.
+            (Outcome::Unconfirmed, Phase::Game) if capped => self.release_lock(),
             (Outcome::Listed | Outcome::Unconfirmed, Phase::Game) => {
                 lock.recheck = Some(Instant::now() + RECHECK);
                 self.net_changed = true;
@@ -340,11 +343,16 @@ impl Controller {
             .begin_lock(Marker::seeking(10, 0, false, wall_now()))
             .is_err()
         {
+            // The write may have failed after the rename: no lock means no marker on disk.
+            if let Err(e) = marker::delete(&self.settings.data_dir) {
+                eprintln!("paperchess: deleting lichess.json failed: {}", e.kind());
+            }
             self.lock_ended = Some(texts::GAME_NOT_STARTED);
             self.net_changed = true;
             self.settle();
             return;
         }
+        self.lock_ended = None;
         self.screen = Screen::Seek;
     }
 
@@ -358,7 +366,10 @@ impl Controller {
         !self.dirty
     }
 
-    /// `Back` from the seek screen: the marker goes and offline play comes back.
+    /// `Back` from the seek screen: the marker goes and offline play comes back. Today this also
+    /// ends a seek started in this run; that is harmless until 4.3 sends the seek request, and
+    /// then `seekBack` works only before the request is sent and only `seekCancel` after it
+    /// (task 4.3).
     pub(super) fn leave_seek(&mut self) {
         if self.screen != Screen::Seek || self.lock.as_ref().is_some_and(|l| l.resumed) {
             return;

@@ -40,7 +40,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
 
 ## 1. Dependencies, HTTP client and the fake Lichess
 
-- [x] 1.1 Dependencies in `backend/Cargo.toml`: `ureq = { version = "=3.6", default-features = false,
+- [x] 1.1 Dependencies in `backend/Cargo.toml`: `ureq = { version = "=3.6.1", default-features = false,
   features = ["rustls-no-provider", "rustls-webpki-roots"] }`, `rustls = { version = "0.23",
   default-features = false, features = ["ring", "std", "tls12"] }`, `ring = "0.17"`, `qrcodegen = "1.8"`. A new
   `backend/src/lichess/mod.rs` with `#![deny(clippy::unwrap_used, clippy::indexing_slicing)]`. Verify
@@ -157,7 +157,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
   SIGTERM), `A failed offline save is still retried`. Also run the first with `/usr/games/stockfish` when present
   (skipped with a message when missing). `The engine stays off for the whole game`, `A puzzle` and `Offline game and a
   Lichess game` are finished in 6.3 and 8.3.
-- [ ] 4.3 The event stream and the seek: start order (marker, event stream `200`, then seek POST), the `Casual`/`Rated`
+- [ ] 4.3 The event stream and the seek: `seekBack` only before the seek request is sent; after it only `seekCancel`; test both. start order (marker, event stream `200`, then seek POST), the `Casual`/`Rated`
   choice sent as `rated=false|true`, the five time controls with the estimate test, `Cancel seek` through the stop flag,
   the late-match abort within 30 s, ignoring unrelated `gameStart`, the 5 s grace after the seek closes, the 20-minute
   limit, the connection-loss path (`The seek was cancelled.`), error mapping (`400`, no connection, `401` and `429`

@@ -63,6 +63,21 @@ Rectangle {
         text: menu.info ? menu.info.text : ""
     }
 
+    // A refusal from the backend (a game that could not start), in the style of the start menu.
+    Text {
+        objectName: "lichessNotice"
+        x: 24
+        y: 1120
+        width: 1356
+        height: 100
+        verticalAlignment: Text.AlignVCenter
+        wrapMode: Text.WordWrap
+        elide: Text.ElideRight
+        font.pixelSize: 28
+        font.italic: true
+        text: menu.gameState ? (menu.gameState.notice || "") : ""
+    }
+
     ScreenButton {
         objectName: "lichess-signin"
         visible: !menu.signedIn

@@ -584,7 +584,7 @@ output for a fixed text and checks the finder patterns; `Manual:` M3 scans the r
     clock stuck in the past or set back ends the lock after one `lock_limit` of observed time. A
     clock that **jumps forward** adds the jump and may end the lock early; that is acceptable only
     because of the next rule (the deadline check), which keeps the lock whenever the game is visibly
-    still running. A pure `LockClock { locked_for, seen_at }` with `advance(mono, wall)` and
+    still running. A pure `LockClock { locked_for, seen_ms }` with `advance(mono, wall)` and
     `restart(now)` carries all of this and is unit tested without a clock.
   - A `seeking` marker's lock is 25 minutes of `lockedFor` (the 20-minute seek limit of decision 11 plus a
     5-minute grace); a `game` marker's lock is `lock_limit`: `lock_limit = min( 2 × 60 × time +
@@ -593,13 +593,14 @@ output for a fixed text and checks the finder patterns; `Manual:` M3 scans the r
     15+10 → 140 min; 30+0 → 70 min; 30+20 → 270 min (a unit test pins this table).
   - **The lock ends when** (a) the server confirms the game has ended (the usual path), or (b)
     `lockedFor` has reached its limit **and the deadline check cannot confirm that the game is
-    running**. The deadline check is one `GET /api/account/playing` (5 s timeout) made when the limit
+    running**. The deadline check is one `GET /api/account/playing?nb=50` (5 s timeout) made when the limit
     is reached (while running, at the limit; at start, after the first state message; see the next point). If it lists the stored
     game, or the game stream answers `started`/`created`, the lock **stays**, the game is resumed as
     usual, and the check repeats every 10 minutes. If there is no token, no network, a `401`, any
     other error, or the game is not listed, the lock is released: the marker is deleted and the
     engine and the offline game are free again. For a `seeking` marker the same check adopts a game
     that matches the seek (decision 9 adoption rules) and otherwise drops the marker.
+    A full list (`nb=50` returns 50 games) that does not contain the game proves nothing, since the game may lie beyond it: such an `Unconfirmed` answer keeps a `game` lock only until the lock's observed time reaches the 6 h cap of `lock_limit` (6 h 10 min); after that the lock is released. A `Listed` answer keeps the lock as before.
     A game that really goes longer than the limit is kept by the check as long as Lichess lists it;
     with no network the app cannot know, which is the accepted cost.
   - **The start-up check never delays the first screen.** At start the backend sends the first state message (the locked or resume state: `Resuming your Lichess game…` with the lock notice) **before** the check; the check runs afterwards and its result is a later state message. Until it resolves the screen shows that locked or resume state.
