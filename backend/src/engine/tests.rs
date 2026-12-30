@@ -312,10 +312,26 @@ fn an_engine_without_a_readable_range_gets_the_default_range() {
 
 #[test]
 fn a_flood_of_elo_lines_does_not_stop_the_handshake() {
-    // Only the last line counts; lines over the channel's capacity are dropped, not queued.
-    let flood = format!("for i in $(seq 1 600); do echo '{ELO_LINE}'; done");
-    let log = play_one_move(Strength::Elo(1320), &flood);
-    assert_eq!(log[4], "setoption name UCI_Elo value 1400");
+    // Only the last line counts. The engine prints more Elo lines than the channel holds while
+    // nothing reads it (the test waits before it asks); `uciok` must still get through.
+    // A first line with another range comes before the flood: the last line must win.
+    let first = "echo 'option name UCI_Elo type spin default 1500 min 1500 max 2800'";
+    let flood = format!("{first}; for i in $(seq 1 600); do echo '{ELO_LINE}'; done");
+    let (fake, mut cfg) = Fake::with_uci(r#"echo "bestmove e7e5""#, &flood);
+    cfg.strength = Strength::Elo(1320);
+    let mut engine = Engine::start(cfg).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    let g = pending_game();
+    let token = ask(&g, &mut engine);
+    let ev = engine.next_event(Duration::from_secs(5)).unwrap();
+    assert_eq!(
+        ev,
+        EngineEvent::BestMove {
+            token,
+            uci: "e7e5".into()
+        }
+    );
+    assert_eq!(fake.log()[4], "setoption name UCI_Elo value 1400");
 }
 
 #[test]
