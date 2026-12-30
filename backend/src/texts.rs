@@ -282,3 +282,54 @@ pub fn rate_limited(minutes: u64) -> String {
 
 #[cfg(test)]
 mod tests;
+
+// ---- a Lichess game ----
+
+/// A game with another variant or start position than the app plays.
+pub const LICHESS_GAME_UNSUPPORTED: &str =
+    "This Lichess game cannot be played here. Open it on lichess.org.";
+/// A game whose moves are not legal, or that is not what the app expects, after three tries.
+pub const LICHESS_GAME_UNREADABLE: &str = "Lichess sent a game the app cannot read.";
+pub const ABORTED: &str = "The game was aborted.";
+pub const ABORTED_NO_START: &str = "The game was aborted — a first move was not made in time.";
+pub const DRAW: &str = "Draw.";
+pub const GAME_ENDED: &str = "The game ended.";
+pub const YOUR_MOVE_LICHESS: &str = "Your move.";
+
+/// `Checkmate — Bob wins.`
+pub fn checkmate_wins(name: &str) -> String {
+    format!("Checkmate — {name} wins.")
+}
+
+/// `You resigned — Bob wins.`
+pub fn you_resigned(name: &str) -> String {
+    format!("You resigned — {name} wins.")
+}
+
+/// `Bob resigned — you win.`
+pub fn opponent_resigned(name: &str) -> String {
+    format!("{name} resigned — you win.")
+}
+
+/// `Time is up — you win.` / `Time is up — Bob wins.`
+pub fn time_is_up(user_won: bool, name: &str) -> String {
+    if user_won {
+        "Time is up — you win.".to_string()
+    } else {
+        format!("Time is up — {name} wins.")
+    }
+}
+
+/// `Bob left the game — you win.` / `You left the game — Bob wins.`
+pub fn left_the_game(user_won: bool, name: &str) -> String {
+    if user_won {
+        format!("{name} left the game — you win.")
+    } else {
+        format!("You left the game — {name} wins.")
+    }
+}
+
+/// `Waiting for Bob…`
+pub fn waiting_for(name: &str) -> String {
+    format!("Waiting for {name}…")
+}

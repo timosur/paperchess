@@ -8,6 +8,7 @@ pub mod backoff;
 pub mod client;
 pub mod flow;
 pub mod gate;
+pub mod live;
 pub mod marker;
 pub mod ndjson;
 pub mod net;
@@ -15,6 +16,7 @@ pub mod oauth;
 pub mod qr;
 pub mod seek;
 pub mod token;
+pub mod wire;
 
 use std::time::Duration;
 

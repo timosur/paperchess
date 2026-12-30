@@ -172,7 +172,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
 
 ## 5. The game over the Board API: model, moves, clocks
 
-- [ ] 5.1 `lichess::wire` types for `gameStart`, `gameFull`, `gameState`, `opponentGone`, `account/playing` with the
+- [x] 5.1 `lichess::wire` types for `gameStart`, `gameFull`, `gameState`, `opponentGone`, `account/playing` with the
   validation of design 5; `lichess::live` (`LiveGame`): rebuild from `moves`, both castling notations (match
   `to_uci(Standard)` or `to_uci(Chess960)`), unsupported variants, name sanitising, status → result text. Tests from the
   fixtures: `lichess-game: A game starts`, `A rated game`, `The opponent moves`, `Castling in either notation`, `A game the
