@@ -181,7 +181,7 @@
     "name": "King's Indian Defense",
     "eco": "E61",
     "san": ["d4", "Nf6", "c4", "g6", "Nc3"],
-    "idea": "Black lets White build a big center and prepares a counterattack: the bishop goes to g7, and the pawn storms with e5 or c5 follow. It is a race, White usually attacks on the queenside while Black goes at the king on the kingside."
+    "idea": "Black lets White build a big center and prepares a counterattack: the bishop goes to g7, then the central breaks e5 or c5. Often White attacks on the queenside while Black storms the kingside with f5, f4 and g5."
   },
   {
     "id": "nimzo-indian-defense",
