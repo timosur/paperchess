@@ -9,7 +9,7 @@
 //! makes it a poll.
 //!
 //! Everything the engine prints is untrusted: lines are length-capped, only `uciok`, `readyok`, the `UCI_Elo` option line
-//! and `bestmove` lines are kept (the stream of `info` lines is dropped in the reader), and a
+//! and `bestmove` lines are kept (the stream of `info` lines is dropped in the reader, except while an analysis runs: then the best one is kept), and a
 //! `bestmove` that is not a plausible move is a failure. Whether the move is legal is decided
 //! by the game ([`apply_event`]).
 
@@ -133,14 +133,14 @@ fn parse_elo_range(line: &str) -> Option<(u16, u16)> {
     }
 }
 
-/// The engine binary to use, or `None` (the caller says so and skips) when it is missing or
-/// hidden with `PAPERCHESS_NO_ENGINE=1`.
 /// The configuration of the engine that analyses: no strength limit (`Skill Level` 20, `UCI_LimitStrength`
 /// off), whatever the last game was played at. The search limits are fixed in `analysis`.
 pub fn analysis_config(path: impl Into<PathBuf>) -> EngineConfig {
     EngineConfig::new(path, Strength::Max)
 }
 
+/// The engine binary to use, or `None` (the caller says so and skips) when it is missing or
+/// hidden with `PAPERCHESS_NO_ENGINE=1`.
 pub fn available_engine(path: &str) -> Option<PathBuf> {
     if std::env::var_os("PAPERCHESS_NO_ENGINE").is_some() {
         return None;

@@ -228,3 +228,8 @@ All texts are in `texts.rs` and `Texts.js`: `Analyse`, `Stop`, `Mistakes`, `List
 - **The arrow head is two bars** from the tip (a chevron), not a filled triangle: a triangle made from a clipped, turned square is not drawn right in a turned item (seen in an offscreen render), and `QtQuick.Shapes`/`Canvas` may be missing from the tablet's Qt. The played move is a hollow double-line shaft with thin bars, the better one a thick solid shaft with thick bars. The look on the tablet is manual check M2/M3.
 - **The dirty set of an arrow** is the rectangle of its two squares (old and new arrows both), added to the squares whose piece or mark changed; a flipped board redraws all squares as before. `Board.snapshot` has two more fields, `arrows` and `bar`, and the `buttons` key of the row now includes the analysis button and the ends of the marks.
 - **`State.js` allows `?` and `!` in a SAN** (up to 14 characters) so that `Qxf7??` is not replaced by `?`.
+
+## Notes from the review (round 6)
+
+- **Deferred (A11):** the state's `marks` array is sent on every message although the frontend only uses its length (for `Next`); it is bounded and small, and a later change may replace it by a count.
+- The test `A finished Lichess game` is added by `lichess-play`, which introduces the Lichess source of an archived game.
