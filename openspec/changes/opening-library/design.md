@@ -103,6 +103,10 @@ Recommended as a follow-up. A game from the end position needs the saved game to
 
 Stepping could be done in the frontend by indexing an array of positions. It is not, because the frontend holds no chess rules and the state message stays the single source of what is shown, so a test of the controller covers every scenario without QML. The cost is one local socket message per step, which is negligible next to the e-ink refresh.
 
+### Logging (review note O7)
+
+The catalogue logs a rejected command to stderr only (`eprintln!`, as the other commands do), and a catalogue entry left out at load is counted by the loader but not logged: the app has no logging facility today. A real log would be a change of its own; not done here.
+
 ## Risks / Trade-offs
 
 - **The dataset is not CC0, or its lines differ from what is remembered.** Mitigation: task 0.1 gates everything; the names and lines are checked, not assumed.
