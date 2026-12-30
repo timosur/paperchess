@@ -4,7 +4,7 @@
 
 ### Requirement: The header always names the opponent
 
-The first line of the game screen's header SHALL name the opponent, the strength (`Under 1320`, a number, or `Max`) and the user's colour for the whole game, also after it ended.
+The first line of the game screen's header SHALL name the opponent, the strength (a number, or `Max`) and the user's colour for the whole game, also after it ended.
 
 #### Scenario: Opponent line
 
@@ -13,5 +13,5 @@ The first line of the game screen's header SHALL name the opponent, the strength
 
 #### Scenario: Opponent line at the ends
 
-- **WHEN** the user plays White at `Under 1320`, and in another game at `Max`
-- **THEN** the first lines read `Stockfish · Under 1320 · You play White` and `Stockfish · Max · You play White`
+- **WHEN** the user plays White at `1320`, and in another game at `Max`
+- **THEN** the first lines read `Stockfish · 1320 · You play White` and `Stockfish · Max · You play White`

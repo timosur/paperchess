@@ -4,7 +4,7 @@
 
 ### Requirement: The strength is saved as a number and old levels are migrated
 
-The save file SHALL keep the strength in `strength` as one number: 2 for `Under 1320`, 20 for `Max`, and an Elo from 1320 to 3190. The file version SHALL stay as it is. A save written by an earlier version with the level numbers 6, 11 or 16 SHALL be read as `1500`, `1800` or `2100`, and one with 2 or 20 as `Under 1320` or `Max`; the next save SHALL write the new number. Any other number SHALL make the file damaged, as for any damaged save.
+The save file SHALL keep the strength in `strength` as one number: 20 for `Max`, and an Elo from 1320 to 3190. The file version SHALL stay as it is. A save written by an earlier version with the level numbers 2, 6, 11 or 16 SHALL be read as `1320`, `1500`, `1800` or `2100`, and one with 20 as `Max`; the next save SHALL write the new number. Any other number SHALL make the file damaged, as for any damaged save.
 
 #### Scenario: An old save with a level
 
@@ -18,7 +18,7 @@ The save file SHALL keep the strength in `strength` as one number: 2 for `Under 
 
 #### Scenario: An unknown strength
 
-- **WHEN** the save file holds `"strength": 7`, `"strength": 1000`, `"strength": 3191`, `"strength": -1` or `"strength": "Normal"`
+- **WHEN** the save file holds `"strength": 3`, `"strength": 7`, `"strength": 1000`, `"strength": 3191`, `"strength": -1` or `"strength": "Normal"`
 - **THEN** the file is treated as damaged and the fallback of a damaged save applies, without a panic
 
 ### Requirement: The save of a new game has the default strength
