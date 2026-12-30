@@ -84,6 +84,21 @@ function optionalText(v) {
     return typeof v === "string" ? v.substring(0, MAX_TEXT) : null;
 }
 
+var CONTROL_KEY = /^[0-9]{1,3}\+[0-9]{1,3}$/;
+
+// The five time controls of the seek screen: at most five objects with a key and a label.
+function controls(v) {
+    var out = [];
+    if (!Array.isArray(v))
+        return out;
+    for (var i = 0; i < v.length && out.length < 5; i++) {
+        var c = v[i];
+        if (isObject(c) && typeof c.key === "string" && CONTROL_KEY.test(c.key) && typeof c.label === "string" && c.label.length > 0)
+            out.push({ "key": c.key, "label": c.label.substring(0, 40) });
+    }
+    return out;
+}
+
 // The `lichess` object of the Lichess screens. Both shapes are always complete: the menu's
 // `account`, `name`, `text` and `status`, and the sign-in's `phase`, `qr`, `wifi`, `hint` and
 // `retry`. Unknown values become the safest ones: signed out, and a failed sign-in (which offers
@@ -91,7 +106,7 @@ function optionalText(v) {
 function lichess(v) {
     if (!isObject(v))
         return null;
-    var phase = oneOf(v.phase, ["waiting", "reached", "signingIn", "failed"], "failed");
+    var phase = oneOf(v.phase, ["waiting", "reached", "signingIn", "failed", "choose", "locked"], "failed");
     return {
         "account": oneOf(v.account, ["out", "in", "expired"], "out"),
         "name": optionalText(v.name),
@@ -101,7 +116,12 @@ function lichess(v) {
         "qr": qr(v.qr),
         "wifi": optionalText(v.wifi),
         "hint": text(v.hint),
-        "retry": v.retry === true || phase === "failed"
+        "retry": v.retry === true || phase === "failed",
+        "controls": controls(v.controls),
+        "label": optionalText(v.label),
+        "rated": v.rated === true,
+        "back": v.back === true,
+        "signInAgain": v.signInAgain === true
     };
 }
 
@@ -111,7 +131,7 @@ function sanitize(value) {
         return null;
     var sides = ["white", "black"];
     return {
-        "screen": oneOf(value.screen, ["menu", "offline", "lichessMenu", "signIn"], "menu"),
+        "screen": oneOf(value.screen, ["menu", "offline", "lichessMenu", "signIn", "seek"], "menu"),
         "fen": typeof value.fen === "string" && FEN.test(value.fen) ? value.fen : START_FEN,
         "orientation": oneOf(value.orientation, sides, "white"),
         "turn": oneOf(value.turn, sides, "white"),

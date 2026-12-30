@@ -157,7 +157,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
   SIGTERM), `A failed offline save is still retried`. Also run the first with `/usr/games/stockfish` when present
   (skipped with a message when missing). `The engine stays off for the whole game`, `A puzzle` and `Offline game and a
   Lichess game` are finished in 6.3 and 8.3.
-- [ ] 4.3 The event stream and the seek: `seekBack` only before the seek request is sent; after it only `seekCancel`; test both. start order (marker, event stream `200`, then seek POST), the `Casual`/`Rated`
+- [x] 4.3 The event stream and the seek: `seekBack` only before the seek request is sent; after it only `seekCancel`; test both. start order (marker, event stream `200`, then seek POST), the `Casual`/`Rated`
   choice sent as `rated=false|true`, the five time controls with the estimate test, `Cancel seek` through the stop flag,
   the late-match abort within 30 s, ignoring unrelated `gameStart`, the 5 s grace after the seek closes, the 20-minute
   limit, the connection-loss path (`The seek was cancelled.`), error mapping (`400`, no connection, `401` and `429`
@@ -166,7 +166,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
   after cancelling, A game started elsewhere is left alone, Matched, The seek expires, Nobody in 20 minutes with
   injected time, The connection drops during the seek, The seek request fails, The token is bad, Rate limited), and
   `lichess-network: Rate limited while seeking`, `The tablet sleeps during a seek`.
-- [ ] 4.4 Frontend: `SeekScreen.qml` (the `Casual`/`Rated` choice 672×120 each, five buttons 1356×150, waiting view,
+- [x] 4.4 Frontend: `SeekScreen.qml` (the `Casual`/`Rated` choice 672×120 each, five buttons 1356×150, waiting view,
   `Cancel seek`, `Back`), texts, command wiring. QML tests: `game-screen: The seek choices`, layout positions, `Leaving is
   not offered while a game runs` (with a stub open game state).
 

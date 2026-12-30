@@ -218,7 +218,7 @@ fn rated_is_sent_as_rated_true_to_the_same_endpoint() {
     assert_eq!(r.param("increment").as_deref(), Some("5"));
     assert_eq!(r.param("rated").as_deref(), Some("true"));
     assert!(r.param("ratingRange").is_none());
-    assert_eq!(rig.marker().expect("marker").rated, true);
+    assert!(rig.marker().expect("marker").rated);
     let l = seek_screen(&c);
     assert_eq!(
         (l["phase"].as_str(), l["rated"].as_bool()),
@@ -245,7 +245,7 @@ fn a_seek_started_without_the_choice_is_casual_after_a_rated_one() {
         rig.fake.requests_for(SEEK)[1].param("rated").as_deref(),
         Some("false")
     );
-    assert_eq!(rig.marker().expect("marker").rated, false);
+    assert!(!rig.marker().expect("marker").rated);
 }
 
 #[test]

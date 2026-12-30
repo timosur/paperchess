@@ -20,7 +20,7 @@ fn every_time_control_is_rapid_or_classical_by_lichess_estimate() {
 
 #[test]
 fn the_seek_form_carries_rated_time_and_increment_and_no_rating_range() {
-    let form = CONTROLS[1].form(true);
+    let form = CONTROLS.get(1).expect("control").form(true);
     assert_eq!(
         form,
         vec![
@@ -29,7 +29,14 @@ fn the_seek_form_carries_rated_time_and_increment_and_no_rating_range() {
             ("increment".to_string(), "5".to_string())
         ]
     );
-    assert_eq!(CONTROLS[0].form(false)[0].1, "false");
+    assert_eq!(
+        CONTROLS.first().map(|c| c.form(false)),
+        Some(vec![
+            ("rated".to_string(), "false".to_string()),
+            ("time".to_string(), "10".to_string()),
+            ("increment".to_string(), "0".to_string())
+        ])
+    );
 }
 
 #[test]

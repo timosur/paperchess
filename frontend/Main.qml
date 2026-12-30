@@ -41,6 +41,11 @@ Rectangle {
         backend: backend
     }
 
+    SeekScreen {
+        anchors.fill: parent
+        backend: backend
+    }
+
     GameScreen {
         anchors.fill: parent
         visible: root.screen === "offline"

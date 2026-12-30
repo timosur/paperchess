@@ -76,6 +76,29 @@ function signInInfo(overrides) {
     return l;
 }
 
+// The `lichess` object of the seek screen. `phase` is `choose`, `waiting` or `locked`.
+function seekInfo(overrides) {
+    var l = menuInfo({
+        "account": "in",
+        "text": "",
+        "phase": "choose",
+        "controls": [
+            { "key": "10+0", "label": "Rapid 10 + 0" },
+            { "key": "10+5", "label": "Rapid 10 + 5" },
+            { "key": "15+10", "label": "Rapid 15 + 10" },
+            { "key": "30+0", "label": "Classical 30 + 0" },
+            { "key": "30+20", "label": "Classical 30 + 20" }
+        ],
+        "label": null,
+        "rated": false,
+        "back": true,
+        "signInAgain": false
+    });
+    for (var k in overrides)
+        l[k] = overrides[k];
+    return l;
+}
+
 // The first item below `item` with this objectName (searching the visual children), or null.
 function find(item, name) {
     if (item.objectName === name)

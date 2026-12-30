@@ -1,6 +1,7 @@
 // The Lichess menu (lichess-auth, design decision 14): sign in, or what a signed-in user can do.
-// It shows what the backend's `lichess` object says and sends commands. `Play a game` and
-// `Puzzles` have no command yet (they come with the seek and the puzzles): they are shown, greyed.
+// It shows what the backend's `lichess` object says and sends commands. `Play a game` sends `play`
+// once `playEnabled` is set (with the game screen, section 5: until then a matched game would lead
+// to a screen that cannot show it, so the button is shown greyed). `Puzzles` has no command yet.
 pragma ComponentBehavior: Bound
 import QtQuick
 import "Texts.js" as Texts
@@ -15,6 +16,8 @@ Rectangle {
     readonly property bool open: gameState !== null && gameState.screen === "lichessMenu" && info !== null
     readonly property bool signedIn: info !== null && info.account === "in"
     readonly property bool expired: info !== null && info.account === "expired"
+    // The one switch for `Play a game`: section 5 (the game screen) turns it on.
+    readonly property bool playEnabled: false
 
     visible: open
     width: 1404
@@ -99,8 +102,11 @@ Rectangle {
         y: 330
         width: 1356
         height: 160
-        active: false
+        active: menu.playEnabled && menu.gameState !== null
         label: Texts.lichessPlay
+        onClicked: menu.send({
+                "cmd": "play"
+            })
     }
 
     ScreenButton {

@@ -75,3 +75,18 @@ var levels = [
 
 // The line under the strength buttons.
 var strengthNote = "Stockfish's own Elo scale — not a Lichess rating.";
+
+// The seek screen (lichess-seek). The statuses come from the backend.
+var seekCasual = "Casual";
+var seekRated = "Rated";
+var seekLooking = "Looking for an opponent…";
+var seekCancel = "Cancel seek";
+var seekBack = "Back";
+
+function seekLine(rated) {
+    return "Random opponent · " + (rated ? "rated" : "casual");
+}
+
+function seekChosen(label, rated) {
+    return label + " · " + (rated ? "rated" : "casual");
+}
