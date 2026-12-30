@@ -38,6 +38,12 @@ impl Drop for Tmp {
 
 const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
+/// True when the tests run as root: root ignores file permissions, so a test that makes a
+/// failure with `chmod` cannot make it and says so instead (as the engine tests do).
+fn is_root() -> bool {
+    unsafe { libc::geteuid() == 0 }
+}
+
 fn id(n: u64) -> String {
     format!("{n:016x}")
 }
@@ -248,6 +254,10 @@ fn a_write_that_fails_is_an_error_and_leaves_no_partial_file() {
 
 #[test]
 fn a_read_only_folder_is_an_error_and_leaves_nothing() {
+    if is_root() {
+        println!("SKIPPED: root ignores the read-only permission");
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
     let tmp = Tmp::new();
     write(tmp.dir(), &mate(1, 1)).unwrap();
@@ -492,6 +502,10 @@ fn an_unreadable_directory_is_an_empty_list_with_a_flag() {
     assert!(l.games.is_empty() && l.unreadable);
     remove_leftovers(tmp.dir());
 
+    if is_root() {
+        println!("SKIPPED: root ignores the unreadable permission");
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
     let tmp = Tmp::new();
     write(tmp.dir(), &mate(1, 1)).unwrap();
@@ -503,6 +517,10 @@ fn an_unreadable_directory_is_an_empty_list_with_a_flag() {
 
 #[test]
 fn an_unreadable_file_is_left_alone() {
+    if is_root() {
+        println!("SKIPPED: root ignores the unreadable permission");
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
     let tmp = Tmp::new();
     write(tmp.dir(), &mate(1, 1)).unwrap();
@@ -643,6 +661,10 @@ fn damaged_files_are_not_counted_against_the_limit() {
 
 #[test]
 fn removal_fails_and_the_new_game_is_still_kept() {
+    if is_root() {
+        println!("SKIPPED: root ignores the read-only permission");
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
     let tmp = Tmp::new();
     for n in 1..=MAX_GAMES as u64 {
