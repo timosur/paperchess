@@ -38,21 +38,17 @@ const MAX_LINE: usize = 8192;
 /// Longest `bestmove` token that can be a move (`e7e8q`).
 const MAX_MOVE_TOKEN: usize = 5;
 
-/// Stockfish's own `UCI_Elo` range (17.1); used until the engine reports another one.
 const DEFAULT_ELO_RANGE: (u16, u16) = (1320, 3190);
-/// The `Skill Level` that `Under 1320` sends (design 1 of `engine-elo`; task 1.3 found that
-/// skill 2 plays about 1550 and skill 0 is the same as `UCI_Elo` 1320, a question is open).
-const UNDER_1320_SKILL: u8 = 2;
+/// Stockfish's own `UCI_Elo` range (17.1); used until the engine reports another one.
 /// The `Skill Level` that `Max` sends.
 const MAX_SKILL: u8 = 20;
 
-/// How strong the engine plays in a game: `Under 1320` (`Skill Level`), a number of Elo points
-/// (`UCI_LimitStrength` and `UCI_Elo`, Stockfish's own scale) or `Max` (no limit). The number
-/// ([`Strength::number`]) is what the save file and the messages carry: 2 is `Under 1320`, 20
+/// How strong the engine plays in a game: a number of Elo points
+/// (`UCI_LimitStrength` and `UCI_Elo`, Stockfish's own scale; 1320 is its minimum) or `Max` (no limit). The number
+/// ([`Strength::number`]) is what the save file and the messages carry: 20
 /// is `Max`, 1320 to 3190 is an Elo number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Strength {
-    Under1320,
     Elo(u16),
     Max,
 }
@@ -61,7 +57,6 @@ impl Strength {
     /// The strength a number stands for, or `None` for any other number.
     pub fn from_number(n: u16) -> Option<Strength> {
         match n {
-            2 => Some(Strength::Under1320),
             20 => Some(Strength::Max),
             1320..=3190 => Some(Strength::Elo(n)),
             _ => None,
@@ -70,7 +65,6 @@ impl Strength {
 
     pub fn number(self) -> u16 {
         match self {
-            Strength::Under1320 => 2,
             Strength::Elo(n) => n,
             Strength::Max => 20,
         }
@@ -79,7 +73,6 @@ impl Strength {
     /// The text the screens show.
     pub fn label(self) -> String {
         match self {
-            Strength::Under1320 => "Under 1320".to_string(),
             Strength::Elo(n) => n.to_string(),
             Strength::Max => "Max".to_string(),
         }
@@ -89,10 +82,6 @@ impl Strength {
     /// clamped into the engine's `UCI_Elo` range (`min <= max`).
     fn uci_options(self, (min, max): (u16, u16)) -> [String; 2] {
         match self {
-            Strength::Under1320 => [
-                "setoption name UCI_LimitStrength value false".to_string(),
-                format!("setoption name Skill Level value {UNDER_1320_SKILL}"),
-            ],
             Strength::Elo(n) => [
                 "setoption name UCI_LimitStrength value true".to_string(),
                 format!("setoption name UCI_Elo value {}", n.clamp(min, max)),
@@ -169,7 +158,7 @@ impl Level {
     /// The strength the old level corresponds to (design 6 of `engine-elo`).
     pub fn strength(self) -> Strength {
         match self {
-            Level::Gentle => Strength::Under1320,
+            Level::Gentle => Strength::Elo(1320),
             Level::Easy => Strength::Elo(1500),
             Level::Normal => Strength::Elo(1800),
             Level::Strong => Strength::Elo(2100),

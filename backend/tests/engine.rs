@@ -157,11 +157,11 @@ fn engine_plays_a_legal_move_with_every_strength_option() {
     }
 }
 
-// ---- Task 1.3: does `Under 1320` play below 1320? ----
+// ---- Task 1.3: does any setting play below 1320? (No: see the result below.) ----
 
-/// The `Skill Level` of the `Under 1320` button (design 1). Override with
+/// The `Skill Level` that plays against `UCI_Elo 1320`. Override with
 /// `PAPERCHESS_UNDER_SKILL` to try another value.
-const UNDER_1320_SKILL: u32 = 0;
+const WEAK_SKILL: u32 = 0;
 
 /// A running engine with its options set, for one side of a game.
 struct Player {
@@ -271,9 +271,9 @@ fn play_game(a: &mut Player, b: &mut Player, a_white: bool, movetime_ms: u32) ->
     }
 }
 
-/// 20 games of `Under 1320` against `UCI_Elo 1320`, 10 with each colour, at 100 ms per move
+/// 20 games of `Skill Level` `WEAK_SKILL` against `UCI_Elo 1320`, 10 with each colour, at 100 ms per move
 /// (`PAPERCHESS_UNDER_MOVETIME_MS` changes the time). Run by hand:
-/// `cargo test --test engine under_1320 -- --ignored --nocapture`.
+/// `cargo test --test engine weakest_skill -- --ignored --nocapture`.
 ///
 /// It prints the score and does not assert: see the result below.
 ///
@@ -282,15 +282,16 @@ fn play_game(a: &mut Player, b: &mut Player, a_white: bool, movetime_ms: u32) ->
 /// `Skill Level 0` scored 13/20, which is noise around 10/20 (the standard deviation of 20
 /// games is about 2): `UCI_Elo 1320` maps to skill 0 in Stockfish's own code (`Skill` in
 /// `search.h`, the polynomial is clamped at 0), so the two are the same player. Stockfish has
-/// nothing weaker than skill 0, so no `Under 1320` can be shown to score below 50 %.
+/// nothing weaker than skill 0, so nothing can be shown to score below 50 % against 1320: the
+/// button `Under 1320` was dropped and the weakest button is a plain `1320` (design 1).
 #[test]
 #[ignore = "plays 20 games: run by hand, not part of make check"]
-fn under_1320_against_1320_score() {
+fn weakest_skill_against_elo_1320_score() {
     let Some(path) = engine_path() else { return };
     let skill = std::env::var("PAPERCHESS_UNDER_SKILL")
         .ok()
         .and_then(|s| s.parse().ok())
-        .unwrap_or(UNDER_1320_SKILL);
+        .unwrap_or(WEAK_SKILL);
     let movetime: u32 = std::env::var("PAPERCHESS_UNDER_MOVETIME_MS")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -329,5 +330,5 @@ fn under_1320_against_1320_score() {
             .collect()
     });
     let score: f64 = results.iter().sum();
-    println!("Under 1320 (Skill Level {skill}) vs UCI_Elo 1320, {movetime} ms: {score}/20");
+    println!("Skill Level {skill} vs UCI_Elo 1320, {movetime} ms: {score}/20");
 }

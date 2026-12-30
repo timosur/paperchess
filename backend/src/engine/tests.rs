@@ -151,8 +151,8 @@ fn option_table() -> Vec<(Strength, [&'static str; 2])> {
     let limit_false = "setoption name UCI_LimitStrength value false";
     vec![
         (
-            Strength::Under1320,
-            [limit_false, "setoption name Skill Level value 2"],
+            Strength::Elo(1320),
+            [limit_true, "setoption name UCI_Elo value 1320"],
         ),
         (
             Strength::Elo(1500),
@@ -179,29 +179,27 @@ fn option_table() -> Vec<(Strength, [&'static str; 2])> {
 
 #[test]
 fn strength_numbers_and_labels() {
-    for n in [2, 20, 1320, 1800, 3190] {
+    for n in [20, 1320, 1800, 3190] {
         assert_eq!(Strength::from_number(n).unwrap().number(), n);
     }
-    assert_eq!(Strength::from_number(2), Some(Strength::Under1320));
     assert_eq!(Strength::from_number(20), Some(Strength::Max));
     assert_eq!(Strength::from_number(1320), Some(Strength::Elo(1320)));
     assert_eq!(Strength::from_number(3190), Some(Strength::Elo(3190)));
-    for n in [0, 1, 3, 7, 11, 16, 19, 21, 1319, 3191, 65535] {
+    for n in [0, 1, 2, 3, 7, 11, 16, 19, 21, 1319, 3191, 65535] {
         assert_eq!(Strength::from_number(n), None, "{n}");
     }
-    assert_eq!(Strength::Under1320.label(), "Under 1320");
     assert_eq!(Strength::Elo(1800).label(), "1800");
     assert_eq!(Strength::Max.label(), "Max");
 }
 
 #[test]
 fn old_levels_map_to_the_new_strengths() {
-    // Design 6: Gentle ≈ Under 1320, Easy ≈ 1500, Normal ≈ 1800, Strong ≈ 2100.
+    // Design 6: Gentle ≈ 1320, Easy ≈ 1500, Normal ≈ 1800, Strong ≈ 2100.
     let mapped: Vec<Strength> = Level::ALL.iter().map(|l| l.strength()).collect();
     assert_eq!(
         mapped,
         [
-            Strength::Under1320,
+            Strength::Elo(1320),
             Strength::Elo(1500),
             Strength::Elo(1800),
             Strength::Elo(2100),
@@ -367,9 +365,9 @@ fn an_elo_line_after_uciok_is_ignored() {
 }
 
 #[test]
-fn gentle_is_configured_on_the_real_engine() {
+fn the_weakest_strength_is_configured_on_the_real_engine() {
     let Some(path) = real_engine() else { return };
-    let mut engine = Engine::start(real_config(path, Strength::Under1320)).unwrap();
+    let mut engine = Engine::start(real_config(path, Strength::Elo(1320))).unwrap();
     let mut g = pending_game();
     ask(&g, &mut engine);
     let ev = engine.next_event(Duration::from_secs(10)).unwrap();
@@ -1138,7 +1136,7 @@ fn a_clamped_range_is_used_again_for_a_later_game() {
 fn new_game_on_the_real_engine_keeps_working() {
     let Some(path) = real_engine() else { return };
     let mut engine = Engine::start(real_config(path, Strength::Max)).unwrap();
-    for strength in [Strength::Under1320, Strength::Elo(1500), Strength::Max] {
+    for strength in [Strength::Elo(1320), Strength::Elo(1500), Strength::Max] {
         engine.new_game(strength).unwrap();
         let mut g = pending_game();
         ask(&g, &mut engine);
