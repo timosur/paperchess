@@ -6,6 +6,7 @@
 pub mod auth;
 pub mod backoff;
 pub mod client;
+pub mod clock;
 pub mod flow;
 pub mod gate;
 pub mod live;

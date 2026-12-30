@@ -445,7 +445,7 @@ impl Controller {
         match kind {
             StreamKind::Events => self.on_events(event, now),
             StreamKind::Seek => self.on_seek_stream(event, now),
-            StreamKind::Game => {}
+            StreamKind::Game => self.on_game_stream(event, now),
         }
     }
 
@@ -650,7 +650,7 @@ impl Controller {
         }
         self.seek.pending = None;
         self.stop_seek_stream();
-        self.open_game_stream(&id);
+        self.play_begin(&id);
         self.seek.step = Step::Choosing;
         self.seek.guard_until = None;
         self.seek.guard_pick = None;
@@ -659,7 +659,7 @@ impl Controller {
     }
 
     /// Ask for the game stream. Its lines are the game's (section 5).
-    fn open_game_stream(&mut self, id: &str) {
+    pub(super) fn open_game_stream(&mut self, id: &str) {
         let Some(token) = self.flow.token().cloned() else {
             return;
         };

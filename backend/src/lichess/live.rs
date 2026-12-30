@@ -4,6 +4,7 @@
 
 use std::time::Instant;
 
+use shakmaty::san::SanPlus;
 use shakmaty::uci::UciMove;
 use shakmaty::{CastlingMode, Chess, Color, EnPassantMode, Move, Position};
 
@@ -161,6 +162,23 @@ impl LiveGame {
         self.moves
             .last()
             .map(|m| UciMove::from_move(*m, CastlingMode::Standard).to_string())
+    }
+
+    /// The move at `index` as Lichess writes it (`e1g1` for castling).
+    pub fn uci_at(&self, index: usize) -> Option<String> {
+        self.moves
+            .get(index)
+            .map(|m| UciMove::from_move(*m, CastlingMode::Standard).to_string())
+    }
+
+    /// The moves in SAN, for the `moves` field of the state.
+    pub fn sans(&self) -> Vec<String> {
+        let mut pos = Chess::default();
+        let mut out = Vec::with_capacity(self.moves.len());
+        for m in &self.moves {
+            out.push(SanPlus::from_move_and_play_unchecked(&mut pos, *m).to_string());
+        }
+        out
     }
 
     pub fn turn(&self) -> Color {

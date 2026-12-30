@@ -284,6 +284,20 @@ fn the_lichess_texts_are_the_spec_strings() {
     assert_eq!(NO_CONNECTION, "No connection to Lichess.");
 }
 
+/// lichess-game: the texts of a move and of the clock.
+#[test]
+fn the_game_move_texts() {
+    assert_eq!(GAME_RECONNECTING, "No connection to Lichess. Reconnecting…");
+    assert_eq!(MOVE_NOT_SENT, "Your move was not sent yet. Reconnecting…");
+    assert_eq!(MOVE_NOT_PLAYED, "Your move was not played.");
+    assert_eq!(MOVE_REFUSED, "Lichess did not accept your move.");
+    assert_eq!(
+        MOVE_REFUSED_BOARD,
+        "Lichess did not accept your move. Move the pieces back to match."
+    );
+    assert_eq!(TIME_UP_WAITING, "Time is up — waiting for Lichess.");
+}
+
 /// lichess-game: the texts of the lock at start.
 #[test]
 fn the_lock_texts() {

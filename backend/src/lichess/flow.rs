@@ -187,6 +187,14 @@ impl Flow {
 
     // ---- the menu ----
 
+    /// The signed-in user's name, once `GET /api/account` has answered.
+    pub fn name(&self) -> Option<&str> {
+        match &self.account {
+            Account::In { name, .. } => name.as_deref(),
+            _ => None,
+        }
+    }
+
     /// The token to ask `GET /api/account` with: signed in, no name yet, nothing asked.
     pub fn name_wanted(&self) -> Option<Token> {
         match &self.account {

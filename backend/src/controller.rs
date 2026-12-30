@@ -41,8 +41,10 @@ use crate::save::{self, Loaded};
 use crate::signals::{self, Signals};
 use crate::texts;
 use crate::usb_role::UsbRole;
+use play::BoardTarget;
 
 mod lock;
+mod play;
 mod seek;
 #[cfg(test)]
 mod tests;
@@ -243,6 +245,8 @@ pub struct Controller {
     sign_in_from_seek: bool,
     /// The offline game changed or its last save failed: the next save has to write it.
     dirty: bool,
+    /// The Lichess game of the game screen (`controller/play.rs`).
+    play: play::Play,
 }
 
 /// The rows of one page of `Recent games`.
@@ -340,6 +344,7 @@ impl Controller {
             seek: seek::Seek::new(),
             sign_in_from_seek: false,
             dirty,
+            play: play::Play::new(),
         };
         archive::remove_leftovers(&c.settings.data_dir);
         c.recent = archive::list(&c.settings.data_dir);
@@ -560,6 +565,9 @@ impl Controller {
                 self.user_move(text("from"), text("to"), text("promotion"))
             }
             "promote" if self.offline_mode() => self.promote(text("piece")),
+            "move" if self.play_active() => {
+                self.play_move(text("from"), text("to"), text("promotion"))
+            }
             "menu"
                 if matches!(
                     self.screen,
@@ -972,6 +980,24 @@ impl Controller {
         }
     }
 
+    /// The position the board is compared with (the offline game, or the live Lichess game), and
+    /// whether the user may move now. `read_position`, `follow_with_board` and the anchoring of a
+    /// new recognizer use it instead of `self.game` directly (design 13).
+    fn board_target(&self) -> BoardTarget {
+        if self.play_active() {
+            if let Some(target) = self.play_target() {
+                return target;
+            }
+        }
+        BoardTarget {
+            position: self.game.position().clone(),
+            user_may_move: self.game.status() == Status::Playing
+                && self.game.turn() == self.game.user()
+                && self.game.engine() == EngineState::Idle,
+            over: self.game.status() != Status::Playing,
+        }
+    }
+
     /// Look at the board: its connection, and the positions it reported, which the recognizer
     /// reads. `true` when something changed that the screen shows.
     pub fn poll_board(&mut self) -> bool {
@@ -990,7 +1016,9 @@ impl Controller {
         }
         let positions = self.board.take_positions();
         if self.board.phase() == Phase::Connected && self.recognizer.is_none() {
-            self.recognizer = Some(Recognizer::new(self.game.position().board().clone()));
+            self.recognizer = Some(Recognizer::new(
+                self.board_target().position.board().clone(),
+            ));
         }
         // In the menu, or while looking back, the pieces may be set up for something else: no
         // position is a move, and the lights stay as they are. Nor in a Lichess game or seek: the
@@ -1014,11 +1042,8 @@ impl Controller {
             recognizer.status().clone(),
             recognizer.awaiting_engine_move(),
         );
-        let wanted = self.game.status() == Status::Playing
-            && self.game.turn() == self.game.user()
-            && self.game.engine() == EngineState::Idle;
-        let game = self.game.position().clone();
-        let found = recognizer.feed(report, wanted.then_some(&game));
+        let target = self.board_target();
+        let found = recognizer.feed(report, target.user_may_move.then_some(&target.position));
         let mut changed = false;
         if let Some(found) = found {
             if self.board_move(&found) {
@@ -1045,7 +1070,8 @@ impl Controller {
     /// shows another position is a mismatch until the pieces are moved (a move made by touch
     /// never changes the board). The engine's move is lit and waits to be made.
     fn follow_with_board(&mut self, cause: Cause) {
-        let over = self.game.status() != Status::Playing;
+        let BoardTarget { position, over, .. } = self.board_target();
+        let board = position.board().clone();
         let Some(mut recognizer) = self.recognizer.take() else {
             return;
         };
@@ -1053,20 +1079,20 @@ impl Controller {
             Cause::Engine(before) => {
                 if over {
                     self.clear_lights();
-                    recognizer.reanchor(self.game.position().board().clone());
+                    recognizer.reanchor(board);
                 } else {
-                    recognizer.expect_engine_move(before, self.game.position().board().clone());
+                    recognizer.expect_engine_move(before, board);
                     self.light_last_move();
                 }
             }
             Cause::Screen => {
                 self.clear_lights();
-                recognizer.reanchor(self.game.position().board().clone());
+                recognizer.reanchor(board);
             }
             Cause::Reset => {
                 self.clear_lights();
                 recognizer.forget_default_queens();
-                recognizer.reanchor(self.game.position().board().clone());
+                recognizer.reanchor(board);
             }
         }
         self.recognizer = Some(recognizer);
@@ -1257,6 +1283,9 @@ impl Controller {
                 NetEvent::Response { id, result } if self.on_seek_response(id, &result) => {
                     continue;
                 }
+                NetEvent::Response { id, result } if self.on_play_response(id, &result) => {
+                    continue;
+                }
                 event @ (NetEvent::Auth { .. }
                 | NetEvent::SignedIn { .. }
                 | NetEvent::Response { .. }) => {
@@ -1327,7 +1356,10 @@ impl Controller {
             }
         }
         let now = Instant::now();
-        for due in [self.lock_due(now), self.seek_due()].into_iter().flatten() {
+        for due in [self.lock_due(now), self.seek_due(), self.play_due(now)]
+            .into_iter()
+            .flatten()
+        {
             wait = wait.min(due);
         }
         wait
@@ -1481,6 +1513,11 @@ impl Controller {
             Screen::Opening => "opening",
         };
         map.insert("screen".into(), json!(screen));
+        if self.play_active() {
+            for (key, value) in self.play_fields() {
+                map.insert(key.into(), value);
+            }
+        }
         for (key, value) in self.catalogue.state(self.screen == Screen::Openings) {
             map.insert(key.into(), value);
         }
@@ -1490,6 +1527,7 @@ impl Controller {
                 Screen::LichessMenu => self.flow.menu_state(),
                 Screen::SignIn => self.flow.sign_in_state(),
                 Screen::Seek => self.seek_state(),
+                Screen::Game if self.play_active() => self.play_lichess_state(),
                 _ => Value::Null,
             },
         );
@@ -1868,6 +1906,7 @@ pub fn serve(
         send |= controller.poll_engine();
         send |= controller.poll_lock(Instant::now(), lock::wall_now_ms());
         send |= controller.poll_seek(Instant::now(), lock::wall_now_ms());
+        send |= controller.poll_game(Instant::now(), lock::wall_now_ms());
         send |= controller.poll_board();
         // The account events and the seek's are handled in `poll_net`.
         drop(controller.poll_net());

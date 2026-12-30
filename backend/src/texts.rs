@@ -295,6 +295,19 @@ pub const ABORTED_NO_START: &str = "The game was aborted — a first move was no
 pub const DRAW: &str = "Draw.";
 pub const GAME_ENDED: &str = "The game ended.";
 pub const YOUR_MOVE_LICHESS: &str = "Your move.";
+/// The game stream is down; the clocks keep running on the display.
+pub const GAME_RECONNECTING: &str = "No connection to Lichess. Reconnecting…";
+/// A move that could not be sent yet (three tries failed).
+pub const MOVE_NOT_SENT: &str = "Your move was not sent yet. Reconnecting…";
+/// A move that was dropped after the reconnect.
+pub const MOVE_NOT_PLAYED: &str = "Your move was not played.";
+/// Lichess answered `400` to a move.
+pub const MOVE_REFUSED: &str = "Lichess did not accept your move.";
+/// The same, with a board connected that still shows the move.
+pub const MOVE_REFUSED_BOARD: &str =
+    "Lichess did not accept your move. Move the pieces back to match.";
+/// The running clock reached zero and the server has not ended the game.
+pub const TIME_UP_WAITING: &str = "Time is up — waiting for Lichess.";
 
 /// `Checkmate — Bob wins.`
 pub fn checkmate_wins(name: &str) -> String {

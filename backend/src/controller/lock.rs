@@ -323,6 +323,7 @@ impl Controller {
             eprintln!("paperchess: deleting lichess.json failed: {}", e.kind());
         }
         self.seek_abandon();
+        self.play.reset();
         self.stop_streams_after_lock();
         self.lock_ended = Some(match lock.marker.phase {
             Phase::Game => texts::GAME_MUST_HAVE_ENDED,
