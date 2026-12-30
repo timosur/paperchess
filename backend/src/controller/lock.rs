@@ -44,6 +44,9 @@ pub(super) struct Lock {
     pub check: Option<Check>,
     /// A listed game is looked at again then.
     pub recheck: Option<Instant>,
+    /// Restored from the marker at start: it ends only by the rules of design 9 and by
+    /// `account/playing`, never by `seekBack`.
+    pub resumed: bool,
 }
 
 impl Lock {
@@ -55,6 +58,7 @@ impl Lock {
             counted_to: now,
             check: None,
             recheck: None,
+            resumed: false,
         }
     }
 
@@ -132,7 +136,9 @@ impl Controller {
             Phase::Seeking => Screen::Seek,
             Phase::Game => Screen::Game,
         };
-        self.lock = Some(Lock::new(marker, clock, now));
+        let mut lock = Lock::new(marker, clock, now);
+        lock.resumed = true;
+        self.lock = Some(lock);
         // The clock moved at start: the next write is due after another five minutes at most.
         self.poll_lock(now, wall_now());
     }
@@ -325,7 +331,7 @@ impl Controller {
 
     /// `Back` from the seek screen: the marker goes and offline play comes back.
     pub(super) fn leave_seek(&mut self) {
-        if self.screen != Screen::Seek {
+        if self.screen != Screen::Seek || self.lock.as_ref().is_some_and(|l| l.resumed) {
             return;
         }
         if let Err(e) = marker::delete(&self.settings.data_dir) {

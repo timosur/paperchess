@@ -731,3 +731,19 @@ fn a_failed_save_is_written_before_a_seek_starts() {
     };
     assert!(saved.contains("e4"), "{saved}");
 }
+
+/// lichess-game: A seeking marker restored at start is not left with Back
+#[test]
+fn back_does_not_end_a_seeking_marker_restored_at_start() {
+    let rig = Rig::new("resumed-seek");
+    rig.sign_in();
+    rig.marker(&Marker::seeking(10, 0, false, now()));
+    let mut c = rig.start();
+    assert_eq!(c.state()["screen"], "seek");
+    send(&mut c, json!({"cmd":"seekBack"}));
+    assert_eq!(c.state()["screen"], "seek");
+    assert!(rig.file(marker::FILE).exists(), "the marker stays");
+    assert!(c.lichess_mode());
+    assert!(!c.engine_running());
+    c.shutdown();
+}
