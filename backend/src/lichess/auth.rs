@@ -307,15 +307,19 @@ impl Core {
         let (mut code, mut state, mut error) = (None, None, None);
         for pair in query.split('&').filter(|p| !p.is_empty()) {
             let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+            // Only the keys that are used are checked (strictly). Any other key, such as
+            // `error_description=The+resource+owner...`, is ignored: the request line is
+            // already limited in length.
+            let slot = match k {
+                "code" => &mut code,
+                "state" => &mut state,
+                "error" => &mut error,
+                _ => continue,
+            };
             if !clean(v) {
                 return bad();
             }
-            match k {
-                "code" => code = Some(v),
-                "state" => state = Some(v),
-                "error" => error = Some(v),
-                _ => {}
-            }
+            *slot = Some(v);
         }
         // The state first, then the address it must arrive on.
         if !state.is_some_and(|s| same_secret(s, self.session.state())) {

@@ -430,6 +430,23 @@ fn the_user_cancels_on_lichess() {
     assert!(refuses(p));
 }
 
+/// Lichess (like OAuth in general) sends the denial with an `error_description` that holds spaces
+/// and punctuation: it must not turn the request into a 400 and the cancel into a 5-minute timeout.
+#[test]
+fn a_denial_with_an_error_description_is_a_denial() {
+    let r = rig();
+    let p = r.listener.port();
+    get(WIFI, p, &short(&r));
+    assert_eq!(next(&r), AuthEvent::Reached);
+    let target = callback(
+        &r,
+        "error=access_denied&error_description=The+resource+owner+denied%20the+request.%3Cb%3E",
+    );
+    assert_eq!(get(WIFI, p, &target).status, 200);
+    assert_eq!(next(&r), AuthEvent::Denied);
+    assert!(refuses(p));
+}
+
 #[test]
 fn another_error_from_lichess() {
     let r = rig();
