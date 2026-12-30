@@ -145,6 +145,21 @@ fn the_lichess_texts_are_the_spec_strings() {
     assert_eq!(NO_CONNECTION, "No connection to Lichess.");
 }
 
+/// lichess-game: the texts of the lock at start.
+#[test]
+fn the_lock_texts() {
+    assert_eq!(RESUMING, "Resuming your Lichess game…");
+    assert_eq!(
+        offline_locked(30),
+        "Offline play will be available again in about 30 min."
+    );
+    assert_eq!(
+        GAME_MUST_HAVE_ENDED,
+        "This Lichess game must have ended by now. Open lichess.org to see the result."
+    );
+    assert_eq!(SEEK_ENDED, "The seek ended when the app closed.");
+}
+
 /// lichess-network: Rate limited… — the minutes in the text.
 #[test]
 fn rate_limited_names_the_minutes() {

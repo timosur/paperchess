@@ -44,6 +44,8 @@ pub struct LichessTimings {
     pub auth_request_deadline: Duration,
     /// After this long without any request the sign-in screen adds the "not on the same network" hint.
     pub auth_hint_after: Duration,
+    /// The deadline check of a lock that reached its limit (`GET /api/account/playing`).
+    pub check_timeout: Duration,
 }
 
 impl Default for LichessTimings {
@@ -57,6 +59,7 @@ impl Default for LichessTimings {
             auth_session: Duration::from_secs(5 * 60),
             auth_request_deadline: Duration::from_secs(2),
             auth_hint_after: Duration::from_secs(60),
+            check_timeout: Duration::from_secs(5),
         }
     }
 }

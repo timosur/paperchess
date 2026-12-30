@@ -32,7 +32,7 @@ use crate::engine::{
     Level, DEFAULT_ENGINE_PATH,
 };
 use crate::game::{EngineState, Game, Status};
-use crate::lichess::client::NetError;
+use crate::lichess::client::{NetError, Reply};
 use crate::lichess::flow::{Flow, SignInSettings};
 use crate::lichess::net::{Net, NetEvent, EVENTS_PER_TURN};
 use crate::lichess::LichessTimings;
@@ -41,6 +41,7 @@ use crate::signals::{self, Signals};
 use crate::texts;
 use crate::usb_role::UsbRole;
 
+mod lock;
 #[cfg(test)]
 mod tests;
 
@@ -162,6 +163,10 @@ enum Screen {
     LichessMenu,
     /// The sign-in screen with the QR code.
     SignIn,
+    /// The seek screen (a `seeking` marker is open).
+    Seek,
+    /// The Lichess game screen (a `game` marker is open).
+    Game,
 }
 
 pub struct Controller {
@@ -201,6 +206,10 @@ pub struct Controller {
     flow: Flow,
     /// An event of the network changed what the screens show; `serve` sends a state.
     net_changed: bool,
+    /// The locking marker of a Lichess game or seek, while there is one (`controller/lock.rs`).
+    lock: Option<lock::Lock>,
+    /// The offline game changed or its last save failed: the next save has to write it.
+    dirty: bool,
 }
 
 /// The connection as `watch_board` last saw it.
@@ -243,9 +252,9 @@ impl Controller {
             settings.board_wait,
             settings.role_available,
         );
-        let (game, notice) = match save::load(&settings.data_dir) {
-            Loaded::Restored { game, message } => (game, message),
-            Loaded::NewGame { message } => (save::default_game(), message),
+        let (game, notice, dirty) = match save::load(&settings.data_dir) {
+            Loaded::Restored { game, message } => (game, message, false),
+            Loaded::NewGame { message } => (save::default_game(), message, false),
         };
         let flow = Flow::load(
             settings.data_dir.clone(),
@@ -271,8 +280,12 @@ impl Controller {
             nets_created: 0,
             flow,
             net_changed: false,
+            lock: None,
+            dirty,
         };
-        // The crash-after-the-user's-move case: the engine's turn after a restore.
+        c.load_lock();
+        // The crash-after-the-user's-move case: the engine's turn after a restore. Not while a
+        // Lichess game may be running: the engine stays off until the lock ends.
         c.settle();
         c
     }
@@ -292,6 +305,10 @@ impl Controller {
 
     /// Make sure a running engine exists; `false` when it cannot be started.
     fn ensure_engine(&mut self) -> bool {
+        // No engine help in a Lichess game: never started in a Lichess mode.
+        if self.lichess_mode() {
+            return false;
+        }
         if self.engine.as_ref().is_some_and(|e| e.is_alive()) {
             return true;
         }
@@ -308,6 +325,10 @@ impl Controller {
     /// After a change of the game: end the engine when the game is over, and ask it for its move
     /// when a reply is pending. An engine that cannot be reached stops the game's engine.
     fn settle(&mut self) {
+        // The offline reply stays pending until offline play is back.
+        if self.lichess_mode() {
+            return;
+        }
         if self.game.status() != Status::Playing {
             if let Some(engine) = self.engine.as_mut() {
                 cleanup_if_over(&self.game, engine);
@@ -344,8 +365,12 @@ impl Controller {
             Some(_) => {}
             None => self.game_over_sent = false,
         }
+        self.dirty = true;
         match save::save(&self.settings.data_dir, &self.game) {
-            Ok(()) => self.save_failed = false,
+            Ok(()) => {
+                self.save_failed = false;
+                self.dirty = false;
+            }
             Err(e) => {
                 eprintln!("paperchess: saving failed: {}", e.kind());
                 self.save_failed = true;
@@ -356,8 +381,14 @@ impl Controller {
 
     /// Save once more at the end; the same rules as after a change.
     pub fn save_now(&mut self) {
-        if let Err(e) = save::save(&self.settings.data_dir, &self.game) {
-            eprintln!("paperchess: saving failed: {}", e.kind());
+        // A Lichess game saves nothing offline; the offline game is written only when it has
+        // something the file does not (a change, or a save that failed).
+        if !self.offline_mode() || !self.dirty {
+            return;
+        }
+        match save::save(&self.settings.data_dir, &self.game) {
+            Ok(()) => self.dirty = false,
+            Err(e) => eprintln!("paperchess: saving failed: {}", e.kind()),
         }
     }
 
@@ -400,8 +431,10 @@ impl Controller {
         };
         match cmd {
             "state" => {}
-            "move" => self.user_move(text("from"), text("to"), text("promotion")),
-            "promote" => self.promote(text("piece")),
+            "move" if self.offline_mode() => {
+                self.user_move(text("from"), text("to"), text("promotion"))
+            }
+            "promote" if self.offline_mode() => self.promote(text("piece")),
             "menu" if matches!(self.screen, Screen::Menu | Screen::Offline) => {
                 self.screen = Screen::Menu;
             }
@@ -410,17 +443,25 @@ impl Controller {
             "signIn" => self.sign_in(),
             "signInCancel" => self.sign_in_cancel(),
             "signOut" => self.sign_out(),
-            "continueGame" => self.continue_game(),
-            "newGame" => self.new_game(text("colour"), command.get("strength")),
-            "takeBack" => self.take_back(),
-            "resign" => {
+            "play" => self.enter_seek(),
+            "seekBack" => self.leave_seek(),
+            "continueGame" if self.offline_mode() => self.continue_game(),
+            "newGame" if self.offline_mode() => {
+                self.new_game(text("colour"), command.get("strength"))
+            }
+            "takeBack" if self.offline_mode() => self.take_back(),
+            "resign" if self.offline_mode() => {
                 if self.game.resign().is_ok() {
                     self.changed();
                     self.follow_with_board(Cause::Reset);
                 }
             }
             "flip" => self.game.flip(),
-            "restartEngine" => self.restart_engine(),
+            "restartEngine" if self.offline_mode() => self.restart_engine(),
+            "move" | "promote" | "continueGame" | "newGame" | "takeBack" | "resign"
+            | "restartEngine" => {
+                eprintln!("paperchess: refused `{cmd}`: a Lichess game or seek is open");
+            }
             "connectBoard" => {
                 self.board_notice = None;
                 self.board.connect();
@@ -603,7 +644,8 @@ impl Controller {
             self.recognizer = Some(Recognizer::new(self.game.position().board().clone()));
         }
         // In the menu the pieces may be set up for another game: no position is a move.
-        if self.screen == Screen::Menu {
+        // Nor in a Lichess game or seek: the offline game is not touched.
+        if self.screen == Screen::Menu || self.lichess_mode() {
             return changed;
         }
         for position in positions {
@@ -798,7 +840,8 @@ impl Controller {
             .net
             .as_ref()
             .is_some_and(|n| n.active_streams().is_empty());
-        if idle && !self.flow.busy() {
+        let checking = self.lock.as_ref().is_some_and(|l| l.check.is_some());
+        if idle && !self.flow.busy() && !checking {
             self.net = None;
         }
     }
@@ -816,7 +859,38 @@ impl Controller {
             return Vec::new();
         };
         let mut left = Vec::new();
+        let mut check_answer = None;
+        let check_id = self
+            .lock
+            .as_ref()
+            .and_then(|l| l.check.as_ref())
+            .map(|c| c.id);
         for event in net.drain(EVENTS_PER_TURN) {
+            // The deadline check of a lock is the controller's, not the account flow's.
+            if matches!(&event, NetEvent::Response { id, .. } if Some(*id) == check_id) {
+                if let NetEvent::Response { id, result } = event {
+                    if matches!(&result, Ok(r) if r.status == 401) {
+                        // The token is dead: the account flow learns it too.
+                        let dead = Reply {
+                            status: 401,
+                            retry_after_secs: None,
+                            body: Vec::new(),
+                        };
+                        let reaction = self.flow.on_event(
+                            net,
+                            NetEvent::Response {
+                                id,
+                                result: Ok(dead),
+                            },
+                        );
+                        self.net_changed |= reaction.changed;
+                        check_answer = Some(Err(NetError::Status(401)));
+                    } else {
+                        check_answer = Some(result);
+                    }
+                }
+                continue;
+            }
             let handled = matches!(
                 event,
                 NetEvent::Auth { .. } | NetEvent::SignedIn { .. } | NetEvent::Response { .. }
@@ -835,6 +909,9 @@ impl Controller {
                     net.stop_stream(kind);
                 }
             }
+        }
+        if let Some(answer) = check_answer {
+            self.finish_check(&answer);
         }
         self.release_net();
         left
@@ -858,6 +935,8 @@ impl Controller {
         if let Some(mut engine) = self.engine.take() {
             engine.kill();
         }
+        self.count_lock(Instant::now(), lock::wall_now());
+        self.write_marker();
         self.save_now();
     }
 
@@ -875,6 +954,9 @@ impl Controller {
                 wait = wait.min(due);
             }
         }
+        if let Some(due) = self.lock_due(Instant::now()) {
+            wait = wait.min(due);
+        }
         wait
     }
 
@@ -884,6 +966,9 @@ impl Controller {
     }
 
     fn status_str(&self) -> Cow<'static, str> {
+        if self.lock.is_some() {
+            return Borrowed(texts::RESUMING);
+        }
         if let Some(over) = self.game.status_text() {
             return Borrowed(over);
         }
@@ -925,7 +1010,9 @@ impl Controller {
         };
         let usb = (self.board.gadget_pending() || self.board.host_failed())
             .then_some(texts::USB_NOT_SWITCHED);
+        let locked = self.lock_notice();
         let all = [
+            locked.as_deref(),
             self.save_failed.then_some(texts::SAVE_FAILED),
             self.startup_notice,
             usb,
@@ -997,11 +1084,13 @@ impl Controller {
                 Screen::Offline => "offline",
                 Screen::LichessMenu => "lichessMenu",
                 Screen::SignIn => "signIn",
+                Screen::Seek => "seek",
+                Screen::Game => "game",
             },
             "lichess": match self.screen {
                 Screen::LichessMenu => self.flow.menu_state(),
                 Screen::SignIn => self.flow.sign_in_state(),
-                Screen::Menu | Screen::Offline => Value::Null,
+                Screen::Menu | Screen::Offline | Screen::Seek | Screen::Game => Value::Null,
             },
             "fen": g.fen(),
             "orientation": side(g.orientation()),
@@ -1208,10 +1297,15 @@ pub fn serve(
             }
         }
         send |= controller.poll_engine();
+        send |= controller.poll_lock(Instant::now(), lock::wall_now());
         send |= controller.poll_board();
         // The account events are handled in `poll_net`; the games' (section 4) will be too.
         drop(controller.poll_net());
         send |= controller.take_net_changed();
+        debug_assert!(
+            !(controller.lichess_mode() && controller.engine_running()),
+            "an engine runs in a Lichess mode"
+        );
         if send && send_state(endpoint, controller).is_err() {
             return ExitCode::SUCCESS;
         }

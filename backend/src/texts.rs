@@ -103,6 +103,16 @@ pub fn signed_in_as(name: &str) -> String {
     format!("Signed in as {name}")
 }
 
+/// The status of a game screen opened by a marker at start.
+pub const RESUMING: &str = "Resuming your Lichess game…";
+/// The notice while a marker locks offline play (minutes left, rounded up to 10).
+pub fn offline_locked(minutes: u64) -> String {
+    format!("Offline play will be available again in about {minutes} min.")
+}
+pub const GAME_MUST_HAVE_ENDED: &str =
+    "This Lichess game must have ended by now. Open lichess.org to see the result.";
+pub const SEEK_ENDED: &str = "The seek ended when the app closed.";
+
 /// While Lichess has asked the app to wait (minutes, rounded up):
 /// `Lichess asked the app to wait. Trying again in about 3 min.`
 pub fn rate_limited(minutes: u64) -> String {
