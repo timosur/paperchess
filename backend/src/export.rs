@@ -10,3 +10,9 @@
 //! fixed parts, so no outside text reaches a path.
 
 pub mod files;
+pub mod pdf;
+
+#[cfg(test)]
+mod check;
+#[cfg(test)]
+mod tests;
