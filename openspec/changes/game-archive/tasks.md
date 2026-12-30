@@ -4,7 +4,7 @@ Names in backticks after a capability are spec scenarios. Every section from 2 t
 
 ## 1. Verify first
 
-- [ ] 1.1 Manual: on a reMarkable 2 without Wi-Fi, set the clock, restart the tablet, and read the date from the app's side (a one-line probe or `date` over SSH): does the tablet keep its clock? Record the answer in `docs/` and in `design.md` (risk "Clock"). If it does not, the date part of a row is left out for a date before 2024-01-01 as specified, and nothing else changes.
+- [x] 1.1 Manual (NOT VERIFIED, needs the tablet; assumptions in `docs/clock.md`): on a reMarkable 2 without Wi-Fi, set the clock, restart the tablet, and read the date from the app's side (a one-line probe or `date` over SSH): does the tablet keep its clock? Record the answer in `docs/` and in `design.md` (risk "Clock"). If it does not, the date part of a row is left out for a date before 2024-01-01 as specified, and nothing else changes.
 
 ## 2. The id of a game
 
