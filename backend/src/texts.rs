@@ -233,7 +233,10 @@ pub fn analysis_stopped(done: usize, total: usize) -> String {
 
 /// The status line at a marked move: `12. Qxf7?? — Blunder`, `12… Qxf7?? — Blunder` for Black.
 pub fn mark_status(number: usize, black: bool, san: &str, symbol: &str, class: &str) -> String {
-    format!("{} {san}{symbol} \u{2014} {class}", move_label(number, black))
+    format!(
+        "{} {san}{symbol} \u{2014} {class}",
+        move_label(number, black)
+    )
 }
 
 /// `12.` for White, `12…` for Black.

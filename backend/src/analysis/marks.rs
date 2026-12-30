@@ -1,8 +1,15 @@
 //! The numbers of an analysis as the short texts the viewer shows. Pure functions: the scores
 //! are from the user's side (see [`for_user`]), the texts are plain strings.
 
-use super::score::Class;
+use shakmaty::fen::Fen;
+use shakmaty::san::SanPlus;
+use shakmaty::uci::UciMove;
+use shakmaty::{Chess, Color, EnPassantMode, Position as _};
+
+use super::score::{classify_move, win_percent, Class};
+use super::store::AnalysisFile;
 use super::uci::Score;
+use crate::archive::Entry;
 
 /// The minus sign of the texts (U+2212), not the hyphen.
 const MINUS: char = '\u{2212}';
@@ -115,6 +122,111 @@ pub fn time_left_text(seconds: u64) -> String {
     } else {
         format!("about {m} min {s} s")
     }
+}
+
+/// One marked move of the user, with everything the viewer and a later puzzle change need.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mark {
+    /// The index of the move (0-based); the position before it is `positions[ply]`.
+    pub ply: usize,
+    /// The move number as written: 12 for the 23rd and the 24th ply.
+    pub number: usize,
+    /// The user plays Black (the move is written `12…`).
+    pub black: bool,
+    /// The played move and the better one in SAN, both worked out in the position before.
+    pub san: String,
+    pub best_san: String,
+    pub class: Class,
+    /// The evaluations from the user's side: of the position before at best play, and after the
+    /// played move.
+    pub eval_before: String,
+    pub eval_after: String,
+    pub played_uci: String,
+    pub best_uci: String,
+    /// The position before the move.
+    pub fen: String,
+}
+
+fn fen_of(pos: &Chess) -> String {
+    Fen::from_position(pos, EnPassantMode::Legal).to_string()
+}
+
+fn san_of(pos: &Chess, uci: &str) -> Option<String> {
+    let mv = uci.parse::<UciMove>().ok()?.to_move(pos).ok()?;
+    Some(SanPlus::from_move(pos.clone(), mv).to_string())
+}
+
+/// The user's marked moves of `entry`, in the order of the game, from the evaluations of `file`.
+/// Only moves whose two positions both have an evaluation are looked at (a partial or stale
+/// result marks what it can), the opponent's moves never, and the engine's own best move never.
+/// Everything is replayed from the stored game: a bad file gives fewer marks, never a panic.
+pub fn marks(entry: &Entry, file: &AnalysisFile, colour: Color) -> Vec<Mark> {
+    let Ok(positions) = entry.positions() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (ply, played) in entry.moves.iter().enumerate() {
+        let (Some(before), Some(after), Some(pos)) = (
+            file.positions.get(ply),
+            file.positions.get(ply + 1),
+            positions.get(ply),
+        ) else {
+            break;
+        };
+        if pos.turn() != colour {
+            continue;
+        }
+        let (Some(s_before), Some(s_after)) = (before.score(), after.score()) else {
+            continue;
+        };
+        let Some(best) = before.best.as_deref() else {
+            continue;
+        };
+        let Some(class) = classify_move(s_before, s_after, best == played) else {
+            continue;
+        };
+        let (Some(san), Some(best_san)) = (san_of(pos, played), san_of(pos, best)) else {
+            continue;
+        };
+        out.push(Mark {
+            ply,
+            number: ply / 2 + 1,
+            black: colour == Color::Black,
+            san,
+            best_san,
+            class,
+            eval_before: eval_text(for_user(s_before, true)),
+            eval_after: eval_text(for_user(s_after, false)),
+            played_uci: played.clone(),
+            best_uci: best.to_string(),
+            fen: fen_of(pos),
+        });
+    }
+    out
+}
+
+/// The counts of the classes of `marks`.
+pub fn counts(marks: &[Mark]) -> Counts {
+    let mut c = Counts::default();
+    for m in marks {
+        c.add(m.class);
+    }
+    c
+}
+
+/// The evaluation of the position after `ply` plies for the user (`colour`), as text and as the
+/// user's win probability (0 to 100), for the evaluation bar. `None` when that position has no
+/// evaluation.
+pub fn evaluation_at(
+    file: &AnalysisFile,
+    positions: &[Chess],
+    ply: usize,
+    colour: Color,
+) -> Option<(String, f64)> {
+    let score = file.positions.get(ply)?.score()?;
+    let to_move_is_user = positions.get(ply)?.turn() == colour;
+    let user = for_user(score, to_move_is_user);
+    Some((eval_text(user), win_percent(user)))
 }
 
 #[cfg(test)]

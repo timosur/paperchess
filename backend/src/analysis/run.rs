@@ -5,7 +5,7 @@
 
 use shakmaty::fen::Fen;
 use shakmaty::uci::UciMove;
-use shakmaty::{Chess, EnPassantMode, Position as _};
+use shakmaty::{Chess, EnPassantMode};
 
 use super::store::{AnalysisFile, Over, Position};
 use super::uci::Score;
@@ -163,7 +163,11 @@ impl Run {
             return None;
         }
         let left = (self.total() - self.done()) as u64;
-        Some((self.spent_ms / self.scored).saturating_mul(left).div_ceil(1000))
+        Some(
+            (self.spent_ms / self.scored)
+                .saturating_mul(left)
+                .div_ceil(1000),
+        )
     }
 
     /// The number of the position being searched, as the progress line shows it

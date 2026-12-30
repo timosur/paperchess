@@ -1,6 +1,6 @@
 use super::*;
 use crate::archive::{Colour, GameResult, Reason, Source};
-use shakmaty::Chess;
+use shakmaty::{Chess, Position as _};
 
 const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
