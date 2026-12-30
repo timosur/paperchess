@@ -110,3 +110,66 @@ fn every_text_is_written_in_a_spec() {
         );
     }
 }
+
+#[test]
+fn the_lichess_texts_are_the_spec_strings() {
+    assert_eq!(SIGNIN_WAITING, "Waiting for you…");
+    assert_eq!(SIGNIN_LOG_IN, "Log in on Lichess, then tap Authorize.");
+    assert_eq!(SIGNING_IN, "Signing in…");
+    assert_eq!(SIGNIN_DENIED, "Sign-in was cancelled on Lichess.");
+    assert_eq!(SIGNIN_TIMED_OUT, "Sign-in timed out. Start again.");
+    assert_eq!(
+        SIGNIN_COULD_NOT_START,
+        "Sign-in could not start on this tablet."
+    );
+    assert_eq!(
+        SIGNIN_NO_ADDRESS,
+        "The tablet has no network address. Connect it to Wi-Fi and try again."
+    );
+    assert_eq!(
+        SIGNIN_NOTHING_REACHED,
+        "Nothing has reached the tablet yet. Your phone must be on the same Wi-Fi as the tablet."
+    );
+    assert_eq!(SIGNED_IN, "Signed in.");
+    assert_eq!(signed_in_as("Alice"), "Signed in as Alice");
+    assert_eq!(SIGNED_OUT, "Signed out.");
+    assert_eq!(
+        SIGNED_OUT_NOT_REVOKED,
+        "Signed out on this tablet. Lichess could not be reached to revoke the token: revoke it at lichess.org/account/oauth/token."
+    );
+    assert_eq!(COULD_NOT_SIGN_OUT, "Could not sign out. Try again.");
+    assert_eq!(TOKEN_INVALID, "Your Lichess sign-in is no longer valid.");
+    assert_eq!(
+        LICHESS_MENU_SIGNED_OUT,
+        "Sign in to play on Lichess. Offline play does not need an account."
+    );
+    assert_eq!(NO_CONNECTION, "No connection to Lichess.");
+}
+
+/// lichess-game: the texts of the lock at start.
+#[test]
+fn the_lock_texts() {
+    assert_eq!(RESUMING, "Resuming your Lichess game…");
+    assert_eq!(
+        offline_locked(30),
+        "Offline play will be available again in about 30 min."
+    );
+    assert_eq!(
+        GAME_MUST_HAVE_ENDED,
+        "This Lichess game must have ended by now. Open lichess.org to see the result."
+    );
+    assert_eq!(SEEK_ENDED, "The seek ended when the app closed.");
+}
+
+/// lichess-network: Rate limited… — the minutes in the text.
+#[test]
+fn rate_limited_names_the_minutes() {
+    assert_eq!(
+        rate_limited(1),
+        "Lichess asked the app to wait. Trying again in about 1 min."
+    );
+    assert_eq!(
+        rate_limited(3),
+        "Lichess asked the app to wait. Trying again in about 3 min."
+    );
+}

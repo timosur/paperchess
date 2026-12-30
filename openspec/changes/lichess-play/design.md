@@ -53,6 +53,12 @@ The riskiest facts are checked first, in `tasks.md` section 0: the sandbox facts
 recorded as fixtures and tests (task 0.1), and a **probe binary** is run on the tablet
 (**Manual M0**, task 0.3). Sections 2 and 3 depend on M0. What changes if it fails:
 
+**M0 result, 2026-12-30 (reMarkable 2, armv7 probe):** libc name resolution works (`resolve-libc` OK in 6 ms),
+TLS to `lichess.org` works with the bundled roots (200 in 216 ms), and a phone on Wi-Fi reached the listener.
+So **task 2.1 (own resolver) is dropped** and section 3 goes ahead as designed. The USB path was not tried, and
+the board member decided that **sign-in works over Wi-Fi only** (no `10.11.99.1`). The aarch64 probe (Paper Pro,
+Paper Pro Move, Paper Pure) has not been run on a device.
+
 | M0 result | Consequence |
 |---|---|
 | (build) | the probe uses the same toolchain, target and static flags as the **current `make package`**, which builds the static backend with the cross toolchain in the sandbox, not in the Toltec image (task 0.2). Its libc-resolver result holds only for that build. M0 is rerun if the release build moves to the Toltec image (open question 2 of the offline MVP) |
@@ -62,9 +68,7 @@ recorded as fixtures and tests (task 0.1), and a **probe binary** is run on the 
 | libc name resolution works in the static probe | **task 2.1 (own resolver) is dropped**; the `std` resolver is used (this is the better outcome) |
 | libc fails, the probe's own resolver works | task 2.1 proceeds as designed |
 | both fail (for example no usable `/etc/resolv.conf`) | stop and ask: fixed public DNS servers are a privacy decision for the board member; no Lichess code is merged before that |
-| a phone reaches the probe's listener over Wi-Fi and a computer over USB | section 3 as designed |
-| only Wi-Fi works | the screen drops the USB line and its text |
-| only USB works | the screen shows only the USB line; the QR code encodes it; the Wi-Fi hint text changes |
+| a phone reaches the probe's listener over Wi-Fi | section 3 as designed (the USB cable is not used: board decision 2026-12-30) |
 | neither works (AP isolation, a tablet firewall) | stop and ask: the sign-in design has no fallback (decision 4 of the board member); this is a blocker for the board member |
 
 ### 1. Shape: modes in the controller, one state message
@@ -168,7 +172,7 @@ the **same glibc version at runtime**; the probe's linker said so
 libraries from the glibc version used for linking`). `AGENTS.md` says the sandbox glibc
 (2.41) is newer than the tablet's, so name resolution in the packaged backend is likely to fail
 or misbehave **(unverified; settled first by `Manual:` M0, decision 0)**. Decision (board
-member, round 2): **build a small own UDP resolver, conditional on M0** (one A query for `lichess.org`, nameservers from `/etc/resolv.conf`, 2 s timeout, 3
+member, round 2): **build a small own UDP resolver, conditional on M0 — dropped after M0 on 2026-12-30: libc resolution works on the reMarkable 2** (one A query for `lichess.org`, nameservers from `/etc/resolv.conf`, 2 s timeout, 3
 tries, parsing hardened as untrusted input, about 120 lines) plugged into `ureq`'s `Resolver`
 trait (`ureq-3.6.1/src/unversioned/resolver.rs`; the module is called `unversioned`, so `ureq`
 is pinned `=3.6.x` and the adapter is isolated in one file). IPv4 only: IPv6 on the tablet is
@@ -378,11 +382,9 @@ Facts from the sources:
 2. It binds **`0.0.0.0:0`** (an OS-chosen port, normally 32768–60999) and starts `li-auth`. If
    the bind fails: `Sign-in could not start on this tablet.`
 3. **Addresses shown.** Wi-Fi/LAN address: found by connecting a UDP socket to a public address
-   (no packet is sent) and reading `local_addr()`: the address of the default route. USB address:
-   `10.11.99.1`, the tablet's address on the USB cable (`README.md`; it works while the port is
-   in `gadget` mode, which is the sign-in default). The QR code and the first line encode
-   `http://<lan-ip>:<port>/s/<nonce>` (at most 53 characters: an IPv4 address, a port and the nonce); the second line shows `http://10.11.99.1:<port>/s/<nonce>`
-   for a computer on the cable. No default route: `The tablet has no network address. Connect it to
+   (no packet is sent) and reading `local_addr()`: the address of the default route. There is **no USB
+   address** (board decision 2026-12-30: only direct Wi-Fi is supported). The QR code and the one address line encode
+   `http://<lan-ip>:<port>/s/<nonce>` (at most 53 characters: an IPv4 address, a port and the nonce). No default route: `The tablet has no network address. Connect it to
    Wi-Fi and try again.` (the token exchange needs the internet anyway).
 4. The short URL is served by the tablet: **`GET /s/<nonce>` answers `302` to the long Lichess
    authorize URL**:
@@ -393,8 +395,7 @@ Facts from the sources:
    possible text is 53 bytes). The encoder is called with `minversion = maxversion = 4`, so the size is
    always 33; if it returns an error the sign-in fails with `Sign-in could not start on this tablet.`
    (`qrcodegen` measured: size 33 for a 50-character text). **`IP` is the local address of the accepted connection**
-   (`TcpStream::local_addr()`), i.e. the address the phone actually used, so Wi-Fi and USB both
-   work and no `Host` header is trusted. **The session pins the `redirect_uri` of the latest valid
+   (`TcpStream::local_addr()`), i.e. the address the phone actually used, so no `Host` header is trusted. **The session pins the `redirect_uri` of the latest valid
    `/s/<nonce>` request**, i.e. the address and port that request arrived on. A later `/s/` request
    through another address replaces the pin (the browser will use the redirect of its own last
    request); a callback is accepted **only if it arrives on the pinned local address** (compared with
@@ -453,8 +454,7 @@ Facts from the sources:
 
 **Phone not on the same network.** The phone's browser cannot open the address; the tablet sees
 no request. After 60 s without any request the screen adds: `Nothing has reached the tablet yet.
-Your phone must be on the same Wi-Fi as the tablet. A computer can use the USB cable and the
-second address.` The session stays open until its 5 minutes are over or `Cancel`. If Wi-Fi
+Your phone must be on the same Wi-Fi as the tablet.` The session stays open until its 5 minutes are over or `Cancel`. If Wi-Fi
 is on but the router isolates clients ("AP isolation"), the same text applies. **There is no
 fallback without a second device that can reach the tablet** (board member, decision 4). The probe
 M0 shows early whether the listener can be reached at all (decision 0).
@@ -484,9 +484,13 @@ redirects, and what the warning looks like, is **(unverified)** → `Manual:` M3
   `Your Lichess sign-in is no longer valid.` with a `Sign in again` button. A running game's marker
   (decision 9) stays; after signing in again the game is found and continued. `expires` is
   checked at start: a past value shows the same text without a request.
+  The expired state is not saved: after a restart the account shows as signed in until the next
+  request fails with `401`.
 - **Sign-out** is a button in the menu, disabled while a game or seek is open. It sends
   `DELETE /api/token` (Bearer) and **always deletes the file**, also when the request fails.
   Failure text: `Signed out on this tablet. Lichess could not be reached to revoke the token: revoke it at lichess.org/account/oauth/token.`
+  If the token file cannot be deleted, nothing else happens: no `DELETE /api/token`, the account
+  stays signed in, and the status reads `Could not sign out. Try again.`
   Success: `Signed out.` After sign-out no stream or thread remains and no connection is opened
   until the next sign-in.
 
@@ -822,10 +826,9 @@ y  230–470  1. On your phone or computer, scan the code or open the address.
             `Lichess may say the connection is not secure. That is the link back to this
              tablet on your own network.`                      (30 px, italic)
 y  500–1100 QR code 574×574 px at x 415, y 520 (white quiet zone included)
-y 1120–1420 `Wi-Fi:` http://192.168.1.23:41234/s/…            (34 px monospace, wraps to 2 lines)
-            `USB cable:` http://10.11.99.1:41234/s/…
+y 1120–1260 `Wi-Fi:` http://192.168.1.23:41234/s/…            (34 px monospace, wraps to 2 lines)
 y 1440–1620 hint (after 60 s): `Nothing has reached the tablet yet. Your phone must be on the
-            same Wi-Fi as the tablet. A computer can use the USB cable and the second address.`
+            same Wi-Fi as the tablet.`
 y 1722–1872 `Cancel` (x 24, 600×150); after a failure `Try again` beside it
 ```
 
@@ -1038,7 +1041,7 @@ Recorded as decided; they are no longer open questions.
 
 1. A seek is **casual or rated**, the user picks, default casual (decision 4, decision 14, specs `lichess-seek` and `lichess-game`).
 2. The five time controls stay (decision 4).
-3. The **own DNS resolver is built**, conditional on the early probe M0 (decisions 0 and 2, task 2.1).
+3. The own DNS resolver is **not built**: the probe M0 of 2026-12-30 showed that libc resolution works (decisions 0 and 2, task 2.1 dropped).
 4. **No sign-in fallback** without a second device (decision 6).
 5. **Puzzles require sign-in** (decision 4, spec `lichess-puzzles`).
 6. A board move is sent when it is stable (N reports **and** 700 ms), legal, with **no confirm tap**; a pawn on the last rank opens a picker (decision 13).

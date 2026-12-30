@@ -66,13 +66,52 @@ function correction(v) {
     return { "square": v.square, "piece": v.piece };
 }
 
+var QR_SIZE = 33;
+var QR_ROW = /^[01]{33}$/;
+
+// The matrix is all or nothing: 33 rows of 33 `0`/`1`, else no code is drawn.
+function qr(v) {
+    if (!Array.isArray(v) || v.length !== QR_SIZE)
+        return [];
+    for (var i = 0; i < QR_SIZE; i++) {
+        if (typeof v[i] !== "string" || !QR_ROW.test(v[i]))
+            return [];
+    }
+    return v.slice(0, QR_SIZE);
+}
+
+function optionalText(v) {
+    return typeof v === "string" ? v.substring(0, MAX_TEXT) : null;
+}
+
+// The `lichess` object of the Lichess screens. Both shapes are always complete: the menu's
+// `account`, `name`, `text` and `status`, and the sign-in's `phase`, `qr`, `wifi`, `hint` and
+// `retry`. Unknown values become the safest ones: signed out, and a failed sign-in (which offers
+// `Cancel` and `Try again`, both harmless).
+function lichess(v) {
+    if (!isObject(v))
+        return null;
+    var phase = oneOf(v.phase, ["waiting", "reached", "signingIn", "failed"], "failed");
+    return {
+        "account": oneOf(v.account, ["out", "in", "expired"], "out"),
+        "name": optionalText(v.name),
+        "text": text(v.text),
+        "status": text(v.status),
+        "phase": phase,
+        "qr": qr(v.qr),
+        "wifi": optionalText(v.wifi),
+        "hint": text(v.hint),
+        "retry": v.retry === true || phase === "failed"
+    };
+}
+
 // `value` is whatever JSON.parse gave; the result is null when it is not an object at all.
 function sanitize(value) {
     if (!isObject(value))
         return null;
     var sides = ["white", "black"];
     return {
-        "screen": oneOf(value.screen, ["menu", "offline"], "menu"),
+        "screen": oneOf(value.screen, ["menu", "offline", "lichessMenu", "signIn"], "menu"),
         "fen": typeof value.fen === "string" && FEN.test(value.fen) ? value.fen : START_FEN,
         "orientation": oneOf(value.orientation, sides, "white"),
         "turn": oneOf(value.turn, sides, "white"),
@@ -92,6 +131,7 @@ function sanitize(value) {
         "boardWait": oneOf(value.boardWait, ["none", "makeMove", "mismatch"], "none"),
         "mismatchSquares": list(value.mismatchSquares, 64, SQUARE, null),
         "gameInProgress": value.gameInProgress === true,
-        "promotionCorrection": correction(value.promotionCorrection)
+        "promotionCorrection": correction(value.promotionCorrection),
+        "lichess": lichess(value.lichess)
     };
 }
