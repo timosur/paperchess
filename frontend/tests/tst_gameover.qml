@@ -87,6 +87,32 @@ TestCase {
         compare(p.height, screen.boardSize);
     }
 
+
+    // A strength that is valid but has no button (a hand-edited save) is kept by the rematch.
+    function test_rematch_keeps_a_strength_without_a_button() {
+        const screen = makeScreen(playing({
+                "strength": 1400
+            }));
+        screen.backend.state = over({
+                "userColour": "white",
+                "strength": 1400
+            });
+        tap(screen, "gameOverRematch");
+        compare(screen.backend.commands[0].strength, 1400);
+    }
+
+    // A state without a strength: the rematch asks for exactly 1800.
+    function test_rematch_without_a_strength_sends_1800() {
+        for (const none of [null, 0, undefined]) {
+            const screen = makeScreen(playing({}));
+            screen.backend.state = over({
+                    "userColour": "white",
+                    "strength": none
+                });
+            tap(screen, "gameOverRematch");
+            compare(screen.backend.commands[0].strength, 1800);
+        }
+    }
     // Spec scenario "Rematch"
     function test_rematch_starts_a_game_with_the_same_colour_and_strength() {
         const screen = makeScreen(playing({

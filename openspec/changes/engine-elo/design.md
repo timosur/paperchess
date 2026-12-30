@@ -76,6 +76,7 @@ Only the strength row and the note change. Row: y 990, six buttons 200 × 140 at
 - The numbers are Stockfish's, not a player's; the note says so. A user may still read 1800 as a Lichess rating: accepted, the note is the mitigation.
 - The weakest opponent is 1320 (Stockfish's minimum): a player weaker than that loses even to it. Accepted (task 1.3: nothing weaker exists in Stockfish).
 - 3 s per move may weaken high Elo: measured in M1.
+- An engine without a `UCI_Elo` option would ignore `UCI_Elo` and play at full strength (known limitation: it is not detected; the shipped Stockfish has the option, which the handshake test of task 1.1 checks).
 - Old saves play at a slightly different strength than before (Easy ≈ 1500 is a guess): said in `README.md`.
 
 ## Migration Plan

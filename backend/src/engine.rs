@@ -38,17 +38,17 @@ const MAX_LINE: usize = 8192;
 /// Longest `bestmove` token that can be a move (`e7e8q`).
 const MAX_MOVE_TOKEN: usize = 5;
 
-const DEFAULT_ELO_RANGE: (u16, u16) = (1320, 3190);
 /// Stockfish's own `UCI_Elo` range (17.1); used until the engine reports another one.
+const DEFAULT_ELO_RANGE: (u16, u16) = (1320, 3190);
 /// The `Skill Level` that `Max` sends.
 const MAX_SKILL: u8 = 20;
 /// The strength of the first game and of a state the frontend cannot match (`1800`).
 pub const DEFAULT_STRENGTH: Strength = Strength::Elo(1800);
 
-/// How strong the engine plays in a game: a number of Elo points
-/// (`UCI_LimitStrength` and `UCI_Elo`, Stockfish's own scale; 1320 is its minimum) or `Max` (no limit). The number
-/// ([`Strength::number`]) is what the save file and the messages carry: 20
-/// is `Max`, 1320 to 3190 is an Elo number.
+/// How strong the engine plays in a game: a number of Elo points (`UCI_LimitStrength` and
+/// `UCI_Elo`, Stockfish's own scale; 1320 is its minimum) or `Max` (no limit). The number
+/// ([`Strength::number`]) is what the save file and the messages carry: 20 is `Max`, 1320 to
+/// 3190 is an Elo number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Strength {
     Elo(u16),

@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "Texts.js" as Texts
 import "Board.js" as Board
+import "State.js" as State
 
 Rectangle {
     id: screen
@@ -316,7 +317,7 @@ Rectangle {
             screen.send({
                 "cmd": "newGame",
                 "colour": screen.gameState && screen.gameState.userColour === "black" ? "black" : "white",
-                "strength": screen.gameState && screen.gameState.strength ? screen.gameState.strength : 11
+                "strength": screen.gameState && screen.gameState.strength ? screen.gameState.strength : State.DEFAULT_STRENGTH
             });
         }
         onLookAtBoard: visible = false

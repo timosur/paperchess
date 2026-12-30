@@ -358,6 +358,17 @@ TestCase {
         const changed = names.filter((n, i) => before[i] !== after[i]);
         compare(changed, ["level-1800", "level-2500"]);
     }
+
+    // A valid Elo that is not a step: no step button is chosen, and Start sends it unchanged.
+    function test_an_elo_without_a_button_highlights_no_step_and_is_sent_by_start() {
+        const menu = makeMenu(H.state({
+                "strength": 1400
+            }));
+        for (const label of ["1320", "1500", "1800", "2100", "2500", "Max"])
+            verify(!H.find(menu, "level-" + label).chosen, label);
+        tap(menu, "menu-start");
+        compare(menu.backend.commands[0].strength, 1400);
+    }
     // Spec scenario "The note is shown"
     function test_the_note_is_shown_under_the_strength_buttons() {
         for (const state of [H.state(playing), H.state({})]) {
