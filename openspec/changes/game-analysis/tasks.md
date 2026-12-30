@@ -52,7 +52,7 @@ Names in backticks after a capability are spec scenarios (`capability: scenario`
 
 ## 9. Hand-off
 
-- [ ] 9.1 A test that a later reader sees what `local-puzzles` needs: the public function of 6.1 returns, for a recorded game, the marks with FEN, played and best moves (`game-analysis: Data for a puzzle`), and that a version-1 reader rejects an unknown version (`Damaged or hostile file`); `design.md` decision 10 is updated if the names changed.
+- [x] 9.1 A test that a later reader sees what `local-puzzles` needs: the public function of 6.1 returns, for a recorded game, the marks with FEN, played and best moves (`game-analysis: Data for a puzzle`), and that a version-1 reader rejects an unknown version (`Damaged or hostile file`); `design.md` decision 10 is updated if the names changed.
 
 ## 10. Manual checks
 
