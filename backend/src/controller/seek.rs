@@ -95,7 +95,7 @@ impl Seek {
     }
 
     /// The seek screen is entered.
-    fn enter(&mut self) {
+    pub fn enter(&mut self) {
         self.step = Step::Choosing;
         self.status = None;
         self.sign_in_again = false;
