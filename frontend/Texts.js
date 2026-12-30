@@ -86,3 +86,22 @@ var stepStart = "Start";
 var stepBack = "Back";
 var stepForward = "Forward";
 var stepEnd = "End";
+
+// The opening catalogue (opening-library design decision 5).
+var menuOpenings = "Openings";
+var openingsTitle = "Openings";
+var openingsWhite = "For White";
+var openingsBlack = "For Black";
+var openingsEmpty = "No openings could be loaded.";
+var openingsBackToMenu = "Back to menu";
+var openingBackToList = "Back to list";
+var openingStartPosition = "Start position";
+var openingEndOfLine = "· End of the line";
+var openingStepBack = "Back";
+var openingStepForward = "Forward";
+var openingStepStart = "Start";
+
+// The second line of the detail header: `C50 · For White`.
+function openingSubtitle(eco, side) {
+    return eco + " · " + (side === "black" ? openingsBlack : openingsWhite);
+}

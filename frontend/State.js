@@ -107,6 +107,48 @@ function view(v) {
     return { "kind": kind, "ply": ply, "plies": plies };
 }
 
+// The opening catalogue (opening-library design decision 6). A row without a good id, name or ECO
+// code is dropped.
+var OPENING_ID = /^[a-z0-9\-]{1,40}$/;
+var ECO = /^[A-E][0-9][0-9]$/;
+var MAX_OPENINGS = 14;
+var MAX_LINE = 24;
+
+function openingRows(v) {
+    var out = [];
+    if (!Array.isArray(v))
+        return out;
+    for (var i = 0; i < v.length && out.length < MAX_OPENINGS; i++) {
+        var r = v[i];
+        if (isObject(r) && typeof r.id === "string" && OPENING_ID.test(r.id) && typeof r.eco === "string" && ECO.test(r.eco) && text(r.name) !== "")
+            out.push({ "id": r.id, "name": text(r.name), "eco": r.eco, "side": oneOf(r.side, ["white", "black"], "white") });
+    }
+    return out;
+}
+
+// The opening on the detail screen: null when it is not a whole one (the screen then falls back).
+function opening(v) {
+    if (!isObject(v) || typeof v.id !== "string" || !OPENING_ID.test(v.id) || typeof v.eco !== "string" || !ECO.test(v.eco))
+        return null;
+    if (!Array.isArray(v.san) || v.san.length < 1 || v.san.length > MAX_LINE)
+        return null;
+    var san = list(v.san, MAX_LINE, SAN, "?");
+    var ply = count(v.ply, 0, san.length, -1);
+    if (ply < 0 || typeof v.fen !== "string" || !FEN.test(v.fen))
+        return null;
+    return {
+        "id": v.id,
+        "name": text(v.name),
+        "eco": v.eco,
+        "side": oneOf(v.side, ["white", "black"], "white"),
+        "san": san,
+        "ply": ply,
+        "fen": v.fen,
+        "mark": squarePair(v.mark),
+        "idea": text(v.idea)
+    };
+}
+
 // `value` is whatever JSON.parse gave; the result is null when it is not an object at all.
 function sanitize(value) {
     if (!isObject(value))
@@ -114,11 +156,14 @@ function sanitize(value) {
     var sides = ["white", "black"];
     var shownList = recent(value.recent);
     var shownView = view(value.view);
-    var screen = oneOf(value.screen, ["menu", "offline", "recent", "review"], "menu");
+    var shownOpening = opening(value.opening);
+    var screen = oneOf(value.screen, ["menu", "offline", "recent", "review", "openings", "opening"], "menu");
     // A screen that has nothing to show falls back to the menu.
     if (screen === "recent" && shownList === null)
         screen = "menu";
     if (screen === "review" && (shownView === null || shownView.kind !== "archive"))
+        screen = "menu";
+    if (screen === "opening" && shownOpening === null)
         screen = "menu";
     return {
         "screen": screen,
@@ -146,6 +191,9 @@ function sanitize(value) {
         "recentUnreadable": value.recentUnreadable === true,
         "recent": shownList,
         "view": shownView,
+        "openings": openingRows(value.openings),
+        "openingsSide": oneOf(value.openingsSide, sides, "white"),
+        "opening": shownOpening,
         "promotionCorrection": correction(value.promotionCorrection)
     };
 }
