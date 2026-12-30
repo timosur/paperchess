@@ -471,13 +471,28 @@ impl Client {
 
     /// `GET path`, the body read up to [`MAX_BODY_BYTES`].
     pub fn get(&self, path: &ApiPath, token: Option<&Token>) -> Result<Reply, NetError> {
-        let (resp, status, retry) = self.send(&self.one_shot, Method::Get, path, token, None)?;
+        let (resp, status, retry) =
+            self.send(&self.one_shot, Method::Get, path, token, None, None)?;
+        read_reply(resp, status, retry)
+    }
+
+    /// `GET path` that gives up after `limit` for the whole request, whatever the one-shot
+    /// timeout is.
+    pub fn get_within(
+        &self,
+        path: &ApiPath,
+        token: Option<&Token>,
+        limit: Duration,
+    ) -> Result<Reply, NetError> {
+        let (resp, status, retry) =
+            self.send(&self.one_shot, Method::Get, path, token, None, Some(limit))?;
         read_reply(resp, status, retry)
     }
 
     /// `DELETE path` (revoking the token), the reply body read up to [`MAX_BODY_BYTES`].
     pub fn delete(&self, path: &ApiPath, token: Option<&Token>) -> Result<Reply, NetError> {
-        let (resp, status, retry) = self.send(&self.one_shot, Method::Delete, path, token, None)?;
+        let (resp, status, retry) =
+            self.send(&self.one_shot, Method::Delete, path, token, None, None)?;
         read_reply(resp, status, retry)
     }
 
@@ -490,7 +505,7 @@ impl Client {
     ) -> Result<Reply, NetError> {
         let body = form_body(form);
         let (resp, status, retry) =
-            self.send(&self.one_shot, Method::Post, path, token, Some(body))?;
+            self.send(&self.one_shot, Method::Post, path, token, Some(body), None)?;
         read_reply(resp, status, retry)
     }
 
@@ -511,8 +526,14 @@ impl Client {
         } else {
             Method::Get
         };
-        let (resp, status, retry) =
-            self.send(&self.streaming, method, path, token, form.map(form_body))?;
+        let (resp, status, retry) = self.send(
+            &self.streaming,
+            method,
+            path,
+            token,
+            form.map(form_body),
+            None,
+        )?;
         if status != 200 {
             return Err(NetError::from_status(status, retry));
         }
@@ -527,6 +548,7 @@ impl Client {
         path: &ApiPath,
         token: Option<&Token>,
         form: Option<String>,
+        limit: Option<Duration>,
     ) -> Result<(ureq::http::Response<ureq::Body>, u16, Option<u64>), NetError> {
         let url = format!("{}{}", self.base.origin(), path.as_str());
         let result = match method {
@@ -535,7 +557,10 @@ impl Client {
                 if let Some(t) = token {
                     req = req.header("Authorization", t.header());
                 }
-                req.call()
+                match limit {
+                    Some(d) => req.config().timeout_global(Some(d)).build().call(),
+                    None => req.call(),
+                }
             }
             Method::Delete => {
                 let mut req = agent.delete(&url);

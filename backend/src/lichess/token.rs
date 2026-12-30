@@ -7,6 +7,7 @@ use std::fs;
 use std::io::{self, Read};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -283,11 +284,18 @@ pub fn clean_name(name: &str) -> Option<String> {
     ok.then(|| name.to_string())
 }
 
+/// The name is optional: it may not hold the sign-in up for longer than this.
+pub const NAME_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// `GET /api/account`: the name, or `None` for any failure (the token stays valid; the menu
 /// shows `Signed in.` and asks again the next time).
 pub fn account_name(client: &Client, token: &Token) -> Option<String> {
     let path = ApiPath::new("/api/account").ok()?;
-    let reply = client.get(&path, Some(token)).ok()?.success().ok()?;
+    let reply = client
+        .get_within(&path, Some(token), NAME_TIMEOUT)
+        .ok()?
+        .success()
+        .ok()?;
     let account: Account = serde_json::from_slice(&reply.body).ok()?;
     clean_name(&account.username)
 }

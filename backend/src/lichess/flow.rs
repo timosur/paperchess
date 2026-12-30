@@ -601,7 +601,10 @@ mod tests {
                 result: Ok(reply),
             },
         );
-        assert!(flow.is_signed_in(), "a stale 401 must not expire the account");
+        assert!(
+            flow.is_signed_in(),
+            "a stale 401 must not expire the account"
+        );
         assert!(!reaction.unauthorized);
         let _ = std::fs::remove_dir_all(&dir);
     }

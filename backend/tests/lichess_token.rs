@@ -563,3 +563,39 @@ fn the_expiry_check_and_delete() {
     token::delete(&dir.0).expect("delete again");
     assert!(matches!(token::load(&dir.0), Loaded::SignedOut));
 }
+
+#[test]
+fn a_slow_name_request_does_not_hold_the_sign_in_up() {
+    let dir = Dir::new("slowname");
+    let r = rig();
+    r.fake.on(
+        "GET",
+        "/api/account",
+        Reply::json("{\"username\":\"Alice\"}").delay_head(Duration::from_secs(8)),
+    );
+    let (code, redirect_uri) = callback(&r);
+    let started = std::time::Instant::now();
+    let done = token::complete(
+        &Client::new(
+            Base::parse(&r.fake.url()).expect("base"),
+            LichessTimings {
+                request_timeout: Duration::from_secs(20),
+                ..LichessTimings::default()
+            },
+        ),
+        &dir.0,
+        &code,
+        r.session.verifier(),
+        &redirect_uri,
+        0,
+    )
+    .expect("signed in");
+    assert!(
+        started.elapsed() < Duration::from_secs(6),
+        "took {:?}",
+        started.elapsed()
+    );
+    assert_eq!(done.name, None);
+    assert_eq!(token::signed_in_text(done.name.as_deref()), "Signed in.");
+    assert!(dir.file().exists());
+}
