@@ -566,7 +566,12 @@ impl Controller {
                 .map(|run| texts::analysing(run.current(), total, seconds_left)),
             "stopped" => Some(texts::analysis_stopped(done, total)),
             "failed" => Some(texts::ANALYSIS_FAILED.to_string()),
-            "none" | "partial" => blocker.and_then(Blocker::text).map(str::to_string),
+            "none" => blocker.and_then(Blocker::text).map(str::to_string),
+            "partial" => Some(
+                blocker
+                    .and_then(Blocker::text)
+                    .map_or_else(|| texts::analysis_stopped(done, total), str::to_string),
+            ),
             _ => None,
         };
         [

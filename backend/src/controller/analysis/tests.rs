@@ -397,6 +397,11 @@ fn leaving_the_viewer_stops_the_analysis_and_no_engine_remains() {
         }
         cmd(&mut c, json!({"cmd": "openGame", "id": entry.id}));
         assert_eq!(c.state()["analysis"]["state"], "partial");
+        let done = c.state()["analysis"]["done"].as_u64().unwrap();
+        assert_eq!(
+            c.state()["notice"],
+            format!("Analysis stopped at {done} of 7. Tap Analyse to go on.")
+        );
     }
 }
 

@@ -73,7 +73,7 @@ Rectangle {
             return "analyse";
         if (a.state === "running")
             return "stop";
-        return a.state === "done" || (a.state === "partial" && a.marks > 0) ? "mistakes" : "analyse";
+        return a.state === "done" ? "mistakes" : "analyse";
     }
 
     // What the row of buttons shows, as text: the row is redrawn when it changes.

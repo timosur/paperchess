@@ -132,7 +132,7 @@ TestCase {
             [H.analysis({
                     "state": "partial",
                     "marks": 2
-                }), "Mistakes", true]
+                }), "Analyse", true]
         ];
         for (const [a, label, active] of cases) {
             const b = button(makeScreen(archived(3, a)), "step-analysis");
