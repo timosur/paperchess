@@ -428,6 +428,21 @@ pub fn load(dir: &Path, id: &str) -> Option<Entry> {
     }
 }
 
+/// Every game of the archive, newest first (`endedAt` descending, then id descending), as full
+/// entries: the one public way for later changes (`game-analysis`, `local-puzzles`) to read all
+/// games, next to [`load`] for one. The guarantees are those of design decision 9: each game has
+/// a replayable move list from a legal start position (`Entry::positions` does not fail), the
+/// user's colour, the strength, a result and a reason that fit the last position, `endedAt` and
+/// `source`. A file that is damaged, too large, of an unknown version or not named like a game
+/// is not yielded (a damaged one is set aside as `.damaged`, never deleted); at most
+/// [`MAX_ENTRIES`] files are looked at; nothing panics. Games come from the files only: no save,
+/// engine or network is needed.
+pub fn games(dir: &Path) -> impl Iterator<Item = Entry> {
+    let (mut entries, _) = read_all(dir);
+    entries.sort_by(|a, b| (b.ended_at, &b.id).cmp(&(a.ended_at, &a.id)));
+    entries.into_iter()
+}
+
 /// Delete the `<id>.json.tmp` files a crash left behind. They are never loaded.
 pub fn remove_leftovers(dir: &Path) {
     let Ok(read) = fs::read_dir(games_dir(dir)) else {

@@ -116,3 +116,12 @@ A listed file has a replayable full move list from a legal start position, the u
 - **Stale entry after take back** (decision 3): harmless, replaced at the next end.
 - **A user who never presses `New game`** sees the finished game in the list only once it ended; an unfinished running game is not in the list (it is `Continue`).
 - **Disk use** is bounded: 50 files × 64 KiB.
+
+## Notes from the implementation
+
+- **`recentUnreadable`.** The state carries a top-level `recentUnreadable` (boolean) next to `recentCount`, so the menu button can show no count when `games/` cannot be read; `recent.unreadable` says the same on the list screen.
+- **Menu positions.** To fit the `Recent games` button (y 410, 110 px high) everything under `Continue` moved down by 130 px (`Play on` at y 570, `Start` at y 1300). Nothing moves between a game in progress and none.
+- **Button widths.** The normal game row has up to seven buttons (`Menu`, `Moves`, `Take back`, `Resign`, `Flip board`, `Connect board`, `Restart engine`), 1404/7 ≈ 200 px each; the stepping row has six of 234 px.
+- **Backend API for the list and the viewer.** `look {to}` takes `start`, `back`, `forward`, `end`, `close` (running game) or a ply number; `recentPage {page}` is 1-based. While looking the state reports `gameOver: false` and an empty `legalMoves`.
+- **Game-over panel on `End`.** When the game ended while the user was looking, the panel opens when they tap `End` or `Close`, because `gameOver` turns true then (accepted by the board member). It does not open while looking.
+- **Reading all games.** `archive::games(dir)` yields every valid game newest first, `archive::load(dir, id)` one; both read the files only (task 8.1).

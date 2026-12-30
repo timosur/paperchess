@@ -683,3 +683,27 @@ fn removal_fails_and_the_new_game_is_still_kept() {
     assert_eq!(l.len(), 50);
     assert!(l.iter().any(|s| s.id == id(100)) && l.iter().any(|s| s.id == id(101)));
 }
+
+#[test]
+fn every_game_is_yielded_newest_first_from_the_files_alone() {
+    let tmp = Tmp::new();
+    write(tmp.dir(), &mate(1, 100)).unwrap();
+    write(tmp.dir(), &mate(2, 300)).unwrap();
+    write(tmp.dir(), &mate(3, 200)).unwrap();
+    // A damaged file is not yielded and not deleted.
+    let bad = tmp.dir().join(GAMES_DIR).join(format!("{}.json", id(4)));
+    fs::write(&bad, b"{ nope").unwrap();
+    assert!(!tmp.dir().join("save").exists());
+    let all: Vec<Entry> = games(tmp.dir()).collect();
+    assert_eq!(
+        all.iter().map(|e| e.id.clone()).collect::<Vec<_>>(),
+        [id(2), id(3), id(1)]
+    );
+    for e in &all {
+        assert_eq!(e.positions().unwrap().len(), e.moves.len() + 1);
+        assert_eq!(e.source, Source::Stockfish);
+    }
+    assert!(!bad.exists() && bad.with_extension("json.damaged").exists());
+    // No games folder: nothing, no error.
+    assert_eq!(games(&tmp.dir().join("elsewhere")).count(), 0);
+}

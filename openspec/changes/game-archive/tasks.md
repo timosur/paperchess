@@ -43,7 +43,7 @@ Names in backticks after a capability are spec scenarios. Every section from 2 t
 
 ## 8. Format for later changes
 
-- [ ] 8.1 One public loader and one iterator over the listed games (for `game-analysis` and `local-puzzles`), documented in a doc comment with the guarantees of design decision 9. Tests: `game-archive: A game is read from a file only` through the public function, with no save present.
+- [x] 8.1 One public loader and one iterator over the listed games (for `game-analysis` and `local-puzzles`), documented in a doc comment with the guarantees of design decision 9. Tests: `game-archive: A game is read from a file only` through the public function, with no save present.
 
 ## 9. Checks
 
