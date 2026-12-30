@@ -450,6 +450,7 @@ impl Engine {
                 "line break in FEN",
             ));
         }
+        self.abort_search()?;
         self.analysing.store(false, Ordering::Relaxed);
         self.begin(token, fen, false)
     }

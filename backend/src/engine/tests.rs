@@ -1784,3 +1784,19 @@ fn the_analysis_refuses_a_line_break_and_another_thread() {
     });
     assert!(handle.join().unwrap().0);
 }
+
+#[test]
+fn a_second_go_stops_the_search_in_flight() {
+    let (fake, cfg) = Fake::with_stop("true", "echo bestmove a2a3");
+    let mut engine = Engine::start(cfg).unwrap();
+    while !engine.ready() {
+        engine.next_event(Duration::from_millis(20));
+    }
+    let fen = pending_game().fen();
+    engine.go(1, &fen).unwrap();
+    engine.go(2, &fen).unwrap();
+    assert_eq!(engine.next_event(Duration::from_millis(300)), None);
+    let log = fake.log();
+    let from = log.iter().position(|l| l.starts_with("go ")).unwrap();
+    assert_eq!(log[from + 1], "stop", "{log:?}");
+}
