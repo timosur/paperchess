@@ -41,8 +41,9 @@ out.
   marker when the server confirms the end or both clocks could have run out (computed from the observed lock time, time and increment, with a cap, and only when a check cannot confirm the game is running), with a single deadline check against `account/playing` and never while Lichess still lists the game.
 - **Verify first** (tasks section 0): before any sign-in code, a probe on the tablet (milestone
   M0) checks TLS with bundled roots, the clock, name resolution (libc and an own UDP resolver)
-  and whether a phone over Wi-Fi and a computer over USB reach a listener. The own resolver and
-  the sign-in depend on its result.
+  and whether a phone over Wi-Fi reaches a listener. Result 2026-12-30 (reMarkable 2): all three work,
+  so the own resolver is dropped. Sign-in works over Wi-Fi only (board decision 2026-12-30): there is no
+  USB address.
 - **Existing capabilities extended** (added requirements in `engine`, `game-screen`,
   `chessnut-air`, `saved-game`): no local engine while a Lichess game, seek or puzzle is open; a
   `Play on Lichess` button in the start menu and the Lichess screens; the offline game and its save file are never touched
