@@ -160,6 +160,16 @@ check_one_net() { # the guard of package.sh reads the #define lines only
     rm -rf "$d"
 }
 
+# The credit for the opening catalogue (opening-library): the dataset, its address, the commit, the
+# licence and the statement about the texts must all be named in `$1`, a THIRD_PARTY.md or the
+# script that writes it. One failure per missing item.
+check_opening_credit() {
+    for needle in "lichess-org/chess-openings" "https://github.com/lichess-org/chess-openings" \
+        468fab651fdf9d85683f1536b60a90c069b45c32 "CC0 1.0 Universal" "were written for this project"; do
+        grep -qF "$needle" "$1" && pass "$2 names $needle" || fail "$2 lacks $needle (opening catalogue credit)"
+    done
+}
+
 mkdir_tmp() { tmp=$(mktemp -d "${TMPDIR:-/tmp}/paperchess-pkg.XXXXXX"); trap 'rm -rf "$tmp"' EXIT; }
 
 case "$mode" in
@@ -171,6 +181,7 @@ case "$mode" in
     check_png package/icon.png
     check_one_net
     check_elf_checks
+    check_opening_credit scripts/package.sh "scripts/package.sh (writes THIRD_PARTY.md)"
     [ -x backend/entry ] && pass "backend/entry is executable" || fail "backend/entry is not executable"
     head -1 backend/entry | grep -q '^#!/bin/sh$' && pass "backend/entry starts with #!/bin/sh" || fail "backend/entry shebang"
     sh -n backend/entry && pass "backend/entry parses with sh" || fail "sh -n backend/entry"
@@ -249,6 +260,7 @@ stockfish/stockfish'
         "Colin M.L. Burnett" cburnett "https://github.com/lichess-org/lila" 63d3e5025b18497003f2590959d7f00e48ebbd89 "GPL-2.0-or-later"; do
         grep -q "$needle" "$pkg/THIRD_PARTY.md" && pass "THIRD_PARTY.md names $needle" || fail "THIRD_PARTY.md lacks $needle"
     done
+    check_opening_credit "$pkg/THIRD_PARTY.md" "THIRD_PARTY.md"
     cmp -s /usr/share/common-licenses/LGPL-2.1 "$pkg/licenses/LGPL-2.1.txt" && grep -q "GNU LESSER GENERAL PUBLIC LICENSE" "$pkg/licenses/LGPL-2.1.txt" \
         && pass "licenses/LGPL-2.1.txt is the full LGPL-2.1 text" || fail "licenses/LGPL-2.1.txt is missing or not the LGPL-2.1 text"
     grep -qi copyright "$pkg/licenses/glibc-copyright.txt" && pass "licenses/glibc-copyright.txt is present" || fail "licenses/glibc-copyright.txt is missing"
