@@ -484,6 +484,8 @@ redirects, and what the warning looks like, is **(unverified)** → `Manual:` M3
   `Your Lichess sign-in is no longer valid.` with a `Sign in again` button. A running game's marker
   (decision 9) stays; after signing in again the game is found and continued. `expires` is
   checked at start: a past value shows the same text without a request.
+  The expired state is not saved: after a restart the account shows as signed in until the next
+  request fails with `401`.
 - **Sign-out** is a button in the menu, disabled while a game or seek is open. It sends
   `DELETE /api/token` (Bearer) and **always deletes the file**, also when the request fails.
   Failure text: `Signed out on this tablet. Lichess could not be reached to revoke the token: revoke it at lichess.org/account/oauth/token.`
