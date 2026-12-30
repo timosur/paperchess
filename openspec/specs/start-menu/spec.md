@@ -80,7 +80,7 @@ The menu SHALL offer `Screen` and `Chessnut Air` under `Play on`. `Screen` SHALL
 
 ### Requirement: A new game is started from the menu
 
-Under `New game against Stockfish` the menu SHALL offer `White`, `Black` and `Random`, the strengths `1320`, `1500`, `1800`, `2100`, `2500` and `Max`, and `Start`. One colour and one strength SHALL always be chosen. `Start` SHALL begin the game with them and show the game screen.
+Under `New game against Stockfish` the menu SHALL offer `White`, `Black` and `Random`, the strengths `1320`, `1500`, `1800`, `2100`, `2500` and `Max`, and `Start`. One colour and one strength SHALL always be chosen. `Start` SHALL begin the game with them and show the game screen. A game in progress that is replaced SHALL be kept in the archive as `Not finished` (`game-archive`).
 
 #### Scenario: Start a game
 
@@ -100,7 +100,12 @@ Under `New game against Stockfish` the menu SHALL offer `White`, `Black` and `Ra
 #### Scenario: Start while a game is in progress
 
 - **WHEN** a game is in progress and the user taps `Start`
-- **THEN** a dialog asks `Start a new game? The current game will be lost.` with `New game` and `Cancel`, and the saved game changes only on `New game`
+- **THEN** a dialog asks `Start a new game? The current game goes to Recent games.` with `New game` and `Cancel`, and the saved game changes only on `New game`
+
+#### Scenario: The replaced game is in the list
+
+- **WHEN** the user confirms `New game` over a game with 12 moves
+- **THEN** `Recent games` lists that game as `Not finished`
 
 ### Requirement: The last game's choices are preselected
 
@@ -171,3 +176,46 @@ The six strength buttons SHALL be in one row within 1404 px, each at least 120 p
 
 - **WHEN** the menu is rendered at 1404×1872
 - **THEN** the six buttons do not overlap, no label is cut off, and exactly the chosen one is white on black
+
+### Requirement: The menu leads to the opening catalogue
+
+The menu SHALL show the button `Openings` (1260×140 px) below the new game against Stockfish, and below `Play on Lichess` where that button exists. It SHALL open the list of the opening catalogue without a question, also while a game is in progress, and that game SHALL stay saved as it is.
+
+#### Scenario: The Openings button
+
+- **WHEN** the menu is rendered at 1404×1872 and the user taps `Openings`
+- **THEN** the button overlaps nothing, no other part of the menu has moved, and the opening list is shown
+
+#### Scenario: A game in progress
+
+- **WHEN** a game is in progress and the user taps `Openings`
+- **THEN** no dialog is shown, the list is shown, and the saved game is unchanged
+
+#### Scenario: Before the first state
+
+- **WHEN** the frontend is loaded and no state has arrived
+- **THEN** `Openings` is inactive, and tapping it sends nothing
+
+### Requirement: The menu opens the list of recent games
+
+The menu SHALL have a `Recent games` button, shown with and without a saved game, that names the number of archived games (`12 games`, `1 game`, `No games yet`) and opens the list of `game-archive`. It SHALL be at least 120 px wide and 100 px tall, and the menu SHALL still fit 1404×1872 without scrolling or overlap. Before the first state it SHALL do nothing.
+
+#### Scenario: Button with games
+
+- **WHEN** 12 games are archived and the menu is shown
+- **THEN** `Recent games` and `12 games` are shown, and tapping it opens the list
+
+#### Scenario: No games
+
+- **WHEN** nothing is archived
+- **THEN** the button reads `Recent games` and `No games yet`, and tapping it shows `No games yet.`
+
+#### Scenario: Before the first state
+
+- **WHEN** the frontend is loaded and no state has arrived
+- **THEN** tapping `Recent games` sends nothing
+
+#### Scenario: Layout with the new button
+
+- **WHEN** the menu is rendered at 1404×1872 with a game in progress and with none
+- **THEN** all its parts are visible, nothing overlaps, no text is cut off, and no part moves between the two

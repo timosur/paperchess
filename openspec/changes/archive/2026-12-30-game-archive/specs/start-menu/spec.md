@@ -28,12 +28,17 @@ The menu SHALL have a `Recent games` button, shown with and without a saved game
 
 ### Requirement: A new game is started from the menu
 
-Under `New game against Stockfish` the menu SHALL offer `White`, `Black` and `Random`, the strengths `Gentle`, `Easy`, `Normal`, `Strong` and `Max`, and `Start`. One colour and one strength SHALL always be chosen. `Start` SHALL begin the game with them and show the game screen. A game in progress that is replaced SHALL be kept in the archive as `Not finished` (`game-archive`).
+Under `New game against Stockfish` the menu SHALL offer `White`, `Black` and `Random`, the strengths `1320`, `1500`, `1800`, `2100`, `2500` and `Max`, and `Start`. One colour and one strength SHALL always be chosen. `Start` SHALL begin the game with them and show the game screen. A game in progress that is replaced SHALL be kept in the archive as `Not finished` (`game-archive`).
 
 #### Scenario: Start a game
 
-- **WHEN** the user chooses `Black` and `Strong` and taps `Start`, with no game in progress
-- **THEN** a game against Stockfish at `Strong` begins with the user as Black, and the game screen is shown
+- **WHEN** the user chooses `Black` and `2100` and taps `Start`, with no game in progress
+- **THEN** a game against Stockfish at `2100` begins with the user as Black, and the game screen is shown
+
+#### Scenario: The weakest and the strongest
+
+- **WHEN** the user chooses `1320` and taps `Start`, and later chooses `Max` and taps `Start`
+- **THEN** the games begin at those strengths and the header names `1320` and `Max`
 
 #### Scenario: Random colour
 
