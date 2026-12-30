@@ -64,10 +64,10 @@ pub enum Source {
 
 /// One candidate for [`choose`]: what the choice needs to know about a puzzle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Candidate {
-    pub id: &'static str,
+pub struct Candidate<'a> {
+    pub id: &'a str,
     pub rating: u16,
-    pub themes: &'static [Theme],
+    pub themes: &'a [Theme],
     /// The puzzle is valid in its position (checked when chosen; an invalid one is skipped).
     pub valid: bool,
 }
@@ -82,17 +82,17 @@ pub const RECENT: usize = 20;
 /// chosen id. For `Source::Mine`, difficulty and theme are not used and the order is
 /// not-tried first (newest first — the caller passes the candidates newest first), then
 /// failed, then solved.
-pub fn choose(
+pub fn choose<'a>(
     source: Source,
     difficulty: Difficulty,
     theme: ThemeChoice,
-    candidates: &[Candidate],
+    candidates: &[Candidate<'a>],
     marks: &dyn Fn(&str) -> Option<Mark>,
-    recent: &mut Vec<&'static str>,
+    recent: &mut Vec<String>,
     rng: &mut dyn Rng,
-) -> Option<Candidate> {
+) -> Option<Candidate<'a>> {
     // A candidate is only shown when it is valid (a puzzle that fails when chosen is skipped).
-    let matching: Vec<Candidate> = candidates
+    let matching: Vec<Candidate<'a>> = candidates
         .iter()
         .copied()
         .filter(|c| c.valid)
@@ -117,25 +117,25 @@ pub fn choose(
         None => 0,
     };
     for class in [0u8, 1, 2] {
-        let pool: Vec<Candidate> = matching
+        let pool: Vec<Candidate<'a>> = matching
             .iter()
             .copied()
             .filter(|c| class_of(c) == class)
-            .filter(|c| !recent.contains(&c.id))
+            .filter(|c| !recent.iter().any(|r| r == c.id))
             .collect();
         let pool = if pool.is_empty() {
             // Every candidate of this class was shown recently: show one anyway rather than
             // nothing, keeping the class order.
-            let all: Vec<Candidate> = matching
+            let all: Vec<Candidate<'a>> = matching
                 .iter()
                 .copied()
                 .filter(|c| class_of(c) == class)
                 .collect();
             // …but never the one shown last, when there is another.
-            let others: Vec<Candidate> = all
+            let others: Vec<Candidate<'a>> = all
                 .iter()
                 .copied()
-                .filter(|c| recent.first() != Some(&c.id))
+                .filter(|c| recent.first().map(String::as_str) != Some(c.id))
                 .collect();
             if others.is_empty() {
                 all
@@ -147,7 +147,7 @@ pub fn choose(
         };
         if !pool.is_empty() {
             let pick = pool[rng.below(pool.len()) as usize];
-            recent.insert(0, pick.id);
+            recent.insert(0, pick.id.to_string());
             recent.truncate(RECENT);
             return Some(pick);
         }

@@ -18,7 +18,7 @@ const FORK: &[Theme] = &[Theme::Fork];
 const PIN: &[Theme] = &[Theme::Pin];
 const BOTH: &[Theme] = &[Theme::Fork, Theme::Pin];
 
-fn c(id: &'static str, rating: u16, themes: &'static [Theme]) -> Candidate {
+fn c(id: &'static str, rating: u16, themes: &'static [Theme]) -> Candidate<'static> {
     Candidate {
         id,
         rating,
@@ -32,11 +32,11 @@ fn none(_: &str) -> Option<Mark> {
 }
 
 fn pick(
-    cands: &[Candidate],
+    cands: &[Candidate<'static>],
     d: Difficulty,
     t: ThemeChoice,
     marks: &dyn Fn(&str) -> Option<Mark>,
-    recent: &mut Vec<&'static str>,
+    recent: &mut Vec<String>,
 ) -> Option<&'static str> {
     choose(
         Source::Bundled,
