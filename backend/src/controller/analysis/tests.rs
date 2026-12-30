@@ -1237,3 +1237,32 @@ fn a_failed_write_is_not_reported_for_another_game() {
     cmd(&mut c, json!({"cmd": "openGame", "id": other.id}));
     assert_eq!(c.state()["notice"], "");
 }
+
+fn saved_positions(dir: &Dir, entry: &Entry) -> usize {
+    let path = dir.0.join("analysis").join(format!("{}.json", entry.id));
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|v| v["positions"].as_array().map(Vec::len))
+        .unwrap_or(0)
+}
+
+#[test]
+fn the_result_is_written_after_every_ten_positions_and_at_shutdown() {
+    let dir = Dir::new();
+    let entry = archive_game(&dir, Color::White, &fixture_game());
+    write_answers(&dir, &entry, &[]);
+    let mut c = open(&dir, &entry);
+    cmd(&mut c, json!({"cmd": "analyse"}));
+    let done = |c: &Controller| c.state()["analysis"]["done"].as_u64().unwrap() as usize;
+    pump(&mut c, |c| done(c) == 9);
+    assert_eq!(saved_positions(&dir, &entry), 0, "nothing before ten");
+    pump(&mut c, |c| done(c) == 13);
+    assert_eq!(
+        saved_positions(&dir, &entry),
+        10,
+        "what a killed backend leaves"
+    );
+    c.shutdown();
+    assert_eq!(saved_positions(&dir, &entry), 13);
+}
