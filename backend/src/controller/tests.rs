@@ -488,10 +488,11 @@ fn the_state_has_every_field_of_the_schema() {
         "gameOver",
         "check",
         "screen",
+        "lichess",
     ] {
         assert!(keys.contains(&k), "missing {k}");
     }
-    assert_eq!(keys.len(), 22);
+    assert_eq!(keys.len(), 23);
     assert!(!keys.contains(&"dirty"));
 }
 

@@ -28,7 +28,7 @@ fn find_helper() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-//! Build the helper (a no-op when it is current): `cargo test --test lichess_leak` does not build
+/// Build the helper (a no-op when it is current): `cargo test --test lichess_leak` does not build
 /// examples, and a stale one would test old code.
 fn helper() -> PathBuf {
     let status = Command::new(env!("CARGO"))
