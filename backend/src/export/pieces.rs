@@ -59,6 +59,7 @@ pub enum Seg {
 /// Draw a piece with its box's top-left corner at `(x, y_top)` in PDF coordinates (y up), the
 /// box `size` points wide. Every shape is one `q … Q` block.
 pub fn draw(c: &mut Content, color: Color, role: Role, x: f32, y_top: f32, size: f32) {
+    c.comment(&format!("piece {}{}", color.char(), role.upper_char()));
     let scale = size / BOX;
     for shape in shapes(color, role) {
         let Ok(segs) = parse_path(shape.d) else {

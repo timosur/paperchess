@@ -9,6 +9,7 @@
 //! folder is a parameter (a temporary one in tests) and the file names are built here from
 //! fixed parts, so no outside text reaches a path.
 
+pub mod board;
 pub mod files;
 pub mod pdf;
 pub mod pgn;

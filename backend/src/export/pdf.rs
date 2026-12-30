@@ -238,6 +238,16 @@ impl Content {
         });
     }
 
+    /// A comment line (`% …`), so the tests can count what was drawn. Anything that is not
+    /// printable ASCII is dropped.
+    pub fn comment(&mut self, s: &str) {
+        let clean: String = s
+            .chars()
+            .filter(|c| c.is_ascii_graphic() || *c == ' ')
+            .collect();
+        self.write(&format!("% {clean}\n"));
+    }
+
     pub fn move_to(&mut self, x: f32, y: f32) {
         self.write(&format!("{} {} m\n", num(x), num(y)));
     }
