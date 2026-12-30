@@ -3275,6 +3275,9 @@ fn a_game_resigned_before_its_first_move_shows_the_result_in_the_viewer() {
     open_list(&mut c);
     open_game(&mut c, &entry.id);
     let s = c.state();
-    assert_eq!(s["view"], json!({"kind": "archive", "ply": 0, "plies": 0}));
+    assert_eq!(
+        s["view"],
+        json!({"kind": "archive", "mode": "viewer", "ply": 0, "plies": 0})
+    );
     assert_eq!(s["status"], texts::RESIGNED);
 }
