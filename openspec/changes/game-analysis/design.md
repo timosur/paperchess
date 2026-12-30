@@ -220,3 +220,11 @@ All texts are in `texts.rs` and `Texts.js`: `Analyse`, `Stop`, `Mistakes`, `List
 - **`Stop`.** The engine gets `stop` and stays until it has answered (or the 2 s grace of round 2 has passed), then goes; leaving the viewer and shutdown kill it at once.
 - **Orphans** are removed at start and after every write of the archive (which prunes), never when the archive could not be read.
 - **Not tested at controller level:** the 20 s hang (the limit is not injectable through `Settings`; the engine-level test covers it) and a real `serve` loop (the controller methods are driven directly, as the other controller tests do).
+
+## Notes from the implementation (round 4, the viewer)
+
+- **`analysis.markIndex`** (a whole number in Mistakes mode once a mark was opened, else null) is new in the state: `Previous` and `Next` go from the mark opened last, also after the user stepped away from its ply, so the frontend needs it to draw them inactive at the ends. Test: `black_as_the_user_gets_marks_on_black_moves_with_a_black_move_number`.
+- **The button reads `Mistakes`** for `done` and for `partial` with at least one mark, as decided; `stopped` and `failed` read `Analyse` (the notice says `Tap Analyse to go on`), so the marks of a stopped run are reached once it is finished. The button is also drawn inactive when the state has no `analysis` block.
+- **The arrow head is two bars** from the tip (a chevron), not a filled triangle: a triangle made from a clipped, turned square is not drawn right in a turned item (seen in an offscreen render), and `QtQuick.Shapes`/`Canvas` may be missing from the tablet's Qt. The played move is a hollow double-line shaft with thin bars, the better one a thick solid shaft with thick bars. The look on the tablet is manual check M2/M3.
+- **The dirty set of an arrow** is the rectangle of its two squares (old and new arrows both), added to the squares whose piece or mark changed; a flipped board redraws all squares as before. `Board.snapshot` has two more fields, `arrows` and `bar`, and the `buttons` key of the row now includes the analysis button and the ends of the marks.
+- **`State.js` allows `?` and `!` in a SAN** (up to 14 characters) so that `Qxf7??` is not replaced by `?`.

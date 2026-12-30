@@ -21,7 +21,7 @@ Rectangle {
         id: backend
     }
 
-    // The backend names the screen: `menu` (also before the first state), `recent`, `offline`, `review`, `openings` or `opening`.
+    // The backend names the screen: `menu` (also before the first state), `recent`, `offline`, `review`, `marks`, `openings` or `opening`.
     MenuScreen {
         id: menuScreen
 
@@ -38,6 +38,12 @@ Rectangle {
     GameScreen {
         anchors.fill: parent
         visible: backend.state !== null && (backend.state.screen === "offline" || backend.state.screen === "review")
+        backend: backend
+    }
+
+    // The list of the marked moves of an archived game.
+    MarksScreen {
+        anchors.fill: parent
         backend: backend
     }
 
