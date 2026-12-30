@@ -92,7 +92,7 @@ impl Session {
 
     /// The loop has to look at the engine soon.
     pub(super) fn busy(&self) -> bool {
-        self.searching.is_some() || self.engine.as_ref().is_some_and(Engine::stopping)
+        self.running() || self.engine.as_ref().is_some_and(Engine::stopping)
     }
 
     pub(super) fn due_in(&self) -> Option<std::time::Duration> {

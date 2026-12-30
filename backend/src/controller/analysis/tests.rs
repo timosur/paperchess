@@ -1207,3 +1207,18 @@ fn the_data_for_a_puzzle_is_in_the_marks() {
     }
     assert_ne!(m["bestUci"], m["playedUci"]);
 }
+
+#[test]
+fn the_loop_does_not_idle_between_two_positions() {
+    let dir = Dir::new();
+    let entry = archive_game(&dir, Color::White, &ucis(&GAME6));
+    write_answers(&dir, &entry, &[]);
+    let mut c = open(&dir, &entry);
+    cmd(&mut c, json!({"cmd": "analyse"}));
+    pump(&mut c, |c| c.state()["analysis"]["done"] == 1);
+    assert!(
+        c.analysis.searching.is_none(),
+        "the next go is still to come"
+    );
+    assert!(c.wait() <= super::SEARCH_WAIT, "{:?}", c.wait());
+}
