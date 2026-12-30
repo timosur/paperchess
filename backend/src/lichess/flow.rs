@@ -240,13 +240,16 @@ impl Flow {
 
     // ---- sign-out ----
 
-    /// `Sign out`: the file is deleted first, whatever happens next; the revoke request goes
-    /// when there is a handle and a token. Returns whether a request is on its way.
+    /// `Sign out`: the file is deleted first. When that fails nothing else happens (no revoke, the
+    /// account stays) and the status asks to try again. Otherwise the revoke request goes when
+    /// there is a handle and a token. Returns whether a request is on its way.
     pub fn sign_out(&mut self, net: Option<&Net>) -> bool {
-        let old = std::mem::replace(&mut self.account, Account::Out);
         if token::delete(&self.dir).is_err() {
             eprintln!("paperchess: the token file could not be deleted");
+            self.status = texts::COULD_NOT_SIGN_OUT.to_string();
+            return false;
         }
+        let old = std::mem::replace(&mut self.account, Account::Out);
         self.name_request = None;
         let Account::In { stored, .. } = old else {
             // Expired or already out: there is nothing to revoke.

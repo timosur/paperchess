@@ -93,6 +93,7 @@ pub const SIGNED_IN: &str = "Signed in.";
 
 pub const SIGNED_OUT: &str = "Signed out.";
 pub const SIGNED_OUT_NOT_REVOKED: &str = "Signed out on this tablet. Lichess could not be reached to revoke the token: revoke it at lichess.org/account/oauth/token.";
+pub const COULD_NOT_SIGN_OUT: &str = "Could not sign out. Try again.";
 pub const TOKEN_INVALID: &str = "Your Lichess sign-in is no longer valid.";
 pub const LICHESS_MENU_SIGNED_OUT: &str =
     "Sign in to play on Lichess. Offline play does not need an account.";

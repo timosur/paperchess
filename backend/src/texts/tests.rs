@@ -137,6 +137,7 @@ fn the_lichess_texts_are_the_spec_strings() {
         SIGNED_OUT_NOT_REVOKED,
         "Signed out on this tablet. Lichess could not be reached to revoke the token: revoke it at lichess.org/account/oauth/token."
     );
+    assert_eq!(COULD_NOT_SIGN_OUT, "Could not sign out. Try again.");
     assert_eq!(TOKEN_INVALID, "Your Lichess sign-in is no longer valid.");
     assert_eq!(
         LICHESS_MENU_SIGNED_OUT,

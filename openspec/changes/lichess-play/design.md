@@ -487,6 +487,8 @@ redirects, and what the warning looks like, is **(unverified)** → `Manual:` M3
 - **Sign-out** is a button in the menu, disabled while a game or seek is open. It sends
   `DELETE /api/token` (Bearer) and **always deletes the file**, also when the request fails.
   Failure text: `Signed out on this tablet. Lichess could not be reached to revoke the token: revoke it at lichess.org/account/oauth/token.`
+  If the token file cannot be deleted, nothing else happens: no `DELETE /api/token`, the account
+  stays signed in, and the status reads `Could not sign out. Try again.`
   Success: `Signed out.` After sign-out no stream or thread remains and no connection is opened
   until the next sign-in.
 

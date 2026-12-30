@@ -218,6 +218,12 @@ running.
 - **THEN** the token file is still deleted and the menu shows
   `Signed out on this tablet. Lichess could not be reached to revoke the token: revoke it at lichess.org/account/oauth/token.`
 
+#### Scenario: Sign-out with a token file that cannot be deleted
+
+- **WHEN** the token file cannot be deleted
+- **THEN** no `DELETE /api/token` is sent, the account stays signed in and the menu shows
+  `Could not sign out. Try again.`
+
 #### Scenario: Sign-out during a game
 
 - **WHEN** a game is open

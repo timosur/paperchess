@@ -196,6 +196,35 @@ fn sign_out_without_a_connection() {
     }
 }
 
+/// lichess-auth: A token file that cannot be deleted keeps the account and revokes nothing.
+#[test]
+fn sign_out_with_an_undeletable_token_file_changes_nothing() {
+    let rig = Rig::new("out-undeletable");
+    rig.sign_in_file("lip_OLD", far_future());
+    rig.fake.on(
+        "GET",
+        "/api/account",
+        Reply::json("{\"username\":\"Alice\"}"),
+    );
+    rig.fake.on("DELETE", "/api/token", Reply::status(204));
+    let mut c = rig.start();
+    send(&mut c, json!({"cmd": "lichess"}));
+    until(&mut c, "the name", |s| lichess(s)["name"] == "Alice");
+    // A directory where the file was: removing it as a file fails.
+    fs::remove_file(rig.file()).expect("remove");
+    fs::create_dir(rig.file()).expect("dir in its place");
+
+    send(&mut c, json!({"cmd": "signOut"}));
+    let state = until(&mut c, "the failure text", |s| {
+        lichess(s)["status"] == "Could not sign out. Try again."
+    });
+    assert_eq!(lichess(&state)["account"], "in");
+    assert_eq!(lichess(&state)["name"], "Alice");
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(rig.fake.requests_for("/api/token").is_empty());
+    c.shutdown();
+}
+
 /// lichess-auth: The token expired — the same text, and not one request.
 #[test]
 fn the_token_expired() {
