@@ -14,8 +14,12 @@ Rectangle {
     // The last state message, or null before the first one: then the buttons do nothing.
     readonly property var gameState: backend && backend.state ? backend.state : null
     readonly property bool ready: gameState !== null
-    // The menu is shown for every screen but the game's, and before the first state.
-    readonly property bool open: gameState === null || gameState.screen !== "offline"
+    // The menu is shown for every screen but the game's and the Lichess ones, and before the first state.
+    readonly property bool open: gameState === null || [
+        "offline",
+        "lichessMenu",
+        "signIn"
+    ].indexOf(gameState.screen) < 0
     readonly property bool gameOver: ready && gameState.gameOver === true
     readonly property bool inProgress: ready && gameState.gameInProgress === true
     readonly property bool hasGame: inProgress || gameOver
@@ -233,6 +237,20 @@ Rectangle {
             else
                 menu.startGame();
         }
+    }
+
+    // Opens the Lichess menu, also while a game is in progress (it stays saved as it is).
+    ScreenButton {
+        objectName: "menu-lichess"
+        x: 72
+        y: 1450
+        width: 1260
+        height: 160
+        active: menu.ready
+        label: Texts.menuPlayOnLichess
+        onClicked: menu.send({
+                "cmd": "lichess"
+            })
     }
 
     ConfirmDialog {

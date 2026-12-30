@@ -346,7 +346,7 @@ TestCase {
     // Spec scenario "Layout": every part is there at 1404×1872, nothing overlaps or is cut off,
     // and no part moves between a game in progress and none.
     function test_layout_with_and_without_a_game() {
-        const names = ["menuTitle", "menu-continue", "menuHeadingPlayOn", "menu-screen", "menu-board", "menuNotice", "menuHeadingNewGame", "choice-white", "choice-black", "choice-random", "level-Gentle", "level-Easy", "level-Normal", "level-Strong", "level-Max", "menu-start"];
+        const names = ["menuTitle", "menu-continue", "menuHeadingPlayOn", "menu-screen", "menu-board", "menuNotice", "menuHeadingNewGame", "choice-white", "choice-black", "choice-random", "level-Gentle", "level-Easy", "level-Normal", "level-Strong", "level-Max", "menu-start", "menu-lichess"];
         const boxes = {};
         for (const state of [H.state(playing), H.state({})]) {
             const menu = makeMenu(Object.assign({}, state, {
