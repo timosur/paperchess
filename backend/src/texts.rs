@@ -90,6 +90,13 @@ pub const SIGNIN_NOTHING_REACHED: &str = "Nothing has reached the tablet yet. Yo
 pub const SIGNIN_UNREACHABLE: &str = "Could not reach Lichess. Check the Wi-Fi and try again.";
 pub const SIGNED_IN: &str = "Signed in.";
 
+pub const SIGNED_OUT: &str = "Signed out.";
+pub const SIGNED_OUT_NOT_REVOKED: &str = "Signed out on this tablet. Lichess could not be reached to revoke the token: revoke it at lichess.org/account/oauth/token.";
+pub const TOKEN_INVALID: &str = "Your Lichess sign-in is no longer valid.";
+pub const LICHESS_MENU_SIGNED_OUT: &str =
+    "Sign in to play on Lichess. Offline play does not need an account.";
+pub const NO_CONNECTION: &str = "No connection to Lichess.";
+
 /// `Signed in as Alice`
 pub fn signed_in_as(name: &str) -> String {
     format!("Signed in as {name}")

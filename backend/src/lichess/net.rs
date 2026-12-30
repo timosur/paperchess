@@ -16,9 +16,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use super::auth::AuthEvent;
 use super::backoff::{random_unit, Backoff};
 use super::client::{ApiPath, Base, Client, NetError, Reply, Token};
 use super::ndjson::Item;
+use super::token::{SignInError, SignedIn};
 use super::LichessTimings;
 
 /// At most this many events wait in the inbox.
@@ -80,6 +82,13 @@ pub enum NetEvent {
     Response {
         id: u64,
         result: Result<Reply, NetError>,
+    },
+    /// An event of the sign-in listener; `session` is the number the controller gave that sign-in.
+    Auth { session: u64, event: AuthEvent },
+    /// The token exchange of that sign-in ended (it runs off the loop thread).
+    SignedIn {
+        session: u64,
+        result: Result<SignedIn, SignInError>,
     },
 }
 
@@ -170,6 +179,20 @@ impl Outbox {
     }
 }
 
+/// See [`Net::sender`].
+#[derive(Clone)]
+pub struct EventSender {
+    out: Outbox,
+    stop: Arc<AtomicBool>,
+}
+
+impl EventSender {
+    /// False when the event was dropped (stopped, or the handle is gone).
+    pub fn send(&self, event: NetEvent) -> bool {
+        self.out.send(event, 0, &self.stop)
+    }
+}
+
 // ---- one-shot requests ----
 
 /// Which request goes first: the moves of the game before draw offers, resigns and aborts, and
@@ -185,6 +208,8 @@ pub enum Priority {
 pub enum Method {
     Get,
     PostForm(Vec<(String, String)>),
+    /// `DELETE` (revoking the token).
+    Delete,
 }
 
 // A form can hold a code or a verifier: only its field names are printed.
@@ -192,6 +217,7 @@ impl std::fmt::Debug for Method {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Method::Get => f.write_str("Get"),
+            Method::Delete => f.write_str("Delete"),
             Method::PostForm(form) => {
                 let names: Vec<&str> = form.iter().map(|(k, _)| k.as_str()).collect();
                 write!(f, "PostForm({names:?})")
@@ -430,7 +456,7 @@ impl Net {
             NetEvent::Stream { kind, gen, .. } => {
                 self.slots.get(kind).is_some_and(|s| s.gen == *gen)
             }
-            NetEvent::Response { .. } => true,
+            NetEvent::Response { .. } | NetEvent::Auth { .. } | NetEvent::SignedIn { .. } => true,
         }
     }
 
@@ -440,6 +466,15 @@ impl Net {
         while unsafe { libc::read(self.wake_rx.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) }
             > 0
         {}
+    }
+
+    /// A handle for a thread of ours (the sign-in listener, the token exchange) to hand events to
+    /// the loop. `stop` ends a wait on a full inbox.
+    pub fn sender(&self, stop: Arc<AtomicBool>) -> EventSender {
+        EventSender {
+            out: self.out.clone(),
+            stop,
+        }
     }
 
     /// Put an event into the inbox as if a thread had sent it (tests of stale events).
@@ -589,6 +624,7 @@ fn run_api(client: &Client, api: &ApiQueue, out: &Outbox) {
         } = pending.request;
         let result = match &method {
             Method::Get => client.get(&path, token.as_ref()),
+            Method::Delete => client.delete(&path, token.as_ref()),
             Method::PostForm(form) => {
                 let form: Vec<(&str, &str)> =
                     form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();

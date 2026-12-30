@@ -47,6 +47,7 @@ fn settings(dir: &Dir) -> Settings {
         board_wait: Duration::from_secs(60),
         lichess_url: crate::lichess::DEFAULT_URL.to_string(),
         lichess: crate::lichess::LichessTimings::default(),
+        sign_in: Default::default(),
     }
 }
 

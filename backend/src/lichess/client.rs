@@ -317,6 +317,7 @@ impl Reply {
 enum Method {
     Get,
     Post,
+    Delete,
 }
 
 pub struct Client {
@@ -385,6 +386,12 @@ impl Client {
         read_reply(resp, status, retry)
     }
 
+    /// `DELETE path` (revoking the token), the reply body read up to [`MAX_BODY_BYTES`].
+    pub fn delete(&self, path: &ApiPath, token: Option<&Token>) -> Result<Reply, NetError> {
+        let (resp, status, retry) = self.send(&self.one_shot, Method::Delete, path, token, None)?;
+        read_reply(resp, status, retry)
+    }
+
     /// `POST path` with a form body, the reply body read up to [`MAX_BODY_BYTES`].
     pub fn post_form(
         &self,
@@ -436,6 +443,13 @@ impl Client {
         let result = match method {
             Method::Get => {
                 let mut req = agent.get(&url);
+                if let Some(t) = token {
+                    req = req.header("Authorization", t.header());
+                }
+                req.call()
+            }
+            Method::Delete => {
+                let mut req = agent.delete(&url);
                 if let Some(t) = token {
                     req = req.header("Authorization", t.header());
                 }

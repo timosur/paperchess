@@ -33,6 +33,7 @@ use crate::engine::{
 };
 use crate::game::{EngineState, Game, Status};
 use crate::lichess::client::NetError;
+use crate::lichess::flow::{Flow, SignInSettings};
 use crate::lichess::net::{Net, NetEvent, EVENTS_PER_TURN};
 use crate::lichess::LichessTimings;
 use crate::save::{self, Loaded};
@@ -100,6 +101,8 @@ pub struct Settings {
     /// [`crate::lichess::url_from_override`].
     pub lichess_url: String,
     pub lichess: LichessTimings,
+    /// How the sign-in listens and what it shows.
+    pub sign_in: SignInSettings,
 }
 
 impl Settings {
@@ -128,6 +131,7 @@ impl Settings {
                 std::env::var(crate::lichess::URL_ENV).ok().as_deref(),
             ),
             lichess: LichessTimings::default(),
+            sign_in: SignInSettings::default(),
         }
     }
 }
@@ -154,6 +158,10 @@ fn packaged_engine(backend_dir: &std::path::Path) -> Option<PathBuf> {
 enum Screen {
     Menu,
     Offline,
+    /// The Lichess menu: sign in, sign out (sections 3 and later of `lichess-play`).
+    LichessMenu,
+    /// The sign-in screen with the QR code.
+    SignIn,
 }
 
 pub struct Controller {
@@ -189,6 +197,10 @@ pub struct Controller {
     net: Option<Net>,
     /// How many handles were ever created (tests read it to show that nothing starts early).
     nets_created: usize,
+    /// The account side of the Lichess screens.
+    flow: Flow,
+    /// An event of the network changed what the screens show; `serve` sends a state.
+    net_changed: bool,
 }
 
 /// The connection as `watch_board` last saw it.
@@ -235,6 +247,11 @@ impl Controller {
             Loaded::Restored { game, message } => (game, message),
             Loaded::NewGame { message } => (save::default_game(), message),
         };
+        let flow = Flow::load(
+            settings.data_dir.clone(),
+            settings.lichess,
+            settings.sign_in.clone(),
+        );
         let mut c = Controller {
             settings,
             game,
@@ -252,6 +269,8 @@ impl Controller {
             board_notice: None,
             net: None,
             nets_created: 0,
+            flow,
+            net_changed: false,
         };
         // The crash-after-the-user's-move case: the engine's turn after a restore.
         c.settle();
@@ -383,7 +402,14 @@ impl Controller {
             "state" => {}
             "move" => self.user_move(text("from"), text("to"), text("promotion")),
             "promote" => self.promote(text("piece")),
-            "menu" => self.screen = Screen::Menu,
+            "menu" if matches!(self.screen, Screen::Menu | Screen::Offline) => {
+                self.screen = Screen::Menu;
+            }
+            "lichess" => self.open_lichess(),
+            "lichessBack" if self.screen == Screen::LichessMenu => self.screen = Screen::Menu,
+            "signIn" => self.sign_in(),
+            "signInCancel" => self.sign_in_cancel(),
+            "signOut" => self.sign_out(),
             "continueGame" => self.continue_game(),
             "newGame" => self.new_game(text("colour"), command.get("strength")),
             "takeBack" => self.take_back(),
@@ -402,6 +428,7 @@ impl Controller {
             "disconnectBoard" => self.disconnect_board(),
             other => eprintln!("paperchess: ignored the unknown command {:?}", short(other)),
         }
+        self.release_net();
         self.watch_board();
     }
 
@@ -711,6 +738,71 @@ impl Controller {
         self.net.as_ref()
     }
 
+    /// `Play on Lichess`: the Lichess menu. A signed-out menu opens nothing; a signed-in one
+    /// asks for the name when it has none.
+    fn open_lichess(&mut self) {
+        if self.screen != Screen::Menu {
+            return;
+        }
+        self.screen = Screen::LichessMenu;
+        self.flow.menu_opened();
+        if let Some(token) = self.flow.name_wanted() {
+            if self.ensure_net().is_ok() {
+                if let Some(net) = self.net.as_ref() {
+                    self.flow.ask_name(net, token);
+                }
+            }
+        }
+    }
+
+    /// `Sign in to Lichess`, `Sign in again` or `Try again`: the listener and the QR code. The
+    /// network handle is made here, and nothing connects to Lichess before the callback.
+    fn sign_in(&mut self) {
+        let from_menu = self.screen == Screen::LichessMenu && !self.flow.is_signed_in();
+        let again = self.screen == Screen::SignIn && self.flow.sign_in_failed();
+        if !(from_menu || again) {
+            return;
+        }
+        self.screen = Screen::SignIn;
+        let origin = self.settings.lichess_url.clone();
+        if self.ensure_net().is_err() {
+            self.flow.sign_in_unavailable();
+        } else if let Some(net) = self.net.as_ref() {
+            self.flow.start_sign_in(net, &origin);
+        }
+    }
+
+    /// `Cancel` on the sign-in screen (refused while the code is being exchanged).
+    fn sign_in_cancel(&mut self) {
+        if self.screen == Screen::SignIn && self.flow.cancel_sign_in() {
+            self.screen = Screen::LichessMenu;
+        }
+    }
+
+    /// `Sign out` in the Lichess menu: the file goes at once, the revoke request after it.
+    fn sign_out(&mut self) {
+        if self.screen != Screen::LichessMenu || !self.flow.can_sign_out() {
+            return;
+        }
+        if self.flow.is_signed_in() && self.ensure_net().is_ok() {
+            self.flow.sign_out(self.net.as_ref());
+        } else {
+            self.flow.sign_out(None);
+        }
+    }
+
+    /// Drop the network handle when nothing needs it: no sign-in in progress, no request on its
+    /// way, no stream. The threads end with it.
+    fn release_net(&mut self) {
+        let idle = self
+            .net
+            .as_ref()
+            .is_some_and(|n| n.active_streams().is_empty());
+        if idle && !self.flow.busy() {
+            self.net = None;
+        }
+    }
+
     /// The inbox's wake descriptor for the loop's `poll`, when a handle exists.
     pub fn net_fd(&self) -> Option<std::os::fd::RawFd> {
         self.net.as_ref().map(Net::wake_fd)
@@ -720,10 +812,37 @@ impl Controller {
     /// rest wait for the next turn, so the socket, the signals and the board are looked at
     /// between). Nothing routes them yet: the sign-in and the games (sections 3 and 4) do.
     pub fn poll_net(&mut self) -> Vec<NetEvent> {
-        self.net
-            .as_mut()
-            .map(|n| n.drain(EVENTS_PER_TURN))
-            .unwrap_or_default()
+        let Some(net) = self.net.as_mut() else {
+            return Vec::new();
+        };
+        let mut left = Vec::new();
+        for event in net.drain(EVENTS_PER_TURN) {
+            let handled = matches!(
+                event,
+                NetEvent::Auth { .. } | NetEvent::SignedIn { .. } | NetEvent::Response { .. }
+            );
+            if !handled {
+                left.push(event);
+                continue;
+            }
+            let reaction = self.flow.on_event(net, event);
+            self.net_changed |= reaction.changed;
+            if reaction.to_menu {
+                self.screen = Screen::LichessMenu;
+            }
+            if reaction.unauthorized {
+                for kind in net.active_streams() {
+                    net.stop_stream(kind);
+                }
+            }
+        }
+        self.release_net();
+        left
+    }
+
+    /// The network changed what a screen shows since the last call.
+    pub fn take_net_changed(&mut self) -> bool {
+        std::mem::take(&mut self.net_changed)
     }
 
     /// The board device's descriptor for the loop's `poll`, when one is open.
@@ -876,6 +995,13 @@ impl Controller {
             "screen": match self.screen {
                 Screen::Menu => "menu",
                 Screen::Offline => "offline",
+                Screen::LichessMenu => "lichessMenu",
+                Screen::SignIn => "signIn",
+            },
+            "lichess": match self.screen {
+                Screen::LichessMenu => self.flow.menu_state(),
+                Screen::SignIn => self.flow.sign_in_state(),
+                Screen::Menu | Screen::Offline => Value::Null,
             },
             "fen": g.fen(),
             "orientation": side(g.orientation()),
@@ -1083,8 +1209,9 @@ pub fn serve(
         }
         send |= controller.poll_engine();
         send |= controller.poll_board();
-        // Sections 3 and 4 route these; until a handle exists the list is always empty.
+        // The account events are handled in `poll_net`; the games' (section 4) will be too.
         drop(controller.poll_net());
+        send |= controller.take_net_changed();
         if send && send_state(endpoint, controller).is_err() {
             return ExitCode::SUCCESS;
         }
