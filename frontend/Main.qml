@@ -21,7 +21,7 @@ Rectangle {
         id: backend
     }
 
-    // The backend names the screen; the menu shows for anything else and before the first state.
+    // The backend names the screen: `menu` (also before the first state), `recent`, `offline` or `review`.
     MenuScreen {
         id: menuScreen
 
@@ -29,9 +29,15 @@ Rectangle {
         backend: backend
     }
 
+    RecentScreen {
+        anchors.fill: parent
+        backend: backend
+    }
+
+    // The game, and an archived game in the viewer, which draws the same board.
     GameScreen {
         anchors.fill: parent
-        visible: !menuScreen.open
+        visible: backend.state !== null && (backend.state.screen === "offline" || backend.state.screen === "review")
         backend: backend
     }
 }

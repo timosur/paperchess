@@ -85,6 +85,45 @@ TestCase {
         verify(!H.find(main, "statusLine").visible);
     }
 
+    // The list is its own screen, and the viewer shows on the game screen.
+    function test_the_list_and_the_viewer_have_their_screens() {
+        const main = createTemporaryObject(mainComponent, testCase);
+        const backend = main.children[0];
+        const menu = H.find(main, "menu-start");
+        const list = H.find(main, "recent-menu");
+        const game = H.find(main, "statusLine");
+        backend.state = H.state({
+            "screen": "recent",
+            "recent": {
+                "count": 0,
+                "page": 1,
+                "pages": 1,
+                "unreadable": false,
+                "rows": []
+            }
+        });
+        verify(list.visible);
+        verify(!menu.visible);
+        verify(!game.visible);
+        backend.state = H.state({
+            "screen": "review",
+            "view": {
+                "kind": "archive",
+                "ply": 0,
+                "plies": 0
+            }
+        });
+        verify(game.visible);
+        verify(!list.visible);
+        verify(!menu.visible);
+        backend.state = H.state({
+            "screen": "menu"
+        });
+        verify(menu.visible);
+        verify(!game.visible);
+        verify(!list.visible);
+    }
+
     // Spec scenario "Continue"
     function test_continue_names_the_game_and_opens_it() {
         const menu = makeMenu(H.state(playing));
@@ -207,8 +246,8 @@ TestCase {
         verify(screen.visible);
         verify(screen.chosen);
         compare(screen.x, 72);
-        compare(screen.y, 500);
-        compare(H.find(menu, "menu-start").y, 1170);
+        compare(screen.y, 630);
+        compare(H.find(menu, "menu-start").y, 1300);
     }
 
     // Spec scenario "Start a game"
@@ -261,7 +300,7 @@ TestCase {
         const confirm = H.find(menu, "confirmNewGame");
         tap(menu, "menu-start");
         verify(confirm.visible);
-        compare(H.find(confirm, "confirmQuestion").text, "Start a new game? The current game will be lost.");
+        compare(H.find(confirm, "confirmQuestion").text, "Start a new game? The current game goes to Recent games.");
         compare(H.find(confirm, "confirmYes").label, "New game");
         compare(H.find(confirm, "confirmCancel").label, "Cancel");
         compare(menu.backend.commands.length, 0);
@@ -391,7 +430,7 @@ TestCase {
             const b = H.find(menu, "level-" + labels[i]);
             compare(b.label, labels[i]);
             compare(b.x, 72 + i * 212);
-            compare(b.y, 990);
+            compare(b.y, 1120);
             compare(b.width, 200);
             compare(b.height, 140);
             verify(b.x >= right, "overlap");
@@ -417,7 +456,7 @@ TestCase {
     // Spec scenario "Layout": every part is there at 1404×1872, nothing overlaps or is cut off,
     // and no part moves between a game in progress and none.
     function test_layout_with_and_without_a_game() {
-        const names = ["menuTitle", "menu-continue", "menuHeadingPlayOn", "menu-screen", "menu-board", "menuNotice", "menuHeadingNewGame", "choice-white", "choice-black", "choice-random", "level-1320", "level-1500", "level-1800", "level-2100", "level-2500", "level-Max", "strengthNote", "menu-start"];
+        const names = ["menuTitle", "menu-continue", "menu-recent", "menuHeadingPlayOn", "menu-screen", "menu-board", "menuNotice", "menuHeadingNewGame", "choice-white", "choice-black", "choice-random", "level-1320", "level-1500", "level-1800", "level-2100", "level-2500", "level-Max", "strengthNote", "menu-start"];
         const boxes = {};
         for (const state of [H.state(playing), H.state({})]) {
             const menu = makeMenu(Object.assign({}, state, {
@@ -464,5 +503,82 @@ TestCase {
             verify(note.contentWidth <= note.width);
             verify(note.contentHeight <= note.height + 0.5);
         }
+    }
+
+    // Spec scenario "New game and the old game cannot be kept"
+    function test_the_question_when_the_old_game_cannot_be_kept() {
+        const menu = makeMenu(H.state(playing));
+        const ask = H.find(menu, "confirmKeepFailed");
+        verify(!ask.visible, "not asked unless the backend says so");
+        menu.backend.state = H.state(Object.assign({}, playing, {
+                "keepFailed": true
+            }));
+        verify(ask.visible);
+        compare(H.find(ask, "confirmQuestion").text, "Start without keeping the old game?");
+        compare(H.find(ask, "confirmYes").label, "New game");
+        compare(H.find(ask, "confirmCancel").label, "Cancel");
+        mouseClick(H.find(ask, "confirmCancel"));
+        compare(menu.backend.commands, [{
+                    "cmd": "cancelNewGame"
+                }]);
+        mouseClick(H.find(ask, "confirmYes"));
+        compare(menu.backend.commands[1], {
+                "cmd": "confirmNewGame"
+            });
+        // The backend answers with a state without the question.
+        menu.backend.state = H.state(playing);
+        verify(!ask.visible);
+    }
+
+    // Spec scenario "Button with games"
+    function test_the_recent_games_button_shows_the_count_and_opens_the_list() {
+        for (const [count, line] of [[12, "12 games"], [1, "1 game"], [0, "No games yet"]]) {
+            const menu = makeMenu(H.state({
+                    "recentCount": count
+                }));
+            const b = H.find(menu, "menu-recent");
+            verify(b.visible && b.active);
+            compare(b.label, "Recent games\n" + line);
+        }
+        const menu = makeMenu(H.state({
+                "recentCount": 3
+            }));
+        mouseClick(H.find(menu, "menu-recent"));
+        compare(menu.backend.commands, [{
+                    "cmd": "recent"
+                }]);
+    }
+
+    // Spec scenario "Directory unreadable": the button then shows no count
+    function test_the_recent_games_button_shows_no_count_when_the_folder_cannot_be_read() {
+        const menu = makeMenu(H.state({
+                "recentUnreadable": true
+            }));
+        compare(H.find(menu, "menu-recent").label, "Recent games");
+    }
+
+    // The button is there, with a game in progress and without; nothing else moves (see the layout
+    // test above, which names it).
+    function test_the_recent_games_button_sits_between_continue_and_play_on() {
+        for (const state of [H.state(playing), H.state({})]) {
+            const menu = makeMenu(state);
+            const b = H.find(menu, "menu-recent");
+            compare([b.x, b.y, b.width, b.height], [72, 410, 1260, 110]);
+            const cont = H.find(menu, "menu-continue");
+            verify(cont.y + cont.height <= b.y);
+            verify(b.y + b.height <= H.find(menu, "menuHeadingPlayOn").y);
+        }
+    }
+
+    // Only the menu screen shows the menu: the list and the viewer are other screens.
+    function test_the_menu_hides_for_the_list_and_the_viewer() {
+        for (const screen of ["recent", "review", "offline"]) {
+            const menu = makeMenu(H.state({
+                    "screen": screen
+                }));
+            verify(!menu.visible, screen);
+        }
+        verify(makeMenu(H.state({})).visible);
+        verify(makeMenu(null).visible);
     }
 }

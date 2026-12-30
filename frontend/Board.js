@@ -68,8 +68,8 @@ function marks(lastMove, check) {
 
 // What a screen shows, for the dirty set: the position, the side at the bottom, the marks, the
 // move list and the three lines of the header.
-function snapshot(fen, orientation, moves, status, opponent, notice, markSet) {
-    return { "fen": fen, "orientation": orientation, "marks": markSet, "moves": JSON.stringify(moves), "status": status, "opponent": opponent, "notice": notice };
+function snapshot(fen, orientation, moves, status, opponent, notice, markSet, current, mode) {
+    return { "fen": fen, "orientation": orientation, "marks": markSet, "moves": JSON.stringify(moves), "status": status, "opponent": opponent, "notice": notice, "current": current === undefined ? -1 : current, "mode": mode === undefined ? "live" : mode };
 }
 
 // The squares whose piece or mark differs between two snapshots, in board order.
@@ -86,15 +86,24 @@ function changedSquaresOf(prev, next) {
     return out;
 }
 
+// The row of the move list (a pair of moves) a ply is in, or -1 for none.
+function moveRow(ply) {
+    return ply > 0 ? Math.floor((ply - 1) / 2) : -1;
+}
+
 // The areas to redraw when the screen goes from snapshot `prev` to `next` (`prev` null: the
 // first draw, everything). Squares are named; a flipped board redraws all of them.
 function dirtySet(prev, next) {
     if (prev === null)
-        return { "squares": allSquares(), "moveList": true, "opponent": true, "status": true, "notice": true };
+        return { "squares": allSquares(), "moveList": true, "opponent": true, "status": true, "notice": true, "moveRows": [], "buttons": true };
     var squares = prev.orientation !== next.orientation ? allSquares() : changedSquaresOf(prev, next);
     return {
         "squares": squares,
         "moveList": prev.moves !== next.moves,
+        // The rows whose highlight moved (the old and the new one) when the list itself is the same.
+        "moveRows": prev.moves !== next.moves || prev.current === next.current ? [] : [moveRow(prev.current), moveRow(next.current)].filter(function (r, i, all) { return r >= 0 && all.indexOf(r) === i; }),
+        // The row of buttons changes with the mode (live, looking back, archived game).
+        "buttons": prev.mode !== next.mode,
         "opponent": prev.opponent !== next.opponent,
         "status": prev.status !== next.status,
         "notice": prev.notice !== next.notice

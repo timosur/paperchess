@@ -49,11 +49,11 @@ Works offline? **Yes, fully.** The archive is local files; nothing is sent anywh
 
 Each has a recommendation; none blocks the work.
 
-1. **A blocked tap or a jump?** A tap on a board square while looking back: *blocked* (recommended; the status line says `Looking at move 12 of 31`, the notice says what waits) or *jump to the live position*. A tap that moves the view by itself is surprising on e-ink, where an accidental jump costs a visible redraw of the whole board.
-2. **Unfinished games in the list?** Recommended: yes, as `Not finished`, when at least one move was played. Without it, `New game` would still lose games, against the rule that a saved game is never lost.
-3. **When the old game cannot be archived at `New game`?** Recommended: ask `Start without keeping the old game?` instead of starting silently or refusing for good.
-4. **Limit of 50 games?** Recommended; 50 files of at most 64 KiB is 3.2 MB at the worst, a full game of 100 plies is about 1 KB. Easy to raise.
-5. **Dates in UTC?** Recommended, because a time zone database on the tablet is not assumed (unverified). Near midnight the day can be off by one.
-6. **Export as PGN?** Recommended: not in this change; the JSON is enough for `game-analysis`, and the PDF investigation decides what leaves the tablet. A `Save as PGN` button can follow without changing the stored format.
-7. **Delete one game by hand?** Recommended: later, when the list shows it is needed; the limit removes the oldest.
-8. **Does the tablet keep its clock without Wi-Fi?** Unverified; the order and dates of the list depend on it (task 1.1 checks it first).
+1. **A blocked tap or a jump?** A tap on a board square while looking back: *blocked* (recommended; the status line says `Looking at move 12 of 31`, the notice says what waits) or *jump to the live position*. A tap that moves the view by itself is surprising on e-ink, where an accidental jump costs a visible redraw of the whole board. **DECIDED (board member, 2026-12-30): blocked tap.**
+2. **Unfinished games in the list?** Recommended: yes, as `Not finished`, when at least one move was played. Without it, `New game` would still lose games, against the rule that a saved game is never lost. **DECIDED (board member, 2026-12-30): yes, as `Not finished`.**
+3. **When the old game cannot be archived at `New game`?** Recommended: ask `Start without keeping the old game?` instead of starting silently or refusing for good. **DECIDED (board member, 2026-12-30): ask `Start without keeping the old game?`.**
+4. **Limit of 50 games?** Recommended; 50 files of at most 64 KiB is 3.2 MB at the worst, a full game of 100 plies is about 1 KB. Easy to raise. **DECIDED (board member, 2026-12-30): 50 games.**
+5. **Dates in UTC?** Recommended, because a time zone database on the tablet is not assumed (unverified). Near midnight the day can be off by one. **DECIDED (board member, 2026-12-30): UTC.**
+6. **Export as PGN?** Recommended: not in this change; the JSON is enough for `game-analysis`, and the PDF investigation decides what leaves the tablet. A `Save as PGN` button can follow without changing the stored format. **DECIDED (board member, 2026-12-30): later, not in this change.**
+7. **Delete one game by hand?** Recommended: later, when the list shows it is needed; the limit removes the oldest. **DECIDED (board member, 2026-12-30): later, not in this change.**
+8. **Does the tablet keep its clock without Wi-Fi?** Unverified; the order and dates of the list depend on it (task 1.1 checks it first). Still open: needs the tablet; manual and unverified (`docs/clock.md`).

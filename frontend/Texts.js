@@ -14,8 +14,10 @@ var buttonRestartEngine = "Restart engine";
 
 var confirmResign = "Resign this game?";
 var confirmResignYes = "Resign";
-var confirmNewGame = "Start a new game? The current game will be lost.";
+var confirmNewGame = "Start a new game? The current game goes to Recent games.";
 var confirmNewGameYes = "New game";
+// Shown when the old game could not be added to Recent games (the backend says so with `keepFailed`).
+var confirmKeepFailed = "Start without keeping the old game?";
 var cancel = "Cancel";
 
 // The game-over panel (start-menu design decision 9).
@@ -55,3 +57,32 @@ var levels = [
 
 // The line under the strength buttons.
 var strengthNote = "Stockfish's own Elo scale — not a Lichess rating.";
+
+// Recent games (game-archive design decision 4).
+var menuRecent = "Recent games";
+var recentMenu = "Menu";
+var recentNewer = "Newer";
+var recentOlder = "Older";
+var recentEmpty = "No games yet.";
+var recentUnreadable = "Recent games could not be read.";
+
+// The second line of the menu button: `12 games`, `1 game` or `No games yet`.
+function recentCountLine(count) {
+    if (count === 0)
+        return "No games yet";
+    return count === 1 ? "1 game" : count + " games";
+}
+
+// Under the title of the list: `Page 2 of 5`.
+function pageLine(page, pages) {
+    return "Page " + page + " of " + pages;
+}
+
+// The game screen's stepping row and the viewer (game-archive design decisions 5 and 6).
+var buttonMoves = "Moves";
+var buttonClose = "Close";
+var buttonRecentGames = "Recent games";
+var stepStart = "Start";
+var stepBack = "Back";
+var stepForward = "Forward";
+var stepEnd = "End";
