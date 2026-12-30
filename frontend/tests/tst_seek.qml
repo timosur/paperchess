@@ -233,6 +233,21 @@ TestCase {
         compare(shown, ["seekStatus", "seekTitle", "seekLine"]);
     }
 
+    // A seek left unresolved by a 401 offers `Sign in again` and nothing else: no choice, no `Back`.
+    function test_a_locked_seek_with_a_dead_token_shows_sign_in_again_without_choices_or_back() {
+        const s = seek(H.seekInfo({
+                "phase": "locked",
+                "back": false,
+                "signInAgain": true,
+                "status": "Your Lichess sign-in is no longer valid."
+            }));
+        const shown = checkLayout(s, everything);
+        compare(shown, ["seekStatus", "seekTitle", "seekLine", "seek-signin"]);
+        compare(H.find(s, "seek-signin").label, "Sign in again");
+        verify(!H.find(s, "seek-back").visible);
+        verify(!H.find(s, "seek-control-0").visible);
+    }
+
     // A seek that was lost and is not resolved yet (`The seek was cancelled.`) offers no choice: a
     // new seek would replace its marker.
     function test_a_lost_seek_that_is_not_resolved_offers_no_choice() {
