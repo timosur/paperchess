@@ -193,6 +193,10 @@ fn write_answers(dir: &Dir, entry: &Entry, bad: &[usize]) {
 
 /// A controller with `entry` open in the viewer.
 fn open(dir: &Dir, entry: &Entry) -> Controller {
+    // The saved game is over, so the controller starts no engine of its own at the start.
+    let mut over = Game::new(Color::White, 1800);
+    over.resign().unwrap();
+    crate::save::save(&dir.0, &over).unwrap();
     let mut c = start(dir);
     open_in(&mut c, entry);
     c
