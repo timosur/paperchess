@@ -199,7 +199,8 @@ order (their specs are the base of the added requirements here). Task numbers ar
 - [ ] 6.2 Resume and the lock-out: the deadline check (listed game or `started` stream keeps the lock and resumes it, rechecked every 10 minutes; no token, no network, an error or an unlisted game releases it), `startedAt` of an adopted game from `createdAt` (validated, else the time of adoption, never the seek's time), at start with a locking marker, `Resuming your Lichess game…`, `account/playing`, the
   adoption rule for `seeking` (one lobby game, `rated`, speed, then the stream's clock must match `time`/`increment`), the
   finished-game path, `404`, no network with the lock notice and the runtime deadline, a revoked token and re-sign-in, the
-  ordering that keeps the engine off. Tests: `lichess-game: The app is closed mid-game and started again` (stop the
+  ordering that keeps the engine off. A sleep longer than the `seeking` lock limit during a seek must not release the lock
+  before the event stream reports a match (`poll_lock` runs before `poll_seek`). Tests: `lichess-game: The app is closed mid-game and started again` (stop the
   controller, start a new one on the same data directory and fake server), `The app crashes right after the match`, `The
   seek is gone after a restart`, `A game that is not the seek's`, `The game ended while the app was closed`, `The game is
   unknown`, `Restart without a network`, `Restart with a revoked token`, `No network inside the lock`, `A revoked token
@@ -280,6 +281,7 @@ Each is done on the tablet, with the real Lichess, a phone or a board. None is r
   `lichess.org/account/oauth/token` that the token is revoked.
 - [ ] 11.4 Manual: M4 — a real seek, casual and rated: `Cancel seek` leaves no ghost seek and no game; note how long a seek lasts before
   the server closes it (settles the 20-minute limit); check that a rated seek really is rated on Lichess.
+  `Cancel seek` closes the seek within 1 s on the real Lichess (the stop flag waits for the response headers).
 - [ ] 11.5 Manual: M5 — a real Rapid 10 + 5 game by touch: record the game stream into `backend/tests/fixtures/lichess/` (token
   removed); confirm that the game stream sends keepalive lines (idle limit), that the clocks start after both sides moved, that `Abort` is
   possible only before both moved, a draw offer both ways, a resign and the result texts.
