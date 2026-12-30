@@ -28,6 +28,9 @@ pub const URL_ENV: &str = "PAPERCHESS_LICHESS_URL";
 pub struct LichessTimings {
     /// How long a stream read waits before it hands control back (to look at the `stop` flag).
     pub read_timeout: Duration,
+    /// Opening a stream (TLS handshake, response headers) and each read before the first byte of
+    /// the answer: ureq's per-read timeout. Much longer than `read_timeout`, for slow Wi-Fi.
+    pub open_timeout: Duration,
     /// A stream that delivers no byte for this long has failed.
     pub idle_limit: Duration,
     /// The first reconnect delay; it doubles up to 16 times this, then stays at 30 s (task 2.x).
@@ -46,6 +49,7 @@ impl Default for LichessTimings {
     fn default() -> Self {
         LichessTimings {
             read_timeout: Duration::from_millis(500),
+            open_timeout: Duration::from_secs(15),
             idle_limit: Duration::from_secs(20),
             backoff_base: Duration::from_secs(1),
             request_timeout: Duration::from_secs(20),

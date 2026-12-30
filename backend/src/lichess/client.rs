@@ -6,6 +6,11 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ureq::unversioned::resolver::DefaultResolver;
+use ureq::unversioned::transport::{
+    Buffers, ConnectionDetails, Connector, DefaultConnector, NextTimeout, Transport,
+};
+
 use super::ndjson::NdjsonReader;
 use super::LichessTimings;
 use crate::texts;
@@ -335,7 +340,12 @@ impl std::fmt::Debug for Client {
     }
 }
 
-fn agent(base: &Base, per_read: Option<Duration>, global: Option<Duration>) -> ureq::Agent {
+fn agent(
+    base: &Base,
+    per_read: Option<Duration>,
+    global: Option<Duration>,
+    slice: Option<Duration>,
+) -> ureq::Agent {
     // rustls deprecates this provider only because `ring` has no post-quantum key exchange; Lichess
     // needs none, and `aws-lc-rs` (which has it) needs a C build per target.
     #[allow(deprecated)]
@@ -345,7 +355,7 @@ fn agent(base: &Base, per_read: Option<Duration>, global: Option<Duration>) -> u
         .root_certs(ureq::tls::RootCerts::WebPki)
         .unversioned_rustls_crypto_provider(provider)
         .build();
-    ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .proxy(None)
         .http_status_as_error(false)
         .max_redirects(0)
@@ -356,14 +366,93 @@ fn agent(base: &Base, per_read: Option<Duration>, global: Option<Duration>) -> u
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_per_read(per_read)
         .timeout_global(global)
-        .build()
-        .new_agent()
+        .build();
+    match slice {
+        None => {
+            ureq::Agent::with_parts(config, DefaultConnector::new(), DefaultResolver::default())
+        }
+        Some(read) => ureq::Agent::with_parts(
+            config,
+            DefaultConnector::new().chain(Slice { read }),
+            DefaultResolver::default(),
+        ),
+    }
+}
+
+// ---- short reads once the body has begun ----
+
+/// `timeout_per_read` of ureq 3.6.1 applies to every transport read of a call: the TLS handshake,
+/// the response headers and the body alike. A stream must wake up every `read_timeout` (500 ms) to
+/// look at its `stop` flag, but opening one on slow Wi-Fi needs far more than that. So the agent of
+/// the streams has the long per-read timeout (`open_timeout`), and this layer, on top of the TLS
+/// one, passes the short one down to the transport from the first byte of the response on.
+#[derive(Debug)]
+struct Slice {
+    read: Duration,
+}
+
+impl Connector<Box<dyn Transport>> for Slice {
+    type Out = SliceTransport;
+
+    fn connect(
+        &self,
+        _details: &ConnectionDetails,
+        chained: Option<Box<dyn Transport>>,
+    ) -> Result<Option<SliceTransport>, ureq::Error> {
+        Ok(chained.map(|inner| SliceTransport {
+            inner,
+            read: self.read,
+            answered: false,
+        }))
+    }
+}
+
+#[derive(Debug)]
+struct SliceTransport {
+    inner: Box<dyn Transport>,
+    read: Duration,
+    /// A byte of the response of the current request has arrived.
+    answered: bool,
+}
+
+impl Transport for SliceTransport {
+    fn buffers(&mut self) -> &mut dyn Buffers {
+        self.inner.buffers()
+    }
+
+    fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), ureq::Error> {
+        // A new request on a pooled connection waits for its headers again.
+        self.answered = false;
+        self.inner.transmit_output(amount, timeout)
+    }
+
+    fn await_input(&mut self, mut timeout: NextTimeout) -> Result<bool, ureq::Error> {
+        if self.answered {
+            timeout.per_read = Some(self.read.into());
+        }
+        let progress = self.inner.await_input(timeout)?;
+        self.answered |= progress;
+        Ok(progress)
+    }
+
+    fn is_open(&mut self) -> bool {
+        self.inner.is_open()
+    }
+
+    fn is_tls(&self) -> bool {
+        self.inner.is_tls()
+    }
 }
 
 impl Client {
     pub fn new(base: Base, timings: LichessTimings) -> Client {
-        let one_shot = agent(&base, None, Some(timings.request_timeout));
-        let streaming = agent(&base, Some(timings.read_timeout), None);
+        let one_shot = agent(&base, None, Some(timings.request_timeout), None);
+        let streaming = agent(
+            &base,
+            Some(timings.open_timeout),
+            None,
+            Some(timings.read_timeout),
+        );
         Client {
             base,
             one_shot,

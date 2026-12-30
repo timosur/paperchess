@@ -56,6 +56,8 @@ pub struct Reply {
     status: u16,
     headers: Vec<(String, String)>,
     body: Body,
+    /// Wait this long before the status line (a slow server).
+    head_delay: Duration,
 }
 
 impl Reply {
@@ -64,6 +66,7 @@ impl Reply {
             status,
             headers: Vec::new(),
             body: Body::Bytes(Vec::new()),
+            head_delay: Duration::ZERO,
         }
     }
 
@@ -93,6 +96,7 @@ impl Reply {
                 steps,
                 hold_open: false,
             },
+            head_delay: Duration::ZERO,
         }
     }
 
@@ -113,7 +117,14 @@ impl Reply {
                 count,
                 make: Arc::new(make),
             },
+            head_delay: Duration::ZERO,
         }
+    }
+
+    /// The status line comes after `d`.
+    pub fn delay_head(mut self, d: Duration) -> Reply {
+        self.head_delay = d;
+        self
     }
 
     pub fn header(mut self, name: &str, value: &str) -> Reply {
@@ -434,6 +445,9 @@ fn reason(status: u16) -> &'static str {
 }
 
 fn write_reply(stream: &mut TcpStream, reply: &Reply, st: &State, id: u64) -> std::io::Result<()> {
+    if !reply.head_delay.is_zero() {
+        std::thread::sleep(reply.head_delay);
+    }
     let mut head = format!(
         "HTTP/1.1 {} {}\r\nConnection: close\r\n",
         reply.status,

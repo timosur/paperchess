@@ -393,3 +393,28 @@ fn a_stream_cancelled_by_the_stop_flag_closes_the_connection_within_a_second() {
         closed.duration_since(t)
     );
 }
+
+/// ureq's per-read timeout covers the TLS handshake, the headers and the body alike (ureq 3.6.1,
+/// `timeout_per_read`), so opening a stream must not be limited by the reader's short wake-up:
+/// headers that arrive after 800 ms (read timeout 50 ms) open the stream, and a body that then
+/// goes silent still ends with `Idle`.
+#[test]
+fn a_slow_server_opens_a_stream_and_a_silent_body_still_hits_idle() {
+    let fake = FakeLichess::start();
+    fake.on(
+        "GET",
+        "/api/stream/slow",
+        Reply::stream(vec![
+            Step::Line("{\"a\":1}".into()),
+            Step::Pause(Duration::from_secs(3)),
+        ])
+        .delay_head(Duration::from_millis(800)),
+    );
+    let c = client(&fake);
+    let started = std::time::Instant::now();
+    let (mut r, _stop) = open(&c, "/api/stream/slow", Some(Duration::from_millis(300)));
+    assert!(started.elapsed() >= Duration::from_millis(800));
+    let (items, err) = drain(&mut r);
+    assert_eq!(items.len(), 1, "the line came");
+    assert_eq!(err, Some(NetError::Idle));
+}

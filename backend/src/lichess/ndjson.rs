@@ -405,7 +405,11 @@ mod tests {
         std::thread::sleep(Duration::from_millis(40));
         assert_eq!(r.next_item(), Ok(Item::Keepalive));
         std::thread::sleep(Duration::from_millis(40));
-        assert_eq!(r.next_item(), Ok(Item::Tick), "80 ms since start, 40 since the keepalive");
+        assert_eq!(
+            r.next_item(),
+            Ok(Item::Tick),
+            "80 ms since start, 40 since the keepalive"
+        );
     }
 
     #[test]
