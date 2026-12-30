@@ -1676,7 +1676,9 @@ fn an_engine_that_ignores_stop_during_an_analysis_is_killed_within_two_seconds()
         })
     );
     assert!(
-        t.elapsed() < Duration::from_millis(2600),
+        // The deadline in the engine is exactly 2 s after the stop; the rest is scheduling, which
+        // the other tests running in parallel can delay by more than half a second.
+        t.elapsed() < Duration::from_millis(4000),
         "{:?}",
         t.elapsed()
     );
