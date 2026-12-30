@@ -1,0 +1,12 @@
+//! Offline puzzles (`design.md` of `openspec/changes/local-puzzles`): the model and the
+//! checker shared with `lichess-play`, the strict reader of the bundled file, the build tool's
+//! selection, the progress and the choice.
+//!
+//! Everything here is pure state or file I/O; no engine, no network, no game.
+
+pub mod build;
+pub mod bundled;
+pub mod check;
+pub mod model;
+pub mod progress;
+pub mod select;

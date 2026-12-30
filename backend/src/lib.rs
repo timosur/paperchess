@@ -5,6 +5,7 @@ pub mod board;
 pub mod controller;
 pub mod engine;
 pub mod game;
+pub mod puzzle;
 pub mod save;
 pub mod signals;
 pub mod texts;
