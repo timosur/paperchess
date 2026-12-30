@@ -23,7 +23,7 @@ pub fn sample_game(plies: usize, start: Option<&str>) -> (GameData, String) {
         if moves.is_empty() {
             break;
         }
-        let mv = moves[(i * 7 + 3) % moves.len()].clone();
+        let mv = moves[(i * 7 + 3) % moves.len()];
         sans.push(SanPlus::from_move_and_play_unchecked(&mut pos, mv).to_string());
     }
     let fen = Fen::from_position(&pos, EnPassantMode::Legal).to_string();

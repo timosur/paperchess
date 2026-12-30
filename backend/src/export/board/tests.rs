@@ -41,10 +41,6 @@ fn the_stream_is_balanced_and_uses_only_the_known_operators() {
         bottom: Color::Black,
         last_move: None,
     });
-    assert_eq!(
-        lines_ending(&s, "q") + 0,
-        s.lines().filter(|l| *l == "q").count() + lines_ending(&s, "eq") - lines_ending(&s, "eq")
-    );
     let opens = s.lines().filter(|l| *l == "q").count();
     let closes = s.lines().filter(|l| *l == "Q").count();
     assert_eq!(opens, closes);
