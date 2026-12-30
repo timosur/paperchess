@@ -61,7 +61,8 @@ fn a_puzzle_whose_move_is_not_legal_fails_validation_and_start() {
     assert!(bad.is_err());
     let p = puzzle("4k3/8/8/8/8/8/8/4K3 w - - 0 1", "e1e5");
     assert!(p.validate().is_err());
-    assert!(p.start().is_none());
+    assert!(p.start().is_some(), "the start position itself is legal");
+    assert!(puzzle("not a fen", "e1e2").start().is_none());
 }
 
 #[test]

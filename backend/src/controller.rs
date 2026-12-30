@@ -33,6 +33,7 @@ use crate::engine::{
     Strength, DEFAULT_ENGINE_PATH, DEFAULT_STRENGTH,
 };
 use crate::game::{EngineState, Game, Status};
+use crate::puzzle::session::Puzzles;
 use crate::save::{self, Loaded};
 use crate::signals::{self, Signals};
 use crate::texts;
@@ -92,6 +93,8 @@ pub struct Settings {
     pub role_available: bool,
     pub usb: UsbPaths,
     pub board_wait: Duration,
+    /// The bundled puzzle file (`PAPERCHESS_PUZZLES`, else `puzzles/bundled.tsv` of the package).
+    pub puzzles_path: PathBuf,
 }
 
 impl Settings {
@@ -116,6 +119,7 @@ impl Settings {
                 .and_then(|v| v.to_str().and_then(|s| s.parse::<u64>().ok()))
                 .map(|ms| Duration::from_millis(ms.clamp(MIN_BOARD_WAIT_MS, MAX_BOARD_WAIT_MS)))
                 .unwrap_or(DEFAULT_BOARD_WAIT),
+            puzzles_path: crate::puzzle::bundled::default_path(),
         }
     }
 }
@@ -146,6 +150,10 @@ enum Screen {
     Recent,
     /// One archived game in the viewer.
     Review,
+    /// The choices of the puzzles (`local-puzzles`).
+    Puzzles,
+    /// A puzzle being solved.
+    LocalPuzzle,
 }
 
 pub struct Controller {
@@ -192,6 +200,11 @@ pub struct Controller {
     recent_notice: Option<&'static str>,
     /// The archived game open in the viewer.
     review: Option<Review>,
+    /// The puzzles: choices, progress, the puzzle on the screen. Never the game.
+    puzzles: Puzzles,
+    /// A Lichess seek, game or puzzle is open, or its lock marker exists: `Puzzles` is not
+    /// available. Nothing sets it until `lichess-play` is merged; its guard goes here.
+    lichess_open: bool,
 }
 
 /// The rows of one page of `Recent games`.
@@ -248,6 +261,8 @@ impl Controller {
             settings.board_wait,
             settings.role_available,
         );
+        let settings_puzzles = settings.puzzles_path.clone();
+        let settings_dir = settings.data_dir.clone();
         let (game, notice) = match save::load(&settings.data_dir) {
             Loaded::Restored { game, message } => (game, message),
             Loaded::NewGame { message } => (save::default_game(), message),
@@ -274,6 +289,8 @@ impl Controller {
             recent_page: 1,
             recent_notice: None,
             review: None,
+            puzzles: Puzzles::new(settings_puzzles, &settings_dir),
+            lichess_open: false,
         };
         archive::remove_leftovers(&c.settings.data_dir);
         c.recent = archive::list(&c.settings.data_dir);
@@ -449,6 +466,24 @@ impl Controller {
             eprintln!("paperchess: ignored {:?} outside the game", short(cmd));
             return;
         }
+        // The puzzle screens take their own commands; the puzzle commands work nowhere else.
+        let puzzle_cmd = matches!(
+            cmd,
+            "puzzles" | "puzzleChoose" | "puzzleStart" | "puzzleNext" | "puzzleRetry" | "puzzleHint" | "puzzleBack"
+        );
+        let allowed = match self.screen {
+            Screen::Puzzles => matches!(cmd, "state" | "menu" | "puzzleChoose" | "puzzleStart"),
+            Screen::LocalPuzzle => matches!(
+                cmd,
+                "state" | "move" | "puzzleNext" | "puzzleRetry" | "puzzleHint" | "puzzleBack" | "flip"
+            ),
+            Screen::Menu => !puzzle_cmd || cmd == "puzzles",
+            _ => !puzzle_cmd,
+        };
+        if !allowed {
+            eprintln!("paperchess: ignored {:?} on this screen", short(cmd));
+            return;
+        }
         if cmd != "state" {
             self.recent_notice = None;
         }
@@ -459,11 +494,28 @@ impl Controller {
         }
         match cmd {
             "state" => {}
+            "move" if self.screen == Screen::LocalPuzzle => {
+                self.puzzle_move(text("from"), text("to"), text("promotion"))
+            }
             "move" => self.user_move(text("from"), text("to"), text("promotion")),
+            "puzzles" => self.open_puzzles(),
+            "puzzleChoose" => self.puzzle_choose(&command),
+            "puzzleStart" | "puzzleNext" => {
+                if self.puzzles.start() {
+                    self.screen = Screen::LocalPuzzle;
+                }
+            }
+            "puzzleRetry" => self.puzzles.retry(),
+            "puzzleHint" => self.puzzles.hint(),
+            "puzzleBack" => {
+                self.puzzles.leave();
+                self.screen = Screen::Puzzles;
+            }
             "promote" => self.promote(text("piece")),
             "menu" => {
                 self.screen = Screen::Menu;
                 self.review = None;
+                self.puzzles.leave();
             }
             "recent" => self.open_recent(),
             "recentPage" => self.recent_page_command(command.get("page")),
@@ -486,6 +538,7 @@ impl Controller {
             "flip" => match self.review.as_mut() {
                 Some(r) if self.screen == Screen::Review => r.orientation = !r.orientation,
                 _ if self.screen == Screen::Offline => self.game.flip(),
+                _ if self.screen == Screen::LocalPuzzle => self.puzzles.flip(),
                 _ => {}
             },
             "look" if self.screen == Screen::Review => self.review_look(command.get("to")),
@@ -538,6 +591,52 @@ impl Controller {
             }
             Err(e) => eprintln!("paperchess: refused the move: {e:?}"),
         }
+    }
+
+    /// `puzzles` from the menu: the choices screen, and the bundled file is read now (its first
+    /// need). Not while a Lichess game is open: then nothing is read.
+    fn open_puzzles(&mut self) {
+        if self.lichess_open {
+            eprintln!("paperchess: ignored `puzzles` while a Lichess game is open");
+            return;
+        }
+        self.puzzles.ensure_loaded();
+        self.screen = Screen::Puzzles;
+    }
+
+    /// `puzzleChoose {source, difficulty, theme}`: any of the three, each one of its names. A
+    /// command with a name that is not one changes nothing at all.
+    fn puzzle_choose(&mut self, command: &serde_json::Map<String, Value>) {
+        let before = self.puzzles.choices;
+        let mut ok = true;
+        for (key, set) in [
+            ("source", Puzzles::set_source as fn(&mut Puzzles, &str) -> bool),
+            ("difficulty", Puzzles::set_difficulty),
+            ("theme", Puzzles::set_theme),
+        ] {
+            if let Some(value) = command.get(key) {
+                ok &= value.as_str().is_some_and(|name| set(&mut self.puzzles, name));
+            }
+        }
+        if !ok {
+            self.puzzles.choices = before;
+            eprintln!("paperchess: ignored `puzzleChoose` with a bad choice");
+        }
+    }
+
+    /// A move on the screen in a puzzle: judged against the stored solution; the game, the
+    /// engine and the save are not touched.
+    fn puzzle_move(&mut self, from: Option<&str>, to: Option<&str>, promotion: Option<&str>) {
+        let (Some(from), Some(to)) = (from, to) else {
+            eprintln!("paperchess: ignored a puzzle move without `from` and `to`");
+            return;
+        };
+        if from.len() != 2 || to.len() != 2 || promotion.is_some_and(|p| p.len() != 1) {
+            eprintln!("paperchess: ignored a malformed puzzle move");
+            return;
+        }
+        self.puzzles
+            .play(&format!("{from}{to}{}", promotion.unwrap_or("")));
     }
 
     fn promote(&mut self, piece: Option<&str>) {
@@ -672,7 +771,7 @@ impl Controller {
         match self.screen {
             Screen::Menu => self.recent_page = 1,
             Screen::Review | Screen::Recent => {}
-            Screen::Offline => return,
+            Screen::Offline | Screen::Puzzles | Screen::LocalPuzzle => return,
         }
         self.review = None;
         self.recent_page = self.recent_page.clamp(1, self.recent_pages());
@@ -1107,8 +1206,32 @@ impl Controller {
             Screen::Offline => "offline",
             Screen::Recent => "recent",
             Screen::Review => "review",
+            Screen::Puzzles => "puzzles",
+            Screen::LocalPuzzle => "localPuzzle",
         };
         map.insert("screen".into(), json!(screen));
+        let (solved, failed) = self.puzzles.menu_counts();
+        map.insert(
+            "puzzleMenu".into(),
+            json!({
+                "available": !self.lichess_open,
+                "notice": if self.lichess_open { texts::PUZZLES_NOT_AVAILABLE } else { "" },
+                "progress": texts::puzzle_progress(solved, failed),
+            }),
+        );
+        map.insert(
+            "puzzles".into(),
+            if self.screen == Screen::Puzzles {
+                self.puzzles.screen_state()
+            } else {
+                Value::Null
+            },
+        );
+        if self.screen == Screen::LocalPuzzle {
+            for (key, value) in self.puzzles.puzzle_fields().unwrap_or_default() {
+                map.insert(key.into(), value);
+            }
+        }
         map.insert("recentCount".into(), json!(self.recent.games.len()));
         map.insert("recentUnreadable".into(), json!(self.recent.unreadable));
         map.insert(

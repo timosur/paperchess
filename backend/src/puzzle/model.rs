@@ -104,14 +104,11 @@ impl Puzzle {
         Ok(())
     }
 
-    /// The position shown when a bundled puzzle starts: the file's FEN is the position **before**
-    /// the opponent's first move (`Moves[0]`), so the app plays it and shows what is after.
-    /// `None` when the puzzle would fail — a puzzle that fails when chosen is skipped, never
-    /// shown, and another is chosen.
+    /// The position shown when the puzzle starts: the normal form's `start_fen`, the user to move
+    /// (for a database row the opponent's first move is already played, see
+    /// [`Puzzle::from_db_moves`]). `None` when it is not a legal position.
     pub fn start(&self) -> Option<Chess> {
-        let pos = start_position(&self.start_fen)?;
-        let first = resolve(&pos, self.solution.first()?)?;
-        pos.play(first).ok()
+        start_position(&self.start_fen)
     }
 
     /// A bundled database row in the normal form: `Moves[0]` is the opponent's first move and

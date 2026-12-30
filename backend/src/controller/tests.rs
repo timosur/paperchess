@@ -45,6 +45,7 @@ fn settings(dir: &Dir) -> Settings {
             devfs: dir.0.join("dev"),
         },
         board_wait: Duration::from_secs(60),
+        puzzles_path: dir.0.join("puzzles-none.tsv"),
     }
 }
 
