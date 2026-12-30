@@ -23,9 +23,9 @@ Chess app for reMarkable tablets, started from AppLoad: QML frontend, Rust backe
 - **The USB port always goes back to `gadget`**: when the board is disconnected, the app closes, and at the next start after a crash. This applies where the USB role file exists (only the reMarkable 2); without the file the port is never written. Switch it to `host` only when the user asks to connect the board.
 - The game works fully by touch. A board that is missing, unplugged or shows a different position never loses or changes the game.
 - **No engine help in a Lichess game.** The local engine must not run while one is open.
-- The app works fully offline until the user signs in to Lichess. No telemetry.
-- The Lichess token stays in a file only its owner can read, and out of logs and error messages.
-- Untrusted: everything from Lichess, saved game files, engine output, messages from the board. No panic on any of them.
+- The app works fully offline until the user signs in to Lichess. No telemetry. One exception besides Lichess: when the user has set up an upload to their own rmfakecloud server and switched it on, exporting sends that one document to that server, only when the user exports. Nothing else is sent anywhere except to lichess.org.
+- The Lichess token and the rmfakecloud tokens stay in files only their owner can read, and out of logs and error messages.
+- Untrusted: everything from Lichess and from the rmfakecloud server, saved game files, engine output, messages from the board. No panic on any of them.
 - Do not copy code from `pengster02/remarkable-lichess`: it has no license. Code from elsewhere needs a GPL-3.0-compatible license and a note of its origin.
 - Dependencies come from crates.io: the sandbox reaches no other registry, and git dependencies are not used.
 - Prefer the simplest solution. No new dependency for a few lines of code.
