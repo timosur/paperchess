@@ -41,6 +41,17 @@ Out of scope, deliberately:
 - Docs: `THIRD_PARTY.md` (package), `README.md`.
 - Planning: `lichess-play` also adds a button to the start menu (`Play on Lichess`, y 1450). The two changes touch different requirements of `start-menu` (both only ADD), so either can be archived first; decision 6 names the position of the button in both cases.
 
+## Decisions (board member, 2026-12-30)
+
+DECIDED:
+
+- **12 openings per side** (open question 3).
+- **"Play this opening against Stockfish" comes later**, not in this change (open question 1).
+- **The lines are exactly the dataset's lines**, no own extensions (open question 5).
+- **The idea texts are written by the implementing agent**: original, 40 to 300 characters, plain
+  English, not copied or closely paraphrased from any book or site; the board member reads all 24
+  before merge (open question 2, task 5.4).
+
 ## Open questions
 
 Recommendations are in `design.md`; none of these blocks the work.

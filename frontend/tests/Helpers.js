@@ -25,6 +25,11 @@ function state(overrides) {
         "boardWait": "none",
         "mismatchSquares": [],
         "gameInProgress": false,
+        "keepFailed": false,
+        "recentCount": 0,
+        "recentUnreadable": false,
+        "recent": null,
+        "view": null,
         "promotionCorrection": null
     };
     for (var k in overrides)

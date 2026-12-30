@@ -110,3 +110,141 @@ fn every_text_is_written_in_a_spec() {
         );
     }
 }
+
+// ---- the archive rows ----
+
+mod rows {
+    use crate::archive::{Colour, GameResult, Reason, Summary};
+    use crate::texts::*;
+
+    // 2026-12-30 12:00:00 UTC
+    const NOW: u64 = 1_798_632_000;
+
+    fn s(colour: Colour, result: GameResult, reason: Reason, plies: usize, at: u64) -> Summary {
+        Summary {
+            id: "0".repeat(16),
+            colour,
+            strength: 1800,
+            result,
+            reason,
+            plies,
+            ended_at: at,
+        }
+    }
+
+    #[test]
+    fn civil_dates() {
+        assert_eq!(civil_date(0), (1970, 1, 1));
+        assert_eq!(civil_date(951_782_400), (2000, 2, 29));
+        assert_eq!(civil_date(951_868_800), (2000, 3, 1));
+        assert_eq!(civil_date(1_709_164_800), (2024, 2, 29));
+        assert_eq!(civil_date(1_709_251_200), (2024, 3, 1));
+        // 1900 and 2100 are no leap years.
+        assert_eq!(civil_date(4_102_444_800), (2100, 1, 1));
+        assert_eq!(civil_date(4_107_456_000), (2100, 2, 28));
+        assert_eq!(civil_date(4_107_542_400), (2100, 3, 1));
+        assert_eq!(civil_date(1_704_067_199), (2023, 12, 31));
+        assert_eq!(civil_date(1_704_067_200), (2024, 1, 1));
+        assert_eq!(civil_date(NOW), (2026, 12, 30));
+        assert!(civil_date(u64::MAX / 2).0 > 1_000_000);
+    }
+
+    #[test]
+    fn dates_in_this_year_another_year_and_before_2024() {
+        assert_eq!(date_text(NOW - 2 * 86_400, NOW).as_deref(), Some("28 Dec"));
+        assert_eq!(date_text(NOW, NOW).as_deref(), Some("30 Dec"));
+        // 2025-12-30 12:00 UTC
+        assert_eq!(
+            date_text(NOW - 365 * 86_400, NOW).as_deref(),
+            Some("30 Dec 2025")
+        );
+        assert_eq!(
+            date_text(1_709_164_800, NOW).as_deref(),
+            Some("29 Feb 2024")
+        );
+        assert_eq!(
+            date_text(FIRST_PLAUSIBLE_TIME, NOW).as_deref(),
+            Some("1 Jan 2024")
+        );
+        assert_eq!(date_text(FIRST_PLAUSIBLE_TIME - 1, NOW), None);
+        assert_eq!(date_text(0, NOW), None);
+    }
+
+    #[test]
+    fn row_texts() {
+        let mut lost = s(
+            Colour::Black,
+            GameResult::White,
+            Reason::Checkmate,
+            31,
+            NOW - 2 * 86_400,
+        );
+        lost.strength = 2100;
+        assert_eq!(row_result(&lost), "You lost — checkmate");
+        assert_eq!(
+            row_detail(&lost, NOW),
+            "Stockfish · 2100 · You played Black · 16 moves · 28 Dec"
+        );
+    }
+
+    #[test]
+    fn every_result_text_for_white_and_for_black() {
+        for (colour, mine, theirs) in [
+            (Colour::White, GameResult::White, GameResult::Black),
+            (Colour::Black, GameResult::Black, GameResult::White),
+        ] {
+            assert_eq!(
+                row_result(&s(colour, mine, Reason::Checkmate, 9, 0)),
+                "You won — checkmate"
+            );
+            assert_eq!(
+                row_result(&s(colour, theirs, Reason::Checkmate, 9, 0)),
+                "You lost — checkmate"
+            );
+            assert_eq!(
+                row_result(&s(colour, theirs, Reason::Resigned, 9, 0)),
+                "You resigned"
+            );
+        }
+        let draw = |r| row_result(&s(Colour::White, GameResult::Draw, r, 9, 0));
+        assert_eq!(draw(Reason::Stalemate), "Draw — stalemate");
+        assert_eq!(draw(Reason::Repetition), "Draw — threefold repetition");
+        assert_eq!(draw(Reason::FiftyMove), "Draw — 50-move rule");
+        assert_eq!(draw(Reason::Insufficient), "Draw — insufficient material");
+        assert_eq!(draw(Reason::MoveLimit), "Draw — move limit");
+    }
+
+    #[test]
+    fn an_unfinished_game() {
+        let u = s(Colour::White, GameResult::Unfinished, Reason::Left, 12, NOW);
+        assert_eq!(row_result(&u), "Not finished");
+        assert_eq!(
+            row_detail(&u, NOW),
+            "Stockfish · 1800 · You played White · 6 moves · 30 Dec"
+        );
+    }
+
+    #[test]
+    fn move_counts_and_a_missing_date() {
+        let d = |plies, at| {
+            row_detail(
+                &s(
+                    Colour::White,
+                    GameResult::Draw,
+                    Reason::Stalemate,
+                    plies,
+                    at,
+                ),
+                NOW,
+            )
+        };
+        assert_eq!(d(1, 0), "Stockfish · 1800 · You played White · 1 move");
+        assert_eq!(d(2, 0), "Stockfish · 1800 · You played White · 1 move");
+        assert_eq!(d(3, 0), "Stockfish · 1800 · You played White · 2 moves");
+        assert_eq!(d(0, 0), "Stockfish · 1800 · You played White · 0 moves");
+        assert!(d(32, NOW).ends_with("16 moves · 30 Dec"));
+        let mut max = s(Colour::White, GameResult::Draw, Reason::Stalemate, 4, 0);
+        max.strength = 20;
+        assert!(row_detail(&max, NOW).starts_with("Stockfish · Max · "));
+    }
+}

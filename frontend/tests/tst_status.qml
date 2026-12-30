@@ -230,7 +230,7 @@ TestCase {
         for (const b of H.find(screen, "buttons").children)
             if (b.visible)
                 row.push(b.label);
-        compare(row, ["Menu", "Take back", "Resign", "Flip board", "Connect board"]);
+        compare(row, ["Menu", "Moves", "Take back", "Resign", "Flip board", "Connect board"]);
     }
 
     function test_the_move_list_shows_the_moves_numbered() {

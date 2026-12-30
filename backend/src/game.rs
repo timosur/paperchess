@@ -112,6 +112,9 @@ struct Ply {
 
 #[derive(Debug, Clone)]
 pub struct Game {
+    /// The id of the game: 16 lower-case hex characters, kept over take back. The save holds it
+    /// and the archive names its file after it.
+    id: String,
     user: Color,
     strength: u16,
     orientation: Color,
@@ -127,6 +130,34 @@ pub struct Game {
     max_plies: usize,
 }
 
+/// Whether `id` is a game id: exactly 16 lower-case hexadecimal characters.
+pub fn is_game_id(id: &str) -> bool {
+    id.len() == 16 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+static ID_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// A new game id: 8 bytes from `/dev/urandom`. If that cannot be read, the time in nanoseconds,
+/// the process id and a counter are mixed instead (a different id for every call in a process).
+pub fn new_game_id() -> String {
+    use std::io::Read;
+    let mut bytes = [0u8; 8];
+    let random = std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut bytes))
+        .is_ok();
+    let n = ID_COUNTER.fetch_add(1, Ordering::Relaxed);
+    if !random || bytes == [0u8; 8] {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() as u64);
+        let mixed = (nanos ^ (u64::from(std::process::id()) << 32))
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .wrapping_add(n.wrapping_mul(0xBF58_476D_1CE4_E5B9));
+        bytes = mixed.to_be_bytes();
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn hash_of(pos: &Chess) -> u64 {
     u64::from(pos.zobrist_hash::<Zobrist64>(EnPassantMode::Legal))
 }
@@ -140,6 +171,7 @@ impl Game {
 
     fn from_position(user: Color, strength: u16, start: Chess) -> Game {
         let mut g = Game {
+            id: new_game_id(),
             user,
             strength,
             orientation: user,
@@ -254,6 +286,11 @@ impl Game {
         self.pos()
     }
 
+    /// The position after `ply` plies (`0` is the start); `None` beyond the game.
+    pub fn position_at(&self, ply: usize) -> Option<&Chess> {
+        self.positions.get(ply)
+    }
+
     fn pos(&self) -> &Chess {
         // `positions` always holds the start position.
         &self.positions[self.positions.len() - 1]
@@ -263,6 +300,20 @@ impl Game {
 
     pub fn user(&self) -> Color {
         self.user
+    }
+
+    /// The id of the game (see [`is_game_id`]).
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Give the game the id it was saved with. Only a valid id is taken.
+    pub fn set_id(&mut self, id: &str) -> bool {
+        if !is_game_id(id) {
+            return false;
+        }
+        self.id = id.to_string();
+        true
     }
 
     pub fn strength(&self) -> u16 {

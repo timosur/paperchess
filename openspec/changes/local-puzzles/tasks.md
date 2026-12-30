@@ -25,7 +25,7 @@ Every section leaves `make check` passing (no warning). Names in backticks after
 
 ## 5. Progress and selection
 
-- [x] 5.1 `backend/src/puzzle/progress.rs`: `progress.json` (strict, atomic write with the archive's helper or a copy of its few lines, damaged file renamed once), the first-attempt rule. Tests: `Solved first time`, `A wrong move fails at once`, `Retry does not repair the mark`, `Shown again later`, `Left without trying`, `Progress cannot be written`, `A damaged progress file`, atomic write killed in the middle. Note: the archive helper is not on `main` yet, so `progress.rs` has its own few-line `write_atomic`; switch to the archive's when `game-archive` lands.
+- [x] 5.1 `backend/src/puzzle/progress.rs`: `progress.json` (strict, atomic write with the archive's helper or a copy of its few lines, damaged file renamed once), the first-attempt rule. Tests: `Solved first time`, `A wrong move fails at once`, `Retry does not repair the mark`, `Shown again later`, `Left without trying`, `Progress cannot be written`, `A damaged progress file`, atomic write killed in the middle. Note: `game-archive` landed but its atomic write is specific to `Entry` (no generic helper), so `progress.rs` keeps its own few-line `write_atomic`.
 - [x] 5.2 `backend/src/puzzle/select.rs`: difficulty bands, themes, class order, the last-20 memory, an injectable random source (`/dev/urandom`, fallback). Tests: `Choosing a band and theme`, `Untried before tried`, `Not the same puzzle twice in a row`, `Nothing matches`, `Order of choice`, `The user chooses…` counts line.
 
 ## 6. The controller and the state
