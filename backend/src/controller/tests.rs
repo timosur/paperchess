@@ -3603,3 +3603,268 @@ fn a_missing_puzzle_file_shows_its_text_and_leaves_the_game_alone() {
     new_game(&mut c, "white", 1800);
     assert_eq!(c.state()["screen"], "offline");
 }
+
+// ---- puzzles on the Chessnut Air (`local-puzzles` section 8: recorded reports, a fake device) ----
+
+mod puzzle_board {
+    use super::*;
+    use crate::board::device::{FakeDevice, FakeOpener, FakeState, Step};
+    use crate::board::position::{board_from_placement, encode_leds, encode_report};
+    use std::sync::{Arc, Mutex};
+
+    // The puzzle `spec1` of the fixture: White played Nf3; Black plays b8c6, White replies f1b5,
+    // Black plays a7a6.
+    const P0: &str = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R";
+    const P1: &str = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R";
+    const P2: &str = "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R";
+    const P3: &str = "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R";
+    const WRONG: &str = "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R";
+    const HOLD: Duration = Duration::from_millis(760);
+
+    struct Rig {
+        c: Controller,
+        device: Arc<Mutex<FakeState>>,
+        dir: Dir,
+    }
+
+    impl Rig {
+        /// A saved game with one move played, the board connected showing the puzzle's position,
+        /// and the puzzle open.
+        fn new() -> Rig {
+            let dir = Dir::new();
+            let (device, state) = FakeDevice::new();
+            let mut opener = FakeOpener::new();
+            opener.devices.push_back(device);
+            fs::create_dir_all(&dir.0).unwrap();
+            let mut s = settings(&dir);
+            s.puzzles_path = PathBuf::from(PUZZLE_FIXTURE);
+            let mut c = Controller::with_opener(s, Box::new(opener));
+            new_game(&mut c, "white", 1800);
+            mv(&mut c, "e2", "e4");
+            wait_until(&mut c, |c| c.game().moves().len() == 2);
+            cmd(&mut c, json!({"cmd": "menu"}));
+            cmd(&mut c, json!({"cmd": "connectBoard"}));
+            let mut r = Rig {
+                c,
+                device: state,
+                dir,
+            };
+            r.show(START_ANY, 1);
+            cmd(&mut r.c, json!({"cmd": "puzzles"}));
+            choose(&mut r.c, "easy", "pin");
+            cmd(&mut r.c, json!({"cmd": "puzzleStart"}));
+            assert_eq!(r.c.state()["screen"], "localPuzzle");
+            r.show(P0, 6);
+            r
+        }
+
+        fn show(&mut self, placement: &str, n: usize) {
+            let report = encode_report(&board_from_placement(placement).unwrap()).to_vec();
+            for _ in 0..n {
+                self.device
+                    .lock()
+                    .unwrap()
+                    .reports
+                    .push_back(report.clone());
+                self.c.poll_board();
+            }
+        }
+
+        /// Hold a position for the five reports and the 700 ms.
+        fn play(&mut self, placement: &str) {
+            self.show(placement, 6);
+            std::thread::sleep(HOLD);
+            self.show(placement, 1);
+        }
+
+        fn last_written(&self) -> Vec<u8> {
+            self.device.lock().unwrap().written.last().cloned().unwrap()
+        }
+
+        fn status(&self) -> String {
+            self.c.state()["status"].as_str().unwrap().to_string()
+        }
+    }
+
+    const START_ANY: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+
+    fn leds(squares: &[&str]) -> Vec<u8> {
+        let squares: Vec<shakmaty::Square> = squares.iter().map(|s| s.parse().unwrap()).collect();
+        encode_leds(&squares).to_vec()
+    }
+
+    fn saved_files(dir: &Dir) -> Vec<(String, Vec<u8>)> {
+        files_except_puzzles(&dir.0)
+            .into_iter()
+            .filter(|(name, _)| name != "role")
+            .collect()
+    }
+
+    // Spec scenario "A move on the board"
+    #[test]
+    fn a_correct_board_move_is_judged_after_five_reports_and_700_ms_and_the_reply_is_lit() {
+        let mut r = Rig::new();
+        let opening = r.status();
+        assert_eq!(opening, "White played Nf3. Find the best move for Black.");
+        // Eight reports in a burst are not a settled board.
+        r.show(P1, 8);
+        assert_eq!(r.status(), opening);
+        assert_eq!(r.c.state()["puzzle"]["solved"], false);
+        std::thread::sleep(HOLD);
+        r.show(P1, 1);
+        assert_eq!(r.status(), texts::CORRECT_KEEP_GOING);
+        assert_eq!(r.last_written(), leds(&["f1", "b5"]), "the reply is lit");
+        assert_eq!(
+            r.c.state()["fen"]
+                .as_str()
+                .unwrap()
+                .split(' ')
+                .next()
+                .unwrap(),
+            P2,
+            "the screen shows the position after the reply"
+        );
+        // The reply is made on the board: the lights go out, the next move is read from there.
+        r.show(P2, 6);
+        assert_eq!(r.last_written(), leds(&[]));
+        r.play(P3);
+        assert_eq!(r.status(), texts::PUZZLE_SOLVED);
+        assert_eq!(r.c.state()["puzzle"]["solved"], true);
+        assert_eq!(
+            r.c.state()["puzzle"]["counts"],
+            json!({"solved": 1, "failed": 0})
+        );
+    }
+
+    #[test]
+    fn four_reports_are_not_enough_even_when_they_are_slow() {
+        let mut r = Rig::new();
+        r.show(P1, 4);
+        std::thread::sleep(HOLD);
+        r.show(P1, 0);
+        assert_eq!(r.c.state()["puzzle"]["solved"], false);
+        assert_eq!(
+            r.status(),
+            "White played Nf3. Find the best move for Black."
+        );
+    }
+
+    // Spec scenario "A wrong move on the board"
+    #[test]
+    fn a_wrong_board_move_is_a_mismatch_with_its_text_and_the_screen_still_works() {
+        let mut r = Rig::new();
+        r.play(WRONG);
+        assert_eq!(r.status(), texts::NOT_THE_SOLUTION_ON_BOARD);
+        assert_eq!(
+            r.c.puzzles.progress_counts(),
+            (0, 1),
+            "the mark is f, written at once"
+        );
+        // The puzzle is back at the position before the move.
+        assert_eq!(
+            r.c.state()["fen"]
+                .as_str()
+                .unwrap()
+                .split(' ')
+                .next()
+                .unwrap(),
+            P0
+        );
+        // The pieces are put back: the text goes, the puzzle's own status shows.
+        r.show(P0, 6);
+        assert_eq!(r.status(), texts::NOT_THE_SOLUTION);
+        // A move on the screen is accepted.
+        cmd(&mut r.c, json!({"cmd": "move", "from": "b8", "to": "c6"}));
+        assert_eq!(r.status(), texts::CORRECT_KEEP_GOING);
+    }
+
+    #[test]
+    fn a_wrong_board_move_then_a_screen_move_is_accepted_at_once() {
+        let mut r = Rig::new();
+        r.play(WRONG);
+        cmd(&mut r.c, json!({"cmd": "move", "from": "b8", "to": "c6"}));
+        assert_eq!(r.status(), texts::CORRECT_KEEP_GOING);
+        assert!(!r.c.lights_on, "a screen move lights nothing");
+    }
+
+    // The board never changes the puzzle but through a legal move; a different position is a
+    // mismatch, shown as in a game
+    #[test]
+    fn a_board_that_shows_another_position_is_a_mismatch_and_changes_nothing() {
+        let mut r = Rig::new();
+        let before = r.c.state()["fen"].clone();
+        r.show(START_ANY, 12);
+        let status = r.status();
+        assert!(
+            status.starts_with("Board and game do not match: "),
+            "{status}"
+        );
+        assert_eq!(r.c.state()["fen"], before);
+        assert_eq!(r.c.state()["puzzle"]["solved"], false);
+    }
+
+    // Spec scenario "Hints on the board"
+    #[test]
+    fn a_hint_is_on_the_screen_and_the_lights_are_not_used() {
+        let mut r = Rig::new();
+        let written = r.device.lock().unwrap().written.len();
+        cmd(&mut r.c, json!({"cmd": "puzzleHint"}));
+        assert_eq!(r.status(), "Hint: move the piece on b8.");
+        cmd(&mut r.c, json!({"cmd": "puzzleHint"}));
+        assert_eq!(r.status(), "Hint: b8 to c6.");
+        assert_eq!(r.device.lock().unwrap().written.len(), written);
+    }
+
+    // Spec scenario "The board is unplugged"
+    #[test]
+    fn a_board_unplugged_in_a_puzzle_leaves_the_puzzle_and_the_game_alone() {
+        let mut r = Rig::new();
+        let files = saved_files(&r.dir);
+        r.device.lock().unwrap().fail_next_read = Some(Step::Reap);
+        assert!(r.c.poll_board());
+        assert_eq!(r.c.state()["board"], "disconnected");
+        assert_eq!(fs::read_to_string(r.dir.0.join("role")).unwrap(), "gadget");
+        cmd(&mut r.c, json!({"cmd": "move", "from": "b8", "to": "c6"}));
+        assert_eq!(r.status(), texts::CORRECT_KEEP_GOING);
+        assert_eq!(saved_files(&r.dir), files);
+    }
+
+    // Spec scenario "Back from a puzzle"
+    #[test]
+    fn back_compares_the_board_with_the_saved_game_not_the_puzzle() {
+        let mut r = Rig::new();
+        r.play(P1);
+        let files = saved_files(&r.dir);
+        cmd(&mut r.c, json!({"cmd": "puzzleBack"}));
+        let accepted = r.c.recognizer.as_ref().unwrap().accepted().clone();
+        assert_eq!(&accepted, r.c.game().position().board());
+        assert!(!r.c.recognizer.as_ref().unwrap().is_synced());
+        // The board still shows the puzzle's position: no move is read from it, the game is as it was.
+        r.show(P2, 12);
+        assert_eq!(r.c.game().moves(), ["e4", "e5"]);
+        assert_eq!(saved_files(&r.dir), files);
+        cmd(&mut r.c, json!({"cmd": "menu"}));
+        cmd(&mut r.c, json!({"cmd": "continueGame"}));
+        assert_eq!(r.c.game().moves(), ["e4", "e5"]);
+    }
+
+    // The USB role is never written by a puzzle
+    #[test]
+    fn a_puzzle_never_writes_the_usb_role() {
+        let mut r = Rig::new();
+        let role = fs::read_to_string(r.dir.0.join("role")).unwrap();
+        assert_eq!(role, "host", "the user connected the board");
+        r.play(P1);
+        cmd(&mut r.c, json!({"cmd": "puzzleRetry"}));
+        cmd(&mut r.c, json!({"cmd": "puzzleNext"}));
+        cmd(&mut r.c, json!({"cmd": "puzzleBack"}));
+        cmd(&mut r.c, json!({"cmd": "menu"}));
+        assert_eq!(fs::read_to_string(r.dir.0.join("role")).unwrap(), role);
+        // Without a board the file stays as the start left it.
+        let dir = Dir::new();
+        let mut c = start_with_puzzles(&dir);
+        open_puzzle(&mut c, "easy", "any");
+        cmd(&mut c, json!({"cmd": "puzzleBack"}));
+        assert_eq!(fs::read_to_string(dir.0.join("role")).unwrap(), "gadget");
+    }
+}

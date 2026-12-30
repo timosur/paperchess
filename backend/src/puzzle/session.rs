@@ -49,6 +49,22 @@ enum HintStep {
     Move,
 }
 
+/// What a move did: the checker's verdict and, after a correct move that is not the last, the
+/// reply that was played at once.
+#[derive(Debug, Clone)]
+pub struct Outcome {
+    pub step: Step,
+    pub reply: Option<Reply>,
+}
+
+/// The opponent's reply in a puzzle, for the board: the position before and after it.
+#[derive(Debug, Clone)]
+pub struct Reply {
+    pub before: Chess,
+    pub after: Chess,
+    pub uci: String,
+}
+
 /// The puzzle on the screen.
 pub struct Active {
     id: String,
@@ -156,6 +172,12 @@ impl Puzzles {
 
     fn bundled(&self) -> Option<&Bundled> {
         self.bundled.as_ref().and_then(|b| b.as_ref().ok())
+    }
+
+    /// The counts of the source on the screen (the tests of the controller read them).
+    #[cfg(test)]
+    pub fn progress_counts(&self) -> (usize, usize) {
+        self.progress.counts(source_name(self.choices.source))
     }
 
     /// The marks of the whole progress, `(solved, failed)`, bundled and mine together (the menu).
@@ -327,18 +349,19 @@ impl Puzzles {
     // ---- solving ----
 
     /// A move of the user, in UCI. A wrong move changes nothing but the mark and the status.
-    pub fn play(&mut self, uci: &str) {
-        let Some(a) = self.active.as_mut() else {
-            return;
-        };
+    /// `None` when there is no puzzle, it is complete, or the string is no legal move.
+    pub fn play(&mut self, uci: &str) -> Option<Outcome> {
+        let a = self.active.as_mut()?;
         if a.done {
-            return;
+            return None;
         }
         let before = a.solver.index();
+        let pre = a.solver.pos().clone();
         let step = a.solver.play(uci);
         let mut write = None;
+        let mut reply = None;
         match step {
-            Step::Malformed => return,
+            Step::Malformed => return None,
             Step::Wrong => {
                 a.hint = HintStep::None;
                 a.status = texts::NOT_THE_SOLUTION.to_string();
@@ -350,10 +373,20 @@ impl Puzzles {
                 a.hint = HintStep::None;
                 a.status = texts::CORRECT_KEEP_GOING.to_string();
                 // The reply that was played at once, shown as the last move.
-                a.last_move = a
-                    .solution
-                    .get(before * 2 + 1)
+                let reply_uci = a.solution.get(before * 2 + 1).cloned();
+                a.last_move = reply_uci
+                    .as_ref()
                     .and_then(|m| Some((m.get(0..2)?.to_string(), m.get(2..4)?.to_string())));
+                // The position between the user's move and the reply: a board that shows the
+                // first has to make the reply (and lights it) to reach the second.
+                let mid = resolve(&pre, uci).and_then(|m| pre.clone().play(m).ok());
+                if let (Some(before), Some(uci)) = (mid, reply_uci) {
+                    reply = Some(Reply {
+                        before,
+                        after: a.solver.pos().clone(),
+                        uci,
+                    });
+                }
             }
             Step::Solved | Step::Mated => {
                 a.hint = HintStep::None;
@@ -371,6 +404,14 @@ impl Puzzles {
         if let Some(mark) = write {
             self.record(mark);
         }
+        Some(Outcome { step, reply })
+    }
+
+    /// The position of the puzzle as it stands, and whether a move is wanted (not solved).
+    pub fn solver_position(&self) -> Option<(Chess, bool)> {
+        self.active
+            .as_ref()
+            .map(|a| (a.solver.pos().clone(), !a.done))
     }
 
     /// `Try again`: from the start position, the same attempt (the mark is not repaired).

@@ -42,7 +42,7 @@ Every section leaves `make check` passing (no warning). Names in backticks after
 
 ## 8. The Chessnut Air
 
-- [ ] 8.1 Board in puzzles: accepted position = the puzzle's, the recogniser parameters of `lichess-play` decision 13 for puzzles (add them here if that change has not landed), opponent's reply lit, mismatch text, back to the saved game's position on `Back`. Recorded board messages only; tests: `A move on the board`, `A wrong move on the board`, `The board is unplugged`, `Back from a puzzle`, the USB role file is never written by a puzzle.
+- [x] 8.1 Board in puzzles: accepted position = the puzzle's, the recogniser parameters of `lichess-play` decision 13 for puzzles (add them here if that change has not landed), opponent's reply lit, mismatch text, back to the saved game's position on `Back`. Recorded board messages only; tests: `A move on the board`, `A wrong move on the board`, `The board is unplugged`, `Back from a puzzle`, the USB role file is never written by a puzzle. Notes: `lichess-play` has not landed, so `Params` (`OFFLINE`, `PUZZLE`: 5 reports, 700 ms, no default queen) and `Recognizer::feed_at` were added to `board/recognition.rs` for it to extend. A pawn resting on the last rank is no move in a puzzle (there is no `promotion needed` text yet: it is a mismatch after a second; put the piece down or use the screen). The text `Not the solution. Move the pieces back to match, then try again.` is in `design.md` decision 11 only. Real-board timing is manual check M3.
 
 ## 9. Engine: two lines (after `game-analysis` is merged)
 

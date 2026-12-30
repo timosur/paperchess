@@ -244,6 +244,9 @@ pub const BACK: &str = "Back";
 pub const CORRECT_KEEP_GOING: &str = "Correct. Keep going.";
 pub const PUZZLE_SOLVED: &str = "Solved!";
 pub const NOT_THE_SOLUTION: &str = "Not the solution. Try again.";
+/// A wrong puzzle move made on the board: the board shows it until the pieces are back.
+pub const NOT_THE_SOLUTION_ON_BOARD: &str =
+    "Not the solution. Move the pieces back to match, then try again.";
 pub const FROM_YOUR_GAME: &str = "From your game";
 pub const NO_PUZZLES_MATCH: &str = "No puzzles match. Choose another difficulty or theme.";
 pub const NO_MISTAKE_PUZZLES: &str =

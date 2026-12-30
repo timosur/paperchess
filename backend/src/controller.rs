@@ -27,12 +27,13 @@ use crate::archive::{self, Entry};
 use crate::board::device::{DeviceOpener, UsbPaths, UsbfsOpener};
 use crate::board::link::{BoardLink, Phase, DEFAULT_BOARD_WAIT};
 use crate::board::position::encode_leds;
-use crate::board::recognition::{self, BoardStatus, Recognizer};
+use crate::board::recognition::{self, BoardStatus, Params, Recognizer};
 use crate::engine::{
     apply_event, available_engine, cleanup_if_over, request_pending, Applied, Engine, EngineConfig,
     Strength, DEFAULT_ENGINE_PATH, DEFAULT_STRENGTH,
 };
 use crate::game::{EngineState, Game, Status};
+use crate::puzzle::check::Step;
 use crate::puzzle::session::Puzzles;
 use crate::save::{self, Loaded};
 use crate::signals::{self, Signals};
@@ -205,6 +206,8 @@ pub struct Controller {
     /// A Lichess seek, game or puzzle is open, or its lock marker exists: `Puzzles` is not
     /// available. Nothing sets it until `lichess-play` is merged; its guard goes here.
     lichess_open: bool,
+    /// A wrong puzzle move was made on the board: the status says so until the pieces are back.
+    puzzle_board_wrong: bool,
 }
 
 /// The rows of one page of `Recent games`.
@@ -291,6 +294,7 @@ impl Controller {
             review: None,
             puzzles: Puzzles::new(settings_puzzles, &settings_dir),
             lichess_open: false,
+            puzzle_board_wrong: false,
         };
         archive::remove_leftovers(&c.settings.data_dir);
         c.recent = archive::list(&c.settings.data_dir);
@@ -515,13 +519,18 @@ impl Controller {
             "puzzleStart" | "puzzleNext" => {
                 if self.puzzles.start() {
                     self.screen = Screen::LocalPuzzle;
+                    self.puzzle_board_start();
                 }
             }
-            "puzzleRetry" => self.puzzles.retry(),
+            "puzzleRetry" => {
+                self.puzzles.retry();
+                self.puzzle_board_follow();
+            }
             "puzzleHint" => self.puzzles.hint(),
             "puzzleBack" => {
                 self.puzzles.leave();
                 self.screen = Screen::Puzzles;
+                self.puzzle_board_leave();
             }
             "promote" => self.promote(text("piece")),
             "menu" => {
@@ -654,6 +663,49 @@ impl Controller {
         }
         self.puzzles
             .play(&format!("{from}{to}{}", promotion.unwrap_or("")));
+        // A move on the screen never changes the board: it is a mismatch until the pieces
+        // follow, and nothing is lit.
+        self.puzzle_board_follow();
+    }
+
+    /// A puzzle was chosen: a connected board is compared with its position (new recognizer
+    /// with the puzzle's parameters).
+    fn puzzle_board_start(&mut self) {
+        self.clear_lights();
+        self.puzzle_board_wrong = false;
+        self.recognizer = self.puzzle_recognizer();
+    }
+
+    /// The puzzle changed by something other than a board move (the screen, `Try again`): the
+    /// board has to match it again, and nothing is lit.
+    fn puzzle_board_follow(&mut self) {
+        self.clear_lights();
+        self.puzzle_board_wrong = false;
+        let Some((pos, _)) = self.puzzles.solver_position() else {
+            return;
+        };
+        if let Some(r) = self.recognizer.as_mut() {
+            r.reanchor(pos.board().clone());
+        }
+    }
+
+    /// Back from a puzzle: the board is compared with the saved game again, not the puzzle; the
+    /// game itself was never touched.
+    fn puzzle_board_leave(&mut self) {
+        self.clear_lights();
+        self.puzzle_board_wrong = false;
+        if self.board.phase() == Phase::Connected {
+            self.recognizer = Some(Recognizer::new(self.game.position().board().clone()));
+        }
+    }
+
+    /// A recognizer for the puzzle on the screen, when a board is connected.
+    fn puzzle_recognizer(&self) -> Option<Recognizer> {
+        if self.board.phase() != Phase::Connected {
+            return None;
+        }
+        let (pos, _) = self.puzzles.solver_position()?;
+        Some(Recognizer::with_params(pos.board().clone(), Params::PUZZLE))
     }
 
     fn promote(&mut self, piece: Option<&str>) {
@@ -947,7 +999,18 @@ impl Controller {
         }
         let positions = self.board.take_positions();
         if self.board.phase() == Phase::Connected && self.recognizer.is_none() {
-            self.recognizer = Some(Recognizer::new(self.game.position().board().clone()));
+            self.recognizer = if self.screen == Screen::LocalPuzzle {
+                self.puzzle_recognizer()
+            } else {
+                Some(Recognizer::new(self.game.position().board().clone()))
+            };
+        }
+        // A puzzle is compared with its own position; the game and the engine are not involved.
+        if self.screen == Screen::LocalPuzzle {
+            for position in positions {
+                changed |= self.read_puzzle_position(position);
+            }
+            return changed;
         }
         // In the menu, or while looking back, the pieces may be set up for something else: no
         // position is a move, and the lights stay as they are.
@@ -995,6 +1058,76 @@ impl Controller {
             );
         self.recognizer = Some(recognizer);
         changed
+    }
+
+    /// One position from the board while a puzzle is on the screen: a move of the user is judged
+    /// like one made on the screen; a correct one lights the reply to be made, a wrong one is a
+    /// mismatch until the pieces are back (and the mark is already `f`).
+    fn read_puzzle_position(&mut self, report: shakmaty::Board) -> bool {
+        let Some(mut recognizer) = self.recognizer.take() else {
+            return false;
+        };
+        let before = (
+            recognizer.status().clone(),
+            recognizer.awaiting_engine_move(),
+        );
+        let was_wrong = self.puzzle_board_wrong;
+        let position = self.puzzles.solver_position();
+        let wanted = position.as_ref().filter(|(_, open)| *open).map(|(p, _)| p);
+        let found = recognizer.feed(report, wanted);
+        let mut changed = false;
+        if let Some(found) = found {
+            changed = true;
+            let outcome = self.puzzles.play(&found.uci);
+            match outcome {
+                Some(o) if o.step == Step::Wrong => {
+                    self.puzzle_board_wrong = true;
+                    if let Some((pos, _)) = &position {
+                        recognizer.reanchor(pos.board().clone());
+                    }
+                }
+                Some(o) => {
+                    if let Some(reply) = o.reply {
+                        recognizer.expect_engine_move(reply.before, reply.after.board().clone());
+                        self.light_uci(&reply.uci);
+                    }
+                }
+                None => {
+                    if let Some((pos, _)) = &position {
+                        recognizer.reanchor(pos.board().clone());
+                    }
+                }
+            }
+        }
+        if recognizer.take_engine_move_made() {
+            self.clear_lights();
+            changed = true;
+        }
+        if self.puzzle_board_wrong
+            && recognizer.is_synced()
+            && *recognizer.status() == BoardStatus::Synced
+        {
+            self.puzzle_board_wrong = false;
+        }
+        changed |= was_wrong != self.puzzle_board_wrong
+            || before
+                != (
+                    recognizer.status().clone(),
+                    recognizer.awaiting_engine_move(),
+                );
+        self.recognizer = Some(recognizer);
+        changed
+    }
+
+    /// Light the two squares of a move in UCI (the opponent's reply in a puzzle).
+    fn light_uci(&mut self, uci: &str) {
+        let squares: Vec<Square> = [uci.get(0..2), uci.get(2..4)]
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s.parse().ok())
+            .collect();
+        self.lights_on = self.board.write(&encode_leds(&squares));
+        self.watch_board();
     }
 
     /// The game changed by something other than a board move: the board follows it. A board that
@@ -1248,6 +1381,9 @@ impl Controller {
             for (key, value) in self.puzzles.puzzle_fields().unwrap_or_default() {
                 map.insert(key.into(), value);
             }
+            if let Some(text) = self.puzzle_board_status() {
+                map.insert("status".into(), json!(text));
+            }
         }
         map.insert("recentCount".into(), json!(self.recent.games.len()));
         map.insert("recentUnreadable".into(), json!(self.recent.unreadable));
@@ -1268,6 +1404,24 @@ impl Controller {
             }
         }
         state
+    }
+
+    /// The status line of a puzzle when the board has something to say: a wrong move made on it,
+    /// or a position that is not the puzzle's. The screen's own status comes through otherwise.
+    fn puzzle_board_status(&self) -> Option<String> {
+        if self.puzzle_board_wrong {
+            return Some(texts::NOT_THE_SOLUTION_ON_BOARD.to_string());
+        }
+        let solved = self
+            .puzzles
+            .solver_position()
+            .is_some_and(|(_, open)| !open);
+        if solved {
+            return None;
+        }
+        self.recognizer
+            .as_ref()
+            .and_then(|r| recognition::status_text(r.status()))
     }
 
     /// What the viewer shows instead of the running game's fields.

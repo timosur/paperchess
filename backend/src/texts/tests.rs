@@ -275,6 +275,7 @@ fn puzzle_texts() -> Vec<String> {
         CORRECT_KEEP_GOING,
         PUZZLE_SOLVED,
         NOT_THE_SOLUTION,
+        NOT_THE_SOLUTION_ON_BOARD,
         FROM_YOUR_GAME,
         NO_PUZZLES_MATCH,
         NO_MISTAKE_PUZZLES,
@@ -328,7 +329,7 @@ fn every_puzzle_text_appears_once_in_the_list() {
     for t in &texts {
         assert!(seen.insert(t.clone()), "twice: {t}");
     }
-    assert_eq!(texts.len(), 38);
+    assert_eq!(texts.len(), 39);
 }
 
 #[test]
@@ -388,6 +389,7 @@ fn every_puzzle_text_is_written_in_a_spec() {
         NO_MISTAKE_PUZZLES,
         PUZZLE_LIST_UNREADABLE,
         NO_PUZZLES_FROM_GAME,
+        NOT_THE_SOLUTION_ON_BOARD,
     ];
     for t in &missing {
         assert!(
