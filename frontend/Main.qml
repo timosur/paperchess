@@ -34,6 +34,14 @@ Rectangle {
         backend: backend
     }
 
+    // The game, and an archived game in the viewer, which draws the same board.
+    GameScreen {
+        anchors.fill: parent
+        visible: backend.state !== null && (backend.state.screen === "offline" || backend.state.screen === "review")
+        backend: backend
+    }
+
+    // After the game screen: tests that look a square up by name find the game's board first.
     PuzzlesScreen {
         anchors.fill: parent
         backend: backend
@@ -41,13 +49,6 @@ Rectangle {
 
     PuzzleScreen {
         anchors.fill: parent
-        backend: backend
-    }
-
-    // The game, and an archived game in the viewer, which draws the same board.
-    GameScreen {
-        anchors.fill: parent
-        visible: backend.state !== null && (backend.state.screen === "offline" || backend.state.screen === "review")
         backend: backend
     }
 }

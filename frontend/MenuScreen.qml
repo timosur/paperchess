@@ -153,7 +153,7 @@ Rectangle {
 
     // The puzzles; inactive, with the reason, while a Lichess game is open.
     readonly property var puzzleMenu: ready ? gameState.puzzleMenu : null
-    readonly property bool puzzlesAvailable: puzzleMenu === null || puzzleMenu.available
+    readonly property bool puzzlesAvailable: !puzzleMenu || puzzleMenu.available
 
     // A failed save, a damaged save, the USB port, the board: what does not stop play.
     Text {
@@ -272,7 +272,7 @@ Rectangle {
         width: 1260
         height: 130
         active: menu.ready && menu.puzzlesAvailable
-        label: Texts.menuPuzzles + "\n" + (menu.puzzlesAvailable ? (menu.puzzleMenu && menu.puzzleMenu.progress !== "" ? menu.puzzleMenu.progress : Texts.notTriedYet) : menu.puzzleMenu.notice)
+        label: Texts.menuPuzzles + "\n" + (menu.puzzlesAvailable ? (menu.puzzleMenu && menu.puzzleMenu.progress ? menu.puzzleMenu.progress : Texts.notTriedYet) : menu.puzzleMenu.notice)
         onClicked: menu.send({
                 "cmd": "puzzles"
             })

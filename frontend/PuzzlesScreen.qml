@@ -68,7 +68,10 @@ Rectangle {
     }
 
     onGameStateChanged: markDirty()
-    Component.onCompleted: markDirty()
+    Component.onCompleted: {
+        if (shown === null)
+            markDirty();
+    }
 
     function send(command: var): void {
         if (backend && gameState !== null)
