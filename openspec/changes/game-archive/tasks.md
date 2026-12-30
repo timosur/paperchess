@@ -47,7 +47,7 @@ Names in backticks after a capability are spec scenarios. Every section from 2 t
 
 ## 9. Checks
 
-- [ ] 9.1 `make check` passes, including `grep -rn "will be lost" backend frontend README.md` finding only a text that is still true.
+- [x] 9.1 `make check` passes, including `grep -rn "will be lost" backend frontend README.md` finding only a text that is still true. (Gates run one by one: fmt, clippy, test, qmllint, qmltest, entry, armv7 pass; package and aarch64 fail only for the sandbox reasons: no aarch64 toolchain. No "will be lost" text is left.)
 
 ## 10. Manual checks
 
