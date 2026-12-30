@@ -29,7 +29,9 @@ pub fn clock_display(ms: u64) -> (String, Option<u64>) {
         let secs = ms / 1000;
         (format!("0:{secs:02}"), secs * 1000)
     };
-    (text, Some(ms - floor + 1))
+    // Below one second the text stays `0:00`; the box is looked at again when the time is up.
+    let next = if ms < 1000 { ms } else { ms - floor + 1 };
+    (text, Some(next))
 }
 
 /// What the server said, less the time that passed since it arrived and the time the tablet slept
@@ -75,8 +77,7 @@ mod tests {
     #[test]
     fn the_next_change_is_the_first_millisecond_with_another_text() {
         for ms in [
-            183_000, 120_001, 120_000, 119_999, 97_000, 95_000, 20_000, 19_999, 17_400, 1_000, 999,
-            1,
+            183_000, 120_001, 120_000, 119_999, 97_000, 95_000, 20_000, 19_999, 17_400, 1_000, 1,
         ] {
             let (now, next) = clock_display(ms);
             let next = next.expect("a running clock changes");
@@ -84,6 +85,8 @@ mod tests {
             assert_ne!(text(ms - next), now, "{ms} after {next}");
             assert_eq!(text(ms - next + 1), now, "{ms} just before {next}");
         }
+        // Below a second the text stays; the next look is at zero.
+        assert_eq!(clock_display(999), ("0:00".to_string(), Some(999)));
         assert_eq!(clock_display(0).1, None);
     }
 

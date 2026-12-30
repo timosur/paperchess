@@ -177,14 +177,14 @@ order (their specs are the base of the added requirements here). Task numbers ar
   `to_uci(Standard)` or `to_uci(Chess960)`), unsupported variants, name sanitising, status → result text. Tests from the
   fixtures: `lichess-game: A game starts`, `A rated game`, `The opponent moves`, `Castling in either notation`, `A game the
   app cannot play`, `Every status maps to a text`; `lichess-network: Illegal moves in a game`, `Hostile names`.
-- [ ] 5.2 The game stream thread, the controller's `Game` mode, `board_target()`, and the moves: optimistic apply, one
+- [x] 5.2 The game stream thread, the controller's `Game` mode, `board_target()`, and the moves: optimistic apply, one
   POST per move, pending until confirmed, `400` revert, the retry rule (twice, then resend only if the server position is
   unchanged), the 3 s wait for the next `gameState` after a `400` that follows a transport error, `legalMoves` empty while
   the stream is down, promotion picker by touch. Tests: `lichess-game: A move by touch`, `Not the user's turn`, `Lichess
   refuses the move`, `The move cannot be sent at once`, `A 400 after a retried move`, `A 400 after a retried move that
   really failed`, `Moves while the stream is down`, `Promotion by touch`; `lichess-network: Rate limited with a move
   waiting`.
-- [ ] 5.3 The clock: pure `clock_display(ms) -> (text, next_change)` with the table of design 15, interpolation (two
+- [x] 5.3 The clock: pure `clock_display(ms) -> (text, next_change)` with the table of design 15, interpolation (two
   plies, running game, the `slept` offset), `wait()` includes the next change, a state message only when a text changes,
   `0:00` handling and `Time is up — waiting for Lichess.`. Tests: a table test of `clock_display` at every band boundary
   (120 000, 119 999, 97 000, 95 000, 20 000, 19 999, 17 400, 0) and `lichess-game: Minutes above two minutes`, `Five-second
