@@ -11,6 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use fake_lichess::{FakeLichess, Reply};
 use paperchess::controller::{Controller, Settings};
+use paperchess::engine::{available_engine, DEFAULT_ENGINE_PATH};
 use paperchess::lichess::client::Token;
 use paperchess::lichess::flow::SignInSettings;
 use paperchess::lichess::marker::{self, Marker};
@@ -548,13 +549,14 @@ fn no_token_and_no_marker_creates_no_network() {
 
 // ---- engine ----
 
-/// The engines of the tests: the fake always, Stockfish when it is there.
+/// The engines of the tests: the fake always, Stockfish when it is there (a missing real engine is
+/// said, not hidden, like in `controller_flow`).
 fn each_engine(flow: impl Fn(bool)) {
     flow(false);
-    if Path::new("/usr/games/stockfish").exists() {
+    if available_engine(DEFAULT_ENGINE_PATH).is_some() {
         flow(true);
     } else {
-        eprintln!("skipped with Stockfish: /usr/games/stockfish is missing");
+        eprintln!("SKIPPED: engine missing (the lock ran with the fake engine only)");
     }
 }
 
