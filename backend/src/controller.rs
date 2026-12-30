@@ -23,6 +23,7 @@ use serde_json::{json, Value};
 use shakmaty::{Chess, Color, Position, Square};
 
 use crate::appload::{Endpoint, Error as AppError, Event};
+use crate::archive::{self, Entry};
 use crate::board::device::{DeviceOpener, UsbPaths, UsbfsOpener};
 use crate::board::link::{BoardLink, Phase, DEFAULT_BOARD_WAIT};
 use crate::board::position::encode_leds;
@@ -171,6 +172,11 @@ pub struct Controller {
     /// The text of a connection the user did not end, until the user acts: a move on the screen,
     /// a new game, connecting or disconnecting the board.
     board_notice: Option<&'static str>,
+    /// The entry of the game that ended could not be written (or the old game of a new game
+    /// could not be kept); cleared when the game goes on or a write works.
+    archive_failed: bool,
+    /// A new game waits for the answer to `Start without keeping the old game?`.
+    pending_new: Option<(Color, Strength)>,
 }
 
 /// The connection as `watch_board` last saw it.
@@ -232,7 +238,10 @@ impl Controller {
             game_over_sent: false,
             seen_board: Seen::Off,
             board_notice: None,
+            archive_failed: false,
+            pending_new: None,
         };
+        archive::remove_leftovers(&c.settings.data_dir);
         // The crash-after-the-user's-move case: the engine's turn after a restore.
         c.settle();
         c
@@ -300,15 +309,21 @@ impl Controller {
     fn changed(&mut self) {
         self.correction = None;
         self.startup_notice = None;
-        // Once per game, after the move that ended it.
+        // Once per game, after the move that ended it. The entry of the archive is written
+        // first, then the save: a crash between the two leaves the game in the save as it was,
+        // and the same id makes the second try replace the entry.
         match self.game.status_text() {
             Some(text) if !self.game_over_sent => {
                 self.game_over_sent = true;
+                self.archive_failed = !self.archive_game();
                 self.events
                     .push(json!({ "event": "gameOver", "text": text }));
             }
             Some(_) => {}
-            None => self.game_over_sent = false,
+            None => {
+                self.game_over_sent = false;
+                self.archive_failed = false;
+            }
         }
         match save::save(&self.settings.data_dir, &self.game) {
             Ok(()) => self.save_failed = false,
@@ -318,6 +333,21 @@ impl Controller {
             }
         }
         self.settle();
+    }
+
+    /// Write the entry of the game as it stands (an ended game, or one left behind with at least
+    /// one move). `true` when it is written or there is nothing to keep.
+    fn archive_game(&self) -> bool {
+        let Some(entry) = Entry::from_game(&self.game, now_secs()) else {
+            return true;
+        };
+        match archive::store(&self.settings.data_dir, &entry) {
+            Ok(()) => true,
+            Err(e) => {
+                eprintln!("paperchess: archiving failed: {}", e.kind());
+                false
+            }
+        }
     }
 
     /// Save once more at the end; the same rules as after a change.
@@ -364,6 +394,11 @@ impl Controller {
             eprintln!("paperchess: ignored a command without `cmd`");
             return;
         };
+        // The question about a new game is answered by the next command that is not a request
+        // for the state; only `confirmNewGame` uses it.
+        if cmd != "state" && cmd != "confirmNewGame" {
+            self.pending_new = None;
+        }
         match cmd {
             "state" => {}
             "move" => self.user_move(text("from"), text("to"), text("promotion")),
@@ -371,6 +406,12 @@ impl Controller {
             "menu" => self.screen = Screen::Menu,
             "continueGame" => self.continue_game(),
             "newGame" => self.new_game(text("colour"), command.get("strength")),
+            "confirmNewGame" => {
+                if let Some((colour, strength)) = self.pending_new.take() {
+                    self.begin_game(colour, strength);
+                }
+            }
+            "cancelNewGame" => {}
             "takeBack" => self.take_back(),
             "resign" => {
                 if self.game.resign().is_ok() {
@@ -467,7 +508,36 @@ impl Controller {
             eprintln!("paperchess: ignored `newGame` with a bad strength");
             return;
         };
+        if !self.keep_old_game() {
+            // The user is asked; the old game stays where it is until they say so.
+            self.pending_new = Some((colour, strength));
+            return;
+        }
+        self.begin_game(colour, strength);
+    }
+
+    /// The old game goes into the archive before a new one replaces it: an ended game that is
+    /// not there yet (its write failed, or the app died first), or one in progress with at least
+    /// one move (`Not finished`). A game that ended and was archived writes nothing.
+    /// `false` when the entry could not be written.
+    fn keep_old_game(&mut self) -> bool {
+        let ended = self.game.status() != Status::Playing;
+        let there = ended
+            && !self.archive_failed
+            && archive::load(&self.settings.data_dir, self.game.id()).is_some();
+        if there || self.archive_game() {
+            self.archive_failed = false;
+            return true;
+        }
+        self.archive_failed = true;
+        false
+    }
+
+    /// Replace the game by a new one.
+    fn begin_game(&mut self, colour: Color, strength: Strength) {
         self.board_notice = None;
+        self.pending_new = None;
+        self.archive_failed = false;
         self.screen = Screen::Offline;
         self.game = Game::new(colour, strength.number());
         // A running engine starts the game over; a stopped or ended one is started fresh.
@@ -749,6 +819,7 @@ impl Controller {
             .then_some(texts::USB_NOT_SWITCHED);
         let all = [
             self.save_failed.then_some(texts::SAVE_FAILED),
+            self.archive_failed.then_some(texts::ARCHIVE_FAILED),
             self.startup_notice,
             usb,
             connection,
@@ -847,6 +918,7 @@ impl Controller {
             "boardWait": self.board_wait(),
             "mismatchSquares": self.mismatch_squares(),
             "battery": self.board.battery().map(|b| json!({ "percent": b.percent, "charging": b.charging })),
+            "keepFailed": self.pending_new.is_some(),
             "gameInProgress": in_progress,
             "promotionCorrection": self
                 .correction
@@ -854,6 +926,12 @@ impl Controller {
                 .map(|(square, piece)| json!({ "square": square, "piece": piece.to_string() })),
         })
     }
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 fn short(text: &str) -> String {

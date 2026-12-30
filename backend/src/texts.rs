@@ -31,6 +31,12 @@ pub const SAVE_DAMAGED_PREVIOUS: &str =
 pub const SAVE_DAMAGED_NEW: &str = "The saved game could not be read. Started a new game.";
 /// When writing the save failed; play goes on.
 pub const SAVE_FAILED: &str = "The game could not be saved. Play continues.";
+/// When the entry of an ended game could not be written to the archive; play goes on.
+pub const ARCHIVE_FAILED: &str = "The game could not be added to Recent games.";
+/// The question when the old game cannot be kept (shown by the frontend, `Texts.js`).
+pub const KEEP_FAILED_QUESTION: &str = "Start without keeping the old game?";
+/// The question before a new game over a game that is kept (`Texts.js`).
+pub const CONFIRM_NEW_GAME: &str = "Start a new game? The current game goes to Recent games.";
 
 // ---- the board (sections 7 and 8) ----
 

@@ -375,7 +375,7 @@ fn restart_engine_plays_the_move_for_the_current_position() {
 fn the_legal_moves_use_uci_with_castling_as_the_kings_move_and_every_promotion() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    c.game = Game::from_fen(Color::White, 11, "1n2k2r/P7/8/8/8/8/8/R3K2R w KQk - 0 1").unwrap();
+    c.game = Game::from_fen(Color::White, 1800, "1n2k2r/P7/8/8/8/8/8/R3K2R w KQk - 0 1").unwrap();
     let legal: Vec<String> = c.state()["legalMoves"]
         .as_array()
         .unwrap()
@@ -399,7 +399,7 @@ fn the_promotion_can_be_changed_while_the_engine_thinks() {
     let mut s = settings(&dir);
     s.engine_args.push(log.clone().into_os_string());
     let mut c = Controller::new(s);
-    c.game = Game::from_fen(Color::White, 11, "8/4P2k/8/8/8/8/P7/K7 w - - 0 1").unwrap();
+    c.game = Game::from_fen(Color::White, 1800, "8/4P2k/8/8/8/8/P7/K7 w - - 0 1").unwrap();
     // The engine finishes its handshake first, so that the first search really starts.
     wait_until(&mut c, |c| c.engine.as_ref().is_some_and(|e| e.ready()));
     mv(&mut c, "e7", "e8");
@@ -457,10 +457,10 @@ fn check_names_the_square_of_the_king_in_check() {
         ("4k3/4R3/8/8/8/8/8/4K3 b - - 0 1", Color::Black, "e8"),
         ("R6k/8/6K1/8/8/8/8/8 b - - 0 1", Color::Black, "h8"),
     ] {
-        c.game = Game::from_fen(turn, 11, fen).unwrap();
+        c.game = Game::from_fen(turn, 1800, fen).unwrap();
         assert_eq!(c.state()["check"], json!(square), "{fen}");
     }
-    c.game = Game::from_fen(Color::White, 11, "4k3/8/8/8/8/8/8/4K3 w - - 0 1").unwrap();
+    c.game = Game::from_fen(Color::White, 1800, "4k3/8/8/8/8/8/8/4K3 w - - 0 1").unwrap();
     assert_eq!(c.state()["check"], Value::Null);
 }
 
@@ -485,6 +485,7 @@ fn the_state_has_every_field_of_the_schema() {
         "boardAvailable",
         "boardWait",
         "mismatchSquares",
+        "keepFailed",
         "gameInProgress",
         "promotionCorrection",
         "battery",
@@ -496,7 +497,7 @@ fn the_state_has_every_field_of_the_schema() {
     ] {
         assert!(keys.contains(&k), "missing {k}");
     }
-    assert_eq!(keys.len(), 22);
+    assert_eq!(keys.len(), 23);
     assert!(!keys.contains(&"dirty"));
 }
 
@@ -517,17 +518,35 @@ fn a_failed_save_of_the_last_move_shows_the_game_over_text_and_the_notice() {
     s.data_dir = blocker.join("data");
     let mut c = Controller::new(s);
     // White to move mates with Ra8.
-    c.game = Game::from_fen(Color::White, 11, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
+    c.game = Game::from_fen(Color::White, 1800, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
     mv(&mut c, "a1", "a8");
     let state = c.state();
     assert_eq!(state["status"], texts::CHECKMATE_USER_WINS);
-    assert_eq!(state["notice"], texts::SAVE_FAILED);
+    assert_eq!(
+        state["notice"],
+        format!(
+            "{}{}{}",
+            texts::SAVE_FAILED,
+            texts::NOTICE_SEPARATOR,
+            texts::ARCHIVE_FAILED
+        )
+    );
     // Resigning another game: the same.
     new_game(&mut c, "white", 1800);
+    // The old game cannot be kept either: the user is asked, and starts anyway.
+    cmd(&mut c, json!({"cmd": "confirmNewGame"}));
     mv(&mut c, "e2", "e4");
     cmd(&mut c, json!({"cmd": "resign"}));
     assert_eq!(c.state()["status"], texts::RESIGNED);
-    assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
+    assert_eq!(
+        c.state()["notice"],
+        format!(
+            "{}{}{}",
+            texts::SAVE_FAILED,
+            texts::NOTICE_SEPARATOR,
+            texts::ARCHIVE_FAILED
+        )
+    );
 }
 
 #[test]
@@ -580,7 +599,7 @@ const PROMOTION_FEN: &str = "8/P6k/8/8/8/8/4P3/K7 w - - 0 1";
 fn a_promotion_from_the_board_with_a_piece_put_down_sets_no_correction() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    c.game = Game::from_fen(Color::White, 11, PROMOTION_FEN).unwrap();
+    c.game = Game::from_fen(Color::White, 1800, PROMOTION_FEN).unwrap();
     assert!(c.board_move(&board_move("a7a8n", false)));
     let s = c.state();
     assert_eq!(s["moves"], json!(["a8=N"]));
@@ -593,7 +612,7 @@ fn a_promotion_from_the_board_with_a_piece_put_down_sets_no_correction() {
 fn a_pawn_left_on_the_last_rank_plays_a_queen_and_offers_the_correction() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    c.game = Game::from_fen(Color::White, 11, PROMOTION_FEN).unwrap();
+    c.game = Game::from_fen(Color::White, 1800, PROMOTION_FEN).unwrap();
     assert!(c.board_move(&board_move("a7a8q", true)));
     let s = c.state();
     assert_eq!(s["moves"], json!(["a8=Q"]));
@@ -614,7 +633,7 @@ fn correcting_the_queen_replaces_the_move_and_restarts_the_search() {
     let mut s = settings(&dir);
     s.engine_args.push(log.clone().into_os_string());
     let mut c = Controller::new(s);
-    c.game = Game::from_fen(Color::White, 11, PROMOTION_FEN).unwrap();
+    c.game = Game::from_fen(Color::White, 1800, PROMOTION_FEN).unwrap();
     wait_until(&mut c, |c| c.engine.as_ref().is_some_and(|e| e.ready()));
     assert!(c.board_move(&board_move("a7a8q", true)));
     cmd(&mut c, json!({"cmd": "promote", "piece": "n"}));
@@ -646,7 +665,7 @@ fn correcting_the_queen_replaces_the_move_and_restarts_the_search() {
 fn the_correction_ends_when_the_engine_replies() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    c.game = Game::from_fen(Color::White, 11, PROMOTION_FEN).unwrap();
+    c.game = Game::from_fen(Color::White, 1800, PROMOTION_FEN).unwrap();
     c.board_move(&board_move("a7a8q", true));
     assert!(c.state()["promotionCorrection"].is_object());
     // The fake engine does not know this position: it never answers; take the reply by hand.
@@ -688,7 +707,7 @@ fn a_board_move_while_the_engine_is_thinking_is_refused() {
 fn a_board_move_after_the_game_is_over_is_refused() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    c.game = Game::from_fen(Color::White, 11, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
+    c.game = Game::from_fen(Color::White, 1800, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
     assert!(c.board_move(&board_move("a1a8", false)));
     assert_eq!(c.state()["status"], texts::CHECKMATE_USER_WINS);
     let before = c.state();
@@ -1239,7 +1258,7 @@ mod board_play {
         opener.devices.push_back(device);
         fs::create_dir_all(&dir.0).unwrap();
         let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
-        c.game = Game::from_fen(Color::White, 11, "1n2k3/P6p/8/8/8/8/8/4K3 w - - 0 1").unwrap();
+        c.game = Game::from_fen(Color::White, 1800, "1n2k3/P6p/8/8/8/8/8/4K3 w - - 0 1").unwrap();
         cmd(&mut c, json!({"cmd": "connectBoard"}));
         cmd(&mut c, json!({"cmd": "continueGame"}));
         let report = |p: &str| encode_report(&board_from_placement(p).unwrap()).to_vec();
@@ -1292,7 +1311,7 @@ mod board_play {
         opener.devices.push_back(device);
         fs::create_dir_all(&dir.0).unwrap();
         let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
-        c.game = Game::from_fen(Color::White, 11, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
+        c.game = Game::from_fen(Color::White, 1800, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
         cmd(&mut c, json!({"cmd": "connectBoard"}));
         cmd(&mut c, json!({"cmd": "continueGame"}));
         let report = |p: &str| encode_report(&board_from_placement(p).unwrap()).to_vec();
@@ -1309,7 +1328,7 @@ mod board_play {
         c.changed();
         assert!(c.take_events().is_empty(), "once per game");
         new_game(&mut c, "white", 1800);
-        c.game = Game::from_fen(Color::White, 11, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
+        c.game = Game::from_fen(Color::White, 1800, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
         mv(&mut c, "a1", "a8");
         assert_eq!(c.take_events().len(), 1, "a new game can end again");
     }
@@ -1885,4 +1904,452 @@ fn a_save_with_an_old_level_continues_at_the_new_strength() {
             "level {old}"
         );
     }
+}
+
+// ---- the archive (game-archive, section 4) ----
+
+const MATE_IN_ONE: &str = "7k/8/6K1/8/8/8/8/R7 w - - 0 1";
+
+fn entries(dir: &Dir) -> Vec<archive::Entry> {
+    let (mut all, _) = archive::read_all(&dir.0);
+    all.sort_by(|a, b| (a.ended_at, &a.id).cmp(&(b.ended_at, &b.id)));
+    all
+}
+
+fn game_files(dir: &Dir) -> usize {
+    fs::read_dir(dir.0.join("games"))
+        .map(|d| d.count())
+        .unwrap_or(0)
+}
+
+/// The games folder is a file: nothing can be written there ("the disk is full").
+fn block_archive(dir: &Dir) {
+    fs::create_dir_all(&dir.0).unwrap();
+    fs::write(dir.0.join("games"), b"in the way").unwrap();
+}
+
+fn save_bytes(dir: &Dir) -> Vec<u8> {
+    fs::read(dir.0.join("save")).unwrap()
+}
+
+fn mate_game(user: Color) -> Game {
+    Game::from_fen(user, 1800, MATE_IN_ONE).unwrap()
+}
+
+// Spec scenario "A game ends by checkmate"
+#[test]
+fn a_mate_by_the_user_is_archived_with_the_save_in_the_same_step() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    c.game = mate_game(Color::White);
+    let id = c.game.id().to_string();
+    mv(&mut c, "a1", "a8");
+    // Written before the next command is read: the entry is there right after the move.
+    let all = entries(&dir);
+    assert_eq!(all.len(), 1);
+    let e = &all[0];
+    assert_eq!(e.id, id);
+    assert_eq!(e.moves, vec!["a1a8"]);
+    assert_eq!(e.start_fen, "7k/8/6K1/8/8/8/8/R7 w - - 0 1");
+    assert_eq!(
+        (e.result, e.reason),
+        (archive::GameResult::White, archive::Reason::Checkmate)
+    );
+    assert_eq!(e.colour, archive::Colour::White);
+    assert!(e.ended_at > crate::texts::FIRST_PLAUSIBLE_TIME);
+    // The save holds the finished game.
+    assert!(matches!(
+        save::load(&dir.0),
+        Loaded::Restored { game, .. } if game.status() != Status::Playing && game.id() == id
+    ));
+    assert_eq!(c.state()["notice"], "");
+}
+
+#[test]
+fn a_mate_on_the_engines_move_is_archived() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    // The user plays Black, White (the engine) mates.
+    c.game = mate_game(Color::Black);
+    let token = c.game.pending_reply().unwrap();
+    c.game.engine_move_uci(token, "a1a8").unwrap();
+    c.changed();
+    let all = entries(&dir);
+    assert_eq!(all.len(), 1);
+    assert_eq!(
+        (all[0].result, all[0].reason, all[0].colour),
+        (
+            archive::GameResult::White,
+            archive::Reason::Checkmate,
+            archive::Colour::Black
+        )
+    );
+}
+
+// Spec scenario "Resignation"
+#[test]
+fn a_resignation_is_archived_as_a_win_of_the_engine() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    assert_eq!(
+        game_files(&dir),
+        0,
+        "a game in progress is not in the archive"
+    );
+    cmd(&mut c, json!({"cmd": "resign"}));
+    let all = entries(&dir);
+    assert_eq!(all.len(), 1);
+    assert_eq!(
+        (all[0].result, all[0].reason),
+        (archive::GameResult::Black, archive::Reason::Resigned)
+    );
+    assert_eq!(all[0].moves, vec!["e2e4", "e7e5"]);
+}
+
+// Spec scenario "New game over a game in progress"
+#[test]
+fn a_new_game_over_a_game_in_progress_archives_it_as_not_finished_first() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    let old = c.game.id().to_string();
+    new_game(&mut c, "black", 1500);
+    let all = entries(&dir);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].id, old);
+    assert_eq!(
+        (all[0].result, all[0].reason),
+        (archive::GameResult::Unfinished, archive::Reason::Left)
+    );
+    assert_eq!(all[0].moves, vec!["e2e4", "e7e5"]);
+    // The new game has its own id, and the save holds it.
+    assert_ne!(c.game.id(), old);
+    assert!(matches!(
+        save::load(&dir.0),
+        Loaded::Restored { game, .. } if game.id() == c.game.id() && game.user() == Color::Black
+    ));
+}
+
+#[test]
+fn a_new_game_as_black_with_the_engines_first_move_is_a_game_with_a_move() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "black", 1800);
+    wait_until(&mut c, |c| c.game().moves().len() == 1);
+    new_game(&mut c, "white", 1800);
+    assert_eq!(entries(&dir).len(), 1);
+}
+
+// Spec scenario "New game with no move played"
+#[test]
+fn a_new_game_with_no_move_played_archives_nothing() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    new_game(&mut c, "black", 1800);
+    new_game(&mut c, "white", 1800);
+    assert_eq!(game_files(&dir), 0);
+    assert!(!dir.0.join("games").exists());
+}
+
+// Spec scenario "New game over a finished game, and rematch"
+#[test]
+fn a_new_game_or_rematch_over_a_finished_game_writes_no_second_entry() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    c.game = mate_game(Color::White);
+    mv(&mut c, "a1", "a8");
+    let first = entries(&dir);
+    assert_eq!(first.len(), 1);
+    // The same colour and strength: a rematch.
+    new_game(&mut c, "white", 1800);
+    new_game(&mut c, "black", 1800);
+    assert_eq!(
+        entries(&dir),
+        first,
+        "the entry is as it was, and the only one"
+    );
+    assert_eq!(game_files(&dir), 1);
+}
+
+// Spec scenario "The same game is archived twice"
+#[test]
+fn a_game_taken_back_after_its_end_and_ended_again_has_one_entry() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    c.game = mate_game(Color::White);
+    let id = c.game.id().to_string();
+    mv(&mut c, "a1", "a8");
+    assert_eq!(entries(&dir)[0].reason, archive::Reason::Checkmate);
+    cmd(&mut c, json!({"cmd": "takeBack"}));
+    assert_eq!(c.game.status(), Status::Playing);
+    assert_eq!(c.game.id(), id, "a take back keeps the id");
+    cmd(&mut c, json!({"cmd": "resign"}));
+    let all = entries(&dir);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].id, id);
+    assert_eq!(all[0].reason, archive::Reason::Resigned);
+    assert!(all[0].moves.is_empty());
+}
+
+#[test]
+fn a_crash_between_the_entry_and_the_save_is_repeated_without_a_duplicate() {
+    let dir = Dir::new();
+    {
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 1800);
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+        // The entry of the old game is written; the app dies before the save is replaced.
+        assert!(c.archive_game());
+        assert_eq!(entries(&dir).len(), 1);
+    }
+    let old_save = save_bytes(&dir);
+    for _ in 0..2 {
+        let mut c = start(&dir);
+        cmd(&mut c, json!({"cmd": "continueGame"}));
+        assert_eq!(moves(&c), ["e4", "e5"], "the save still holds the old game");
+        new_game(&mut c, "white", 1800);
+        assert_eq!(entries(&dir).len(), 1, "the same id: one entry");
+        // Back to the old save, as if it had not been replaced.
+        drop(c);
+        fs::write(dir.0.join("save"), &old_save).unwrap();
+    }
+    assert_eq!(game_files(&dir), 1);
+}
+
+#[test]
+fn a_finished_game_without_an_entry_is_archived_at_the_next_new_game() {
+    // The app died after the save of the last move and before the entry (or the entry was lost).
+    let dir = Dir::new();
+    let mut g = mate_game(Color::White);
+    g.user_move_uci("a1a8").unwrap();
+    save::save(&dir.0, &g).unwrap();
+    let mut c = start(&dir);
+    assert_eq!(game_files(&dir), 0);
+    new_game(&mut c, "white", 1800);
+    let all = entries(&dir);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].id, g.id());
+    assert_eq!(all[0].reason, archive::Reason::Checkmate);
+}
+
+// Spec scenario "The game ends and the disk is full"
+#[test]
+fn when_the_entry_cannot_be_written_the_game_stays_saved_and_the_notice_says_so() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    block_archive(&dir);
+    c.game = mate_game(Color::White);
+    mv(&mut c, "a1", "a8");
+    let s = c.state();
+    assert_eq!(s["status"], texts::CHECKMATE_USER_WINS);
+    assert_eq!(s["notice"], texts::ARCHIVE_FAILED);
+    assert_eq!(
+        texts::ARCHIVE_FAILED,
+        "The game could not be added to Recent games."
+    );
+    assert!(matches!(
+        save::load(&dir.0),
+        Loaded::Restored { game, .. } if game.status() != Status::Playing
+    ));
+    // The game goes on: take back works, and the notice goes away with the finished game.
+    cmd(&mut c, json!({"cmd": "takeBack"}));
+    assert_eq!(c.state()["notice"], "");
+    assert_eq!(c.game.status(), Status::Playing);
+}
+
+#[test]
+fn the_archive_notice_comes_after_the_save_notice_within_two_messages() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    c.save_failed = true;
+    c.archive_failed = true;
+    c.startup_notice = Some(texts::SAVE_DAMAGED_NEW);
+    assert_eq!(
+        c.state()["notice"],
+        format!(
+            "{}{}{}",
+            texts::SAVE_FAILED,
+            texts::NOTICE_SEPARATOR,
+            texts::ARCHIVE_FAILED
+        )
+    );
+}
+
+// Spec scenario "New game and the old game cannot be kept"
+#[test]
+fn a_new_game_asks_when_the_old_game_cannot_be_kept_and_cancel_changes_nothing() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    block_archive(&dir);
+    let (id, bytes) = (c.game.id().to_string(), save_bytes(&dir));
+    assert_eq!(c.state()["keepFailed"], false);
+    new_game(&mut c, "black", 1500);
+    assert_eq!(c.state()["keepFailed"], true);
+    assert_eq!(
+        texts::KEEP_FAILED_QUESTION,
+        "Start without keeping the old game?"
+    );
+    assert_eq!(c.game.id(), id);
+    assert_eq!(moves(&c), ["e4", "e5"]);
+    assert_eq!(save_bytes(&dir), bytes, "the saved game is untouched");
+    cmd(&mut c, json!({"cmd": "cancelNewGame"}));
+    assert_eq!(c.state()["keepFailed"], false);
+    assert_eq!(c.game.id(), id);
+    assert_eq!(save_bytes(&dir), bytes);
+    // `confirmNewGame` with nothing asked does nothing.
+    cmd(&mut c, json!({"cmd": "confirmNewGame"}));
+    assert_eq!(c.game.id(), id);
+}
+
+#[test]
+fn the_new_game_button_of_the_question_starts_the_game_and_drops_the_old_one() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    let old = c.game.id().to_string();
+    block_archive(&dir);
+    new_game(&mut c, "black", 1500);
+    state_must_ask(&c);
+    cmd(&mut c, json!({"cmd": "confirmNewGame"}));
+    assert_ne!(c.game.id(), old);
+    assert_eq!(c.game.user(), Color::Black);
+    assert_eq!(c.game.strength(), 1500);
+    assert_eq!(c.state()["keepFailed"], false);
+    assert_eq!(c.state()["screen"], "offline");
+    assert!(matches!(
+        save::load(&dir.0),
+        Loaded::Restored { game, .. } if game.id() == c.game.id()
+    ));
+}
+
+fn state_must_ask(c: &Controller) {
+    assert_eq!(c.state()["keepFailed"], true);
+}
+
+#[test]
+fn the_question_is_answered_only_by_the_next_command() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    let old = c.game.id().to_string();
+    block_archive(&dir);
+    new_game(&mut c, "black", 1500);
+    state_must_ask(&c);
+    cmd(&mut c, json!({"cmd": "state"}));
+    state_must_ask(&c);
+    cmd(&mut c, json!({"cmd": "flip"}));
+    assert_eq!(c.state()["keepFailed"], false);
+    cmd(&mut c, json!({"cmd": "confirmNewGame"}));
+    assert_eq!(c.game.id(), old, "a late `confirmNewGame` starts nothing");
+}
+
+#[test]
+fn a_finished_game_that_could_not_be_archived_asks_before_a_rematch() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    block_archive(&dir);
+    c.game = mate_game(Color::White);
+    mv(&mut c, "a1", "a8");
+    let id = c.game.id().to_string();
+    new_game(&mut c, "white", 1800);
+    state_must_ask(&c);
+    assert_eq!(c.game.id(), id);
+}
+
+// Spec scenarios "A damaged archive leaves the save alone", "Saved game survives..."
+#[test]
+fn the_archive_never_changes_the_save_files() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    let seen = |name: &str| {
+        let p = dir.0.join(name);
+        (
+            fs::read(&p).ok(),
+            fs::metadata(&p).and_then(|m| m.modified()).ok(),
+        )
+    };
+    let before: Vec<_> = ["save", "save.prev", "save.tmp", "save.damaged"]
+        .iter()
+        .map(|n| seen(n))
+        .collect();
+    std::thread::sleep(Duration::from_millis(20));
+    assert!(c.archive_game());
+    assert!(c.archive_game());
+    let after: Vec<_> = ["save", "save.prev", "save.tmp", "save.damaged"]
+        .iter()
+        .map(|n| seen(n))
+        .collect();
+    assert_eq!(before, after);
+    assert_eq!(entries(&dir).len(), 1);
+}
+
+#[test]
+fn a_damaged_archive_leaves_continue_as_it_is() {
+    let dir = Dir::new();
+    {
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 1800);
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+    }
+    let games = dir.0.join("games");
+    fs::create_dir_all(&games).unwrap();
+    for n in 0..20u64 {
+        fs::write(games.join(format!("{n:016x}.json")), b"\xff garbage").unwrap();
+    }
+    let bytes = save_bytes(&dir);
+    let c = start(&dir);
+    let s = c.state();
+    assert_eq!(s["gameInProgress"], true);
+    assert_eq!(s["moves"], json!(["e4", "e5"]));
+    assert_eq!(s["notice"], "");
+    assert_eq!(save_bytes(&dir), bytes);
+    // Even a `games` that is no folder.
+    fs::remove_dir_all(&games).unwrap();
+    fs::write(&games, b"x").unwrap();
+    assert_eq!(start(&dir).state()["gameInProgress"], true);
+}
+
+#[test]
+fn a_left_over_tmp_of_the_archive_is_deleted_at_start() {
+    let dir = Dir::new();
+    let games = dir.0.join("games");
+    fs::create_dir_all(&games).unwrap();
+    let tmp = games.join(format!("{:016x}.json.tmp", 5));
+    fs::write(&tmp, b"{").unwrap();
+    let _c = start(&dir);
+    assert!(!tmp.exists());
+}
+
+#[test]
+fn a_new_game_after_a_start_with_no_data_directory_creates_games_on_first_write() {
+    let dir = Dir::new();
+    let mut s = settings(&dir);
+    fs::remove_dir_all(&dir.0).unwrap();
+    s.data_dir = dir.0.join("deep").join("data");
+    s.role_path = dir.0.join("role-missing");
+    s.role_available = false;
+    let mut c = Controller::new(s);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    cmd(&mut c, json!({"cmd": "resign"}));
+    let data = dir.0.join("deep").join("data");
+    assert!(data.join("save").is_file());
+    assert_eq!(archive::read_all(&data).0.len(), 1);
 }
