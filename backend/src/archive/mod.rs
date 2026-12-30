@@ -260,7 +260,7 @@ fn check_result(entry: &Entry, positions: &[Chess]) -> Result<(), Damage> {
         Reason::Insufficient => last.is_insufficient_material() && entry.result == GameResult::Draw,
         Reason::FiftyMove => last.halfmoves() >= 100 && entry.result == GameResult::Draw,
         Reason::Repetition => repeated(positions) && entry.result == GameResult::Draw,
-        Reason::MoveLimit => entry.moves.len() >= 1 && entry.result == GameResult::Draw,
+        Reason::MoveLimit => !entry.moves.is_empty() && entry.result == GameResult::Draw,
         Reason::Resigned => matches!(entry.result, GameResult::White | GameResult::Black),
         Reason::Left => entry.result == GameResult::Unfinished,
     };
