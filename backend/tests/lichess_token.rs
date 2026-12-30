@@ -430,7 +430,7 @@ fn a_damaged_token_file() {
     let dir = Dir::new("damaged");
     let good = "{\"version\":1,\"token\":\"lip_ok\",\"expires\":5}";
     let cases: Vec<(&str, Vec<u8>)> = vec![
-        ("truncated", good[..20].as_bytes().to_vec()),
+        ("truncated", good.as_bytes()[..20].to_vec()),
         ("not JSON", b"lip_plain_token".to_vec()),
         ("empty", Vec::new()),
         (
