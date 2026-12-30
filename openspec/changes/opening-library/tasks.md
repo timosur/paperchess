@@ -5,14 +5,14 @@ Every section leaves `make check` passing (no warning). Nothing needs the networ
 ## 0. Verify first
 
 - [x] 0.1 Verify the dataset licence: read the licence file and README of `lichess-org/chess-openings` at the current commit and note the commit hash. If the files cannot be reached, ask with `request_approval` for the one host, with the reason. If the licence is not CC0 or another GPL-3.0-compatible licence, stop and use `ask_question`. Nothing from the dataset is committed in this task. Covers: `opening-library: Credit and origin` (the facts).
-- [ ] 0.2 Check in the code that the assumptions of design 5 and 6 hold: `BoardView.qml` draws correctly at 1080 px width, takes no legal moves without them, and `Controller` ignores board moves on the menu screen; fix the design if not. No scenario; a note in the pull request.
+- [x] 0.2 Check in the code that the assumptions of design 5 and 6 hold: `BoardView.qml` draws correctly at 1080 px width, takes no legal moves without them, and `Controller` ignores board moves on the menu screen; fix the design if not. No scenario; a note in the pull request.
 
 ## 1. Data and validation
 
-- [ ] 1.1 New module `backend/src/openings.rs` and `backend/data/openings.json` with the entry type, the loader (`include_str!`, `serde_json`, no `unwrap`, no indexing that can panic) and the validation of design 4. Tests: a table of broken entries and damaged files, one test per kind. Covers: `opening-library: A broken entry is rejected`, `The data file is damaged`.
-- [ ] 1.2 Choose the 12 entries per side (design 2) from the dataset: name, ECO and line copied for those entries only; write `san` in the JSON. Test: the real file passes the validation. Covers: `opening-library: The data is valid`.
-- [ ] 1.3 Write the 24 idea texts (design 1: original, 40 to 300 characters). Test: the real file passes the validation. Covers: `opening-library: The data is valid`.
-- [ ] 1.4 Positions: a function that gives the FEN and the move marks for each ply of an entry (`shakmaty`), returning nothing for a ply out of range. Test: the FEN after each ply of two entries (one with castling or a capture), start position at ply 0, out of range clamped. Covers: `opening-library: Step forward and back`, `A bad step`.
+- [x] 1.1 New module `backend/src/openings.rs` and `backend/data/openings.json` with the entry type, the loader (`include_str!`, `serde_json`, no `unwrap`, no indexing that can panic) and the validation of design 4. Tests: a table of broken entries and damaged files, one test per kind. Covers: `opening-library: A broken entry is rejected`, `The data file is damaged`.
+- [x] 1.2 Choose the 12 entries per side (design 2) from the dataset: name, ECO and line copied for those entries only; write `san` in the JSON. Test: the real file passes the validation. Covers: `opening-library: The data is valid`.
+- [x] 1.3 Write the 24 idea texts (design 1: original, 40 to 300 characters). Test: the real file passes the validation. Covers: `opening-library: The data is valid`.
+- [x] 1.4 Positions: a function that gives the FEN and the move marks for each ply of an entry (`shakmaty`), returning nothing for a ply out of range. Test: the FEN after each ply of two entries (one with castling or a capture), start position at ply 0, out of range clamped. Covers: `opening-library: Step forward and back`, `A bad step`.
 
 ## 2. Backend: screens and commands
 
