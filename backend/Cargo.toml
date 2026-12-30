@@ -20,7 +20,3 @@ opt-level = "s"
 lto = true
 strip = true
 
-# `qrcodegen` and `ring` are added by task 1.1 and first used by later sections (the QR code of the
-# sign-in screen, PKCE). Remove this table when both are used (section 3).
-[lints.cargo]
-unused_dependencies = "allow"

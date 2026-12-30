@@ -10,6 +10,7 @@ pub mod gate;
 pub mod ndjson;
 pub mod net;
 pub mod oauth;
+pub mod qr;
 pub mod token;
 
 use std::time::Duration;
