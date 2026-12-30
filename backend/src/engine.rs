@@ -218,8 +218,9 @@ enum Recv {
 }
 
 /// Lines the reader may have queued before it drops new ones. Only `uciok`, `readyok` and
-/// `bestmove` lines get here, so this is far more than a healthy engine ever queues; a
-/// misbehaving one that floods `bestmove` lines cannot make us hold more.
+/// `bestmove` lines get here, and at most one `UCI_Elo` line, just before `uciok`, so this is
+/// far more than a healthy engine ever queues; a misbehaving one that floods `bestmove` lines
+/// cannot make us hold more.
 const CHANNEL_CAPACITY: usize = 256;
 /// The longest wait honoured, so `Instant + wait` cannot overflow.
 const MAX_WAIT: Duration = Duration::from_secs(365 * 24 * 3600);
