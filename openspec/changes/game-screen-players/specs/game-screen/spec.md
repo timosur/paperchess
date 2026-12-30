@@ -116,40 +116,6 @@ A bar SHALL show a clock box of 360×96 px at x 1020 when, and only when, the st
 - **WHEN** a clock text is longer than 10 characters or holds characters other than digits, `:` and `.`
 - **THEN** no clock box is drawn for that colour
 
-### Requirement: Move targets never cover a piece
-
-An empty square the selected piece can move to SHALL be marked with a black dot of 44 px. A square holding a piece the selected piece can capture SHALL be marked with black triangles in its four corners, drawn under the piece, and SHALL NOT show a dot, a ring or any other item above the piece. The mark of a capture SHALL differ in shape from the selected square's frame, the last move's frame and the check ring.
-
-#### Scenario: A quiet target
-
-- **WHEN** the user taps a pawn on e2 in the start position
-- **THEN** e3 and e4 each show a dot and no corner triangles
-
-#### Scenario: A capture target
-
-- **WHEN** the user taps a knight that can take a black pawn on e5
-- **THEN** e5 shows four corner triangles under the pawn, no dot and no ring, and the pawn is fully drawn
-
-#### Scenario: No dot on an occupied square
-
-- **WHEN** any piece is selected in any position, including one with a capture, a check and a promotion
-- **THEN** no square that holds a piece shows a dot, and no item of a target mark is above the piece
-
-#### Scenario: Castling and en passant
-
-- **WHEN** the king can castle, or a pawn can take en passant
-- **THEN** the target square, which is empty, shows a dot
-
-#### Scenario: A capture on an edge square
-
-- **WHEN** a capture target is on the bottom row or the left column
-- **THEN** the file letter or rank number is still readable on its white chip
-
-#### Scenario: Selection ends
-
-- **WHEN** the selection is dropped or the move is played
-- **THEN** no target mark is left on any square, and only the squares that carried one are marked for redraw
-
 ### Requirement: Buttons carry an icon and a label
 
 Every button of the game screen's row SHALL show its own drawn icon above its text label: `Menu`, `Take back`, `Resign`, `Flip board`, `Connect board` or `Disconnect board`, and `Restart engine`. The row SHALL sit below the bottom bar, 150 px tall, with 24 px margins and 12 px gaps, and the visible buttons SHALL share its width equally. A button with an icon SHALL keep the label text exactly as named here.

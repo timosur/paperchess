@@ -28,20 +28,14 @@
 
 - [ ] 6.1 `ScreenButton.qml` gets `icon` (a file name; label stays; icon at y 12 over a two-line label; no icon when `chosen`; 40 % opacity when inactive; a missing file leaves the label). `GameScreen.qml`'s row: the six buttons in the order of design decision 5 with equal widths of 330, 265 and 216 px for four, five and six visible buttons, and `board` / `board-off` by the connection state. `Texts.js` keeps the labels. Tests: `Buttons carry an icon and a label` (four, five and six buttons, widths, ≥ 120×100, no label cut off at 216 px for `Disconnect board`, inactive `Resign`, a missing icon file, the confirmation of `Resign` unchanged with `Resign` and `Cancel`). If `lichess-play`'s buttons exist, give them icons (`resign`, `abort`, `draw`, `flip`, `board`, `done`) and keep their tests green. `make check` passes.
 
-## 7. Move targets that never cover a piece
+## 7. Documents
 
-- [ ] 7.1 First, a regression test in `tst_marks.qml` (or a new `tst_targets.qml`) that selects each movable piece of a position with captures, a check and a promotion and asserts no square holding a piece shows a dot and no target item is above a piece. Run it on the current code and record that it fails (the report of the dot; if it does not fail, the cause is somewhere else — write what was found into `design.md` under open question 5 and ask).
-- [ ] 7.2 `BoardView.qml`: give the existing target item an `objectName` per kind (`target-dot` for an empty target, `target-corner-*` for four triangles of a capture, 34 px legs, drawn under the `Piece`), remove the ring over a piece, put the coordinates on a 30×30 white chip on a capture-target square. Tests for every scenario of `Move targets never cover a piece` (quiet target, capture target, no dot on an occupied square, castling and en passant dots, capture on an edge square, selection ends and only those squares are dirty). 7.1 is now green. `make check` passes.
+- [ ] 7.1 `README.md` (frontend section): the new layout and pixel budget, the bars, `players` fields, captures and the lead, the avatars and icons, the board at 162 px squares; remove the opponent line from the header text; say that nothing of it is tried on a tablet. `docs/packaging.md`: the new pictures and how `scripts/make-art.pl` and the 36 px and 140 px renders are made. `make check` passes.
 
-## 8. Documents
+## 8. Manual checks
 
-- [ ] 8.1 `README.md` (frontend section): the new layout and pixel budget, the bars, `players` fields, captures and the lead, the avatars and icons, the target marks, the board at 162 px squares; remove the opponent line from the header text; say that nothing of it is tried on a tablet. `docs/packaging.md`: the new pictures and how `scripts/make-art.pl` and the 36 px and 140 px renders are made. `make check` passes.
-
-## 9. Manual checks
-
-- [ ] 9.1 Manual: bars and layout on the tablet — every region is where the budget says, nothing is cut off, names and captured pieces are readable at arm's length (36 px pictures; fallback 40 px).
-- [ ] 9.2 Manual: ghosting — play ten moves with captures; check what stays on the screen of the bars, of the captured pieces and of the `+N`, and that a quiet move leaves the bars alone.
-- [ ] 9.3 Manual: touch targets — tap squares of 162 px with a finger and the pen, the six buttons at 216 px, and a bar (nothing happens).
-- [ ] 9.4 Manual: target marks — select a piece that can capture on light and dark squares, check the corner triangles read, the piece is whole, the coordinates are readable, and the triangles are not mistaken for the last-move frame.
-- [ ] 9.5 Manual: pieces at 140 px and icons — pieces look right on both square colours, the selection frame is visible, every icon is understood without its label.
-- [ ] 9.6 Manual: flip the board during a game — the bars swap, and (after `lichess-play`) the clocks with them; a game against Stockfish with a restored save shows the captures at once.
+- [ ] 8.1 Manual: bars and layout on the tablet — every region is where the budget says, nothing is cut off, names and captured pieces are readable at arm's length (36 px pictures; fallback 40 px).
+- [ ] 8.2 Manual: ghosting — play ten moves with captures; check what stays on the screen of the bars, of the captured pieces and of the `+N`, and that a quiet move leaves the bars alone.
+- [ ] 8.3 Manual: touch targets — tap squares of 162 px with a finger and the pen, the six buttons at 216 px, and a bar (nothing happens).
+- [ ] 8.4 Manual: pieces at 140 px and icons — pieces look right on both square colours, the selection frame is visible, every icon is understood without its label.
+- [ ] 8.5 Manual: flip the board during a game — the bars swap, and (after `lichess-play`) the clocks with them; a game against Stockfish with a restored save shows the captures at once.

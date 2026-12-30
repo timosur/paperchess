@@ -3,7 +3,7 @@
 Observed in the repository (2026-12-30):
 
 - `GameScreen.qml` stacks a header of 176 px (opponent line 46, status 86, notice 44), the board at 1404×1404 (squares 175 px), a button row of 150 px and a move list of 142 px: 1872 px, no spare pixel.
-- `BoardView.qml` draws, per square, the border, the last-move frame, the check ring, the coordinates, the piece (`Piece.qml`, 170 px pictures shown at stored size) and, **above the piece**, the target: a 44 px black dot on an empty square, a 44 px ring (8 px border) on an occupied one.
+- `BoardView.qml` draws, per square, the border, the last-move frame, the check ring, the coordinates, the piece (`Piece.qml`, 170 px pictures shown at stored size) and the move targets.
 - The `dirty` set (`Board.js`, `GameScreen.qml`) names squares, the move list, opponent, status and notice.
 - The backend (`controller.rs`, `state()`) sends one flat state message; `game.rs` holds the rules (shakmaty). The frontend holds none.
 - `lichess-play` (not implemented) plans, in its design decision 14, a game screen of: status 130, opponent bar 96, board 1296 (squares 162, x offset 54), own bar 96, info strip 104, buttons 150, with a 360×96 clock box at x 1020 in each bar and no avatar, captured pieces or move list.
@@ -12,7 +12,7 @@ Constraints from `AGENTS.md`: the frontend holds no chess rules; state from the 
 
 ## Goals / Non-Goals
 
-**Goals:** the bars, material and captured pieces from the backend; one layout shared by the offline and the Lichess game; icon buttons; target marks that never cover a piece; a dirty set that refreshes only what changed.
+**Goals:** the bars, material and captured pieces from the backend; one layout shared by the offline and the Lichess game; icon buttons; a dirty set that refreshes only what changed.
 
 **Non-Goals:** see `proposal.md` (offline clock, Elo, network images, a new piece set).
 
@@ -102,18 +102,9 @@ Every width is at least 120 px and every button 150 px tall, which meets the tou
 
 Order: `Menu`, `Take back`, `Resign`, `Flip board`, `Connect board`, `Restart engine`, as today. The button order of Lichess games is that of `lichess-play`.
 
-### 6. Move targets: never a dot over a piece
+### 6. Move targets are not part of this change
 
-Today an occupied target gets a ring over the piece (and the user sees a dot over it). New rule, in `BoardView.qml`, decided from the position the board already has (`placement`), which needs no chess rule:
-
-- **Empty target:** a black dot, 44 px, as today (`objectName: "target-dot"`), drawn above the square's marks, no piece below.
-- **Occupied target (a capture):** four black right triangles in the square's four corners, legs 34 px (`target-corner-*`), drawn **under** the piece in the stacking order, and no dot, ring or any other item above the piece. The piece (`Piece.qml`) is drawn on top of everything of the square except the coordinates.
-- En passant: the target square is empty, so it shows a dot; nothing covers a piece, so this is acceptable and needs no rule in the frontend.
-- The selected square keeps its 10 px frame and the last-move its 5 px frame; the corner triangles differ from both in shape, and from the check ring too (a ring around the king). A piece that is a capture target and the checked king still shows the ring under the piece.
-- Coordinates (file letter bottom right, rank number top left) sit in corners. On a capture-target square they are drawn on a 30×30 white chip so the black triangle does not swallow them.
-- Pieces are rendered again at 140×140 px (task 3.3) so the 10 px selection frame stays visible and the pictures do not touch a 162 px square's border; `Piece.qml` keeps `Image.Pad` (stored size, no scaling).
-
-Regression test (task 7.1): for every square of a position with captures available (a middle-game position and one with an en passant target), select a piece and assert that every square in `legalMoves` that holds a piece has no visible `target-dot` and no item above the `Piece` in z order other than the coordinates; and, to fail without the fix, that the old ring is gone. Written first against the current code to reproduce the report (it fails there), then green.
+The marks of move targets (a dot on an empty square, a mark under the piece on a capture) are defined by the separate bug fix PAPER-24 and stay unchanged here. This change only makes sure they still fit: the board is 162 px squares and the pieces are drawn at 140 px (task 3.3), so a target mark that is drawn under the piece and the 10 px selection frame stay visible. If PAPER-24 is not merged when the board is resized, its marks are resized with the squares and nothing else about them changes.
 
 ### 7. Refresh on e-ink
 
@@ -159,5 +150,3 @@ None of this edits `lichess-play`'s files; a person who owns it decides on the t
 - **Pieces at 140 and 36 px** may look thin on e-ink. Mitigation: Manual check; the sizes are constants in one place.
 - **Replaying all moves for every state** costs O(plies) per message (≤ 1,100). Acceptable; measured by a test with a 1,100-ply game that must stay far below the engine's move time (task 1.2).
 - **Material lead from the board vs. captured list** can differ after a promotion (Open question 4).
-- **The cause of the reported dot is unverified** (Open question 5); the regression test is written against the current code first.
-- **Triangles may not read well at arm's length** on e-ink (Manual check; the fallback is a 6 px frame inset by 4 px for captures, changing only `BoardView.qml` and the scenario).
