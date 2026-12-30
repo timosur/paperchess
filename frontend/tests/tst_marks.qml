@@ -129,6 +129,38 @@ TestCase {
         verify(H.find(square(screen, "e4"), "mark-last").visible);
     }
 
+    function childIndex(item, predicate) {
+        for (let i = 0; i < item.children.length; i++) {
+            if (predicate(item.children[i]))
+                return i;
+        }
+        return -1;
+    }
+
+    // A capture target is drawn under the piece, not as a ring over it; an empty target is a dot.
+    function test_a_capture_target_is_drawn_under_the_piece_and_an_empty_target_is_a_dot() {
+        const screen = makeScreen(H.state({
+                "fen": "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1",
+                "legalMoves": ["e4e5", "e4d5"]
+            }));
+        const board = H.find(screen, "board");
+        board.tap("e4");
+        compare(board.selected, "e4");
+        const capture = square(screen, "d5");
+        const capMark = H.find(capture, "mark-capture");
+        verify(capMark !== null, "capture mark exists");
+        verify(capMark.visible);
+        verify(!H.find(capture, "mark-target").visible);
+        const markIndex = childIndex(capture, c => c === capMark);
+        const pieceIndex = childIndex(capture, c => c.piece !== undefined);
+        verify(pieceIndex >= 0);
+        verify(markIndex < pieceIndex, "the capture mark is below the piece");
+        const empty = square(screen, "e5");
+        verify(H.find(empty, "mark-target").visible);
+        verify(!H.find(empty, "mark-capture").visible);
+        verify(!H.find(square(screen, "a1"), "mark-target").visible);
+    }
+
     // Spec scenario "Flipped board"
     function test_coordinates_follow_the_side_at_the_bottom() {
         const white = makeScreen(H.state({}));

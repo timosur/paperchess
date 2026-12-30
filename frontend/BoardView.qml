@@ -142,22 +142,47 @@ Item {
                 color: "black"
             }
 
+            // A capture target: a black triangle in each corner of the square, under the piece, so
+            // the piece stays whole. Each is a square turned by 45 degrees around the corner and
+            // clipped to the square.
+            Item {
+                objectName: "mark-capture"
+                visible: square.isTarget && !!board.placement[square.name]
+                anchors.fill: parent
+                clip: true
+
+                Repeater {
+                    model: 4
+
+                    Rectangle {
+                        id: corner
+
+                        required property int index
+                        width: 22 * Math.SQRT2
+                        height: width
+                        x: (index % 2 === 0 ? 0 : parent.width) - width / 2
+                        y: (index < 2 ? 0 : parent.height) - height / 2
+                        rotation: 45
+                        color: "black"
+                    }
+                }
+            }
+
             Piece {
                 anchors.fill: parent
                 piece: board.placement[square.name] || ""
                 onPieceChanged: square.redraws++
             }
 
-            // A target: a dot on an empty square, a ring on a capture.
+            // A target on an empty square (also en passant): a dot, over the empty square.
             Rectangle {
-                visible: square.isTarget
+                objectName: "mark-target"
+                visible: square.isTarget && !board.placement[square.name]
                 anchors.centerIn: parent
                 width: 44
                 height: 44
                 radius: 22
-                color: board.placement[square.name] ? "transparent" : "black"
-                border.width: board.placement[square.name] ? 8 : 0
-                border.color: "black"
+                color: "black"
             }
 
             MouseArea {
