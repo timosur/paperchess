@@ -77,3 +77,12 @@ function recentCountLine(count) {
 function pageLine(page, pages) {
     return "Page " + page + " of " + pages;
 }
+
+// The game screen's stepping row and the viewer (game-archive design decisions 5 and 6).
+var buttonMoves = "Moves";
+var buttonClose = "Close";
+var buttonRecentGames = "Recent games";
+var stepStart = "Start";
+var stepBack = "Back";
+var stepForward = "Forward";
+var stepEnd = "End";

@@ -37,9 +37,9 @@ Names in backticks after a capability are spec scenarios. Every section from 2 t
 
 ## 7. The viewer and the step row (frontend)
 
-- [ ] 7.1 `GameScreen.qml`: the `Moves` button (second place), the step row (`Close`, `Start`, `Back`, `Forward`, `End`, `Flip board`) and the viewer's row (`Recent games`, …), inactive buttons drawn inactive and not hidden, the highlight and auto-scroll in `MoveList.qml`, the board ignoring taps while `view` is set. Tests (`tst_layout`, `tst_main`): `game-screen: Look one move back`, `Step and return`, `Close`, `Taps do nothing`, `Layout` (seven buttons, six buttons, 120×100 minimum); `game-archive: Taps on the board do nothing`, `Open a game` (screen, status line, highlight in the list not by colour only).
-- [ ] 7.2 Dirty sets in `Board.js`: one step, a jump, castling, en passant, the move-list rows, the status line, no full-screen refresh; entering and leaving the step row redraws the row, status and notice and only the squares that differ. Tests (`tst_dirty`): `game-archive: Only what changed is redrawn`, `Castling and en passant`; `game-screen: Only what changed is redrawn`.
-- [ ] 7.3 `README.md`: the `Moves` button and the viewer, with what each button does. Verify against `Texts.js`.
+- [x] 7.1 `GameScreen.qml`: the `Moves` button (second place), the step row (`Close`, `Start`, `Back`, `Forward`, `End`, `Flip board`) and the viewer's row (`Recent games`, …), inactive buttons drawn inactive and not hidden, the highlight and auto-scroll in `MoveList.qml`, the board ignoring taps while `view` is set. Tests (`tst_layout`, `tst_main`): `game-screen: Look one move back`, `Step and return`, `Close`, `Taps do nothing`, `Layout` (seven buttons, six buttons, 120×100 minimum); `game-archive: Taps on the board do nothing`, `Open a game` (screen, status line, highlight in the list not by colour only).
+- [x] 7.2 Dirty sets in `Board.js`: one step, a jump, castling, en passant, the move-list rows, the status line, no full-screen refresh; entering and leaving the step row redraws the row, status and notice and only the squares that differ. Tests (`tst_dirty`): `game-archive: Only what changed is redrawn`, `Castling and en passant`; `game-screen: Only what changed is redrawn`.
+- [x] 7.3 `README.md`: the `Moves` button and the viewer, with what each button does. Verify against `Texts.js`.
 
 ## 8. Format for later changes
 

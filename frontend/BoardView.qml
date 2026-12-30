@@ -15,6 +15,8 @@ Item {
     property var legalMoves: []
     // The square the user tapped first, or "".
     property string selected: ""
+    // False while the user looks at an earlier position: taps do nothing.
+    property bool interactive: true
     readonly property real squareSize: width / 8
     readonly property var placement: Board.parsePlacement(fen)
 
@@ -51,6 +53,10 @@ Item {
 
     // A tap on a square: select a piece, or play to a target, or drop the selection.
     function tap(square: string): void {
+        if (!interactive) {
+            selected = "";
+            return;
+        }
         if (selected !== "" && square === selected) {
             selected = "";
             return;
