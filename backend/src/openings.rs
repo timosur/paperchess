@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use shakmaty::fen::Fen;
 use shakmaty::{Chess, EnPassantMode, Move, Position, Square};
 
@@ -273,11 +273,134 @@ impl Opening {
     }
 }
 
+/// A JSON whole number as an `i64`, saturating: a number beyond the `i64` range (an unsigned
+/// 64-bit value, or a float such as `1e30`) becomes the nearest end. A fraction, `NaN` or a
+/// non-number is nothing.
+fn whole_number(v: &Value) -> Option<i64> {
+    if let Some(n) = v.as_i64() {
+        return Some(n);
+    }
+    if v.as_u64().is_some() {
+        return Some(i64::MAX);
+    }
+    let f = v.as_f64().filter(|f| f.is_finite() && f.fract() == 0.0)?;
+    Some(f as i64)
+}
+
 /// Clamps a raw step value to the line: below 0 becomes the start position, above the length the
 /// last position of the line.
 pub fn clamp_ply(ply: i64, plies: usize) -> usize {
     match usize::try_from(ply) {
         Ok(p) => p.min(plies),
         Err(_) => 0,
+    }
+}
+
+/// The catalogue screens' state: the list, the chosen side and the opening open on the detail
+/// screen. It holds no game, engine or board, and writes nothing (design decision 7).
+#[derive(Default)]
+pub struct Catalogue {
+    /// Loaded once, when the list is first opened.
+    list: Option<Vec<Opening>>,
+    /// The side chosen on the list; kept while the app runs.
+    side: Option<Side>,
+    /// The opening on the detail screen: its index in the list and the half-moves shown.
+    open: Option<(usize, usize)>,
+}
+
+impl Catalogue {
+    fn entries(&mut self) -> &[Opening] {
+        self.list.get_or_insert_with(load)
+    }
+
+    fn side(&self) -> Side {
+        self.side.unwrap_or(Side::White)
+    }
+
+    /// `openings`: shows the list (again, from the detail screen).
+    pub fn show_list(&mut self) {
+        self.entries();
+        self.open = None;
+    }
+
+    /// `menu`: forgets the opening and the ply; the side stays.
+    pub fn close(&mut self) {
+        self.open = None;
+    }
+
+    /// `openingsSide`: only `white` or `black`.
+    pub fn choose_side(&mut self, side: Option<&str>) {
+        match side {
+            Some("white") => self.side = Some(Side::White),
+            Some("black") => self.side = Some(Side::Black),
+            _ => eprintln!("paperchess: ignored a bad `openingsSide`"),
+        }
+    }
+
+    /// `openOpening`: an id of the chosen side's list; returns whether it was found.
+    pub fn open(&mut self, id: Option<&str>) -> bool {
+        let side = self.side();
+        let found = id.and_then(|id| {
+            self.entries()
+                .iter()
+                .position(|o| o.id == id && o.side == side)
+        });
+        match found {
+            Some(i) => {
+                self.open = Some((i, 0));
+                true
+            }
+            None => {
+                eprintln!("paperchess: ignored an unknown `openOpening`");
+                false
+            }
+        }
+    }
+
+    /// `openingPly`: a whole number is clamped to the line; anything else changes nothing.
+    pub fn set_ply(&mut self, ply: Option<&Value>) {
+        let Some((i, _)) = self.open else { return };
+        let Some(n) = ply.and_then(whole_number) else {
+            eprintln!("paperchess: ignored a bad `openingPly`");
+            return;
+        };
+        let plies = self
+            .list
+            .as_ref()
+            .and_then(|l| l.get(i))
+            .map_or(0, |o| o.san.len());
+        self.open = Some((i, clamp_ply(n, plies)));
+    }
+
+    /// `openings`, `openingsSide` and `opening` of the state message.
+    pub fn state(&self, on_list: bool) -> [(&'static str, Value); 3] {
+        let side = self.side();
+        let rows: Vec<Value> = match (&self.list, on_list) {
+            (Some(list), true) => list
+                .iter()
+                .filter(|o| o.side == side)
+                .map(|o| json!({"id": o.id, "name": o.name, "eco": o.eco, "side": o.side.name()}))
+                .collect(),
+            _ => Vec::new(),
+        };
+        let detail = self
+            .open
+            .and_then(|(i, ply)| self.list.as_ref()?.get(i).map(|o| (o, ply)))
+            .and_then(|(o, ply)| {
+                let step = o.step(ply)?;
+                let mark = step
+                    .mark
+                    .map(|(a, b)| json!({"from": a.to_string(), "to": b.to_string()}));
+                Some(json!({
+                    "id": o.id, "name": o.name, "eco": o.eco, "side": o.side.name(),
+                    "san": o.san, "ply": ply, "fen": step.fen,
+                    "mark": mark, "idea": o.idea,
+                }))
+            });
+        [
+            ("openings", Value::Array(rows)),
+            ("openingsSide", json!(side.name())),
+            ("opening", detail.unwrap_or(Value::Null)),
+        ]
     }
 }

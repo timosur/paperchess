@@ -30,6 +30,9 @@ function state(overrides) {
         "recentUnreadable": false,
         "recent": null,
         "view": null,
+        "openings": [],
+        "openingsSide": "white",
+        "opening": null,
         "promotionCorrection": null
     };
     for (var k in overrides)

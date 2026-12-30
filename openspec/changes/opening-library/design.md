@@ -68,7 +68,7 @@ A Rust test loads the compiled file and checks, for every entry: `id` unique and
 
 All screens are portrait full screen, text in black on white, selected option white on black, buttons at least 120 px wide and 100 px tall. A change of screen refreshes the whole screen once; inside a screen only the areas named below change.
 
-**Start menu.** `Openings`, 1260×140 at x 72. With `lichess-play` merged (button `Play on Lichess` at y 1450–1610) it sits at y 1640; without it, at y 1450. `start-menu` has no content below y 1330 today, so both fit. It sends `openings`.
+**Start menu.** `Openings`, 1260×140 at x 72, at y 1490, below `Start` (y 1300–1460 on the menu as built, with `Recent games` and the shifted layout of `game-archive` and `engine-elo`). `lichess-play` planned `Play on Lichess` at y 1450–1610, which now collides with `Start` (y 1300–1460) and with this button; whichever change merges second must move its button so that none overlaps. `start-menu` has no content below `Start`, so both fit. It sends `openings`.
 
 **Opening list** (`openings`): title `Openings` (56 px, y 40–130); two buttons `For White` and `For Black` (x 72 and x 712, 620×140, y 150–290), the chosen one white on black; the list y 310–1710: up to 14 rows of 100 px at x 72, 1260 wide, each `Name` on the left and the ECO code at the right edge (36 px). No scrolling and no gaps changing between tabs: the list area has a fixed height. Below, y 1722–1872: `Back to menu` (x 24, 600×150). A tap on a row sends `openOpening` with its id. Empty state: `No openings could be loaded.` in the list area (only if all entries were left out). Refresh: the two tab buttons and the list area on a tab change.
 
@@ -102,6 +102,10 @@ Recommended as a follow-up. A game from the end position needs the saved game to
 ### 9. Why the backend owns the ply
 
 Stepping could be done in the frontend by indexing an array of positions. It is not, because the frontend holds no chess rules and the state message stays the single source of what is shown, so a test of the controller covers every scenario without QML. The cost is one local socket message per step, which is negligible next to the e-ink refresh.
+
+### Logging (review note O7)
+
+The catalogue logs a rejected command to stderr only (`eprintln!`, as the other commands do), and a catalogue entry left out at load is counted by the loader but not logged: the app has no logging facility today. A real log would be a change of its own; not done here.
 
 ## Risks / Trade-offs
 
