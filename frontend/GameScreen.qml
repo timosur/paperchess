@@ -38,10 +38,22 @@ Rectangle {
     readonly property bool gameOver: gameState !== null && gameState.gameOver === true
     // No panel while an earlier move or an archived game is shown.
     readonly property bool onGameScreen: gameState !== null && gameState.screen === "offline" && gameState.view === null
-    onGameOverChanged: gameOverPanel.visible = gameOver && onGameScreen
-    onOnGameScreenChanged: {
-        if (!onGameScreen)
+    // `gameOver` of the last state that was not a look: the backend reports false while the user
+    // looks, so the end of a look is a change from the value before it (a game that ended while
+    // looking opens the panel on `End`; one that was over before the look does not). It is
+    // decided from the state message itself, because `gameOver` and `view` change together.
+    property bool lastOver: false
+    function updatePanel(): void {
+        const s = gameState;
+        const over = s !== null && s.gameOver === true;
+        const looking = s !== null && !!s.view;
+        const onGame = s !== null && s.screen === "offline" && !looking;
+        if (!onGame || !over)
             gameOverPanel.visible = false;
+        else if (!lastOver)
+            gameOverPanel.visible = true;
+        if (!looking)
+            lastOver = over;
     }
 
     onCorrectionChanged: {
@@ -86,7 +98,10 @@ Rectangle {
         shown = now;
     }
 
-    onGameStateChanged: markDirty()
+    onGameStateChanged: {
+        updatePanel();
+        markDirty();
+    }
     Component.onCompleted: {
         // A game that is over at creation is not a game that just ended.
         gameOverPanel.visible = false;
