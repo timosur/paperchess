@@ -158,7 +158,7 @@ Rectangle {
         y: 1250
         width: 1260
         height: 90
-        spacing: 12
+        spacing: 6
         clip: true
 
         Repeater {
@@ -169,17 +169,18 @@ Rectangle {
 
                 required property var modelData
 
-                width: label.implicitWidth + 12
-                height: 42
+                objectName: "lineToken"
+                width: label.implicitWidth + 8
+                height: 40
                 color: modelData.current ? "black" : "white"
 
                 Text {
                     id: label
 
-                    x: 6
+                    x: 4
                     height: parent.height
                     verticalAlignment: Text.AlignVCenter
-                    font.pixelSize: 36
+                    font.pixelSize: 30
                     color: token.modelData.current ? "white" : "black"
                     text: token.modelData.text
                 }
