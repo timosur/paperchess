@@ -33,7 +33,7 @@ Names in backticks after a capability are spec scenarios. Every section from 2 t
 
 - [x] 6.1 State fields `recentCount`, `recent`, `view`, `screen` values `recent` and `review` in the backend and `State.js` (cleaned, with fallbacks; wrong types, out-of-range ply, unknown screen show the menu). Tests: `start-menu: Before the first state`, `Unknown screen`-style cases for each new field, `Directory unreadable`.
 - [x] 6.2 `RecentScreen.qml` (header, eight rows, `Newer`/`Older`/`Menu`, `No games yet.`) with the sizes of design decision 4; `MenuScreen.qml` gets `Recent games` with its count. Tests: `game-archive: A page of games`, `No games`, `Layout` (eight rows, no overlap, 120×100 px minimum), the dirty set of a page change; `start-menu: Button with games`, `No games`, `Layout with the new button` (with and without a game, nothing moves).
-- [ ] 6.3 `README.md`: `Recent games`, what a row says, the limit of 50, where the files are. Verify against `texts.rs`.
+- [x] 6.3 `README.md`: `Recent games`, what a row says, the limit of 50, where the files are. Verify against `texts.rs`.
 
 ## 7. The viewer and the step row (frontend)
 
