@@ -33,6 +33,10 @@ function state(overrides) {
         "openings": [],
         "openingsSide": "white",
         "opening": null,
+        "analysis": null,
+        "marks": [],
+        "mark": null,
+        "marksView": null,
         "promotionCorrection": null
     };
     for (var k in overrides)
@@ -51,4 +55,42 @@ function find(item, name) {
             return found;
     }
     return null;
+}
+
+// The analysis block of a state: a finished one of a 6-ply game with one mark, to change.
+function analysis(overrides) {
+    var a = {
+        "state": "none",
+        "done": 0,
+        "total": 7,
+        "secondsLeft": null,
+        "counts": { "inaccuracy": 0, "mistake": 0, "blunder": 0 },
+        "marks": 0,
+        "canStart": true,
+        "evaluation": null,
+        "markedPlies": []
+    };
+    for (var k in overrides)
+        a[k] = overrides[k];
+    return a;
+}
+
+// One marked move: the white Nf3 (ply 2, move number 2) where Nc3 was better.
+function mark(overrides) {
+    var m = {
+        "ply": 2,
+        "number": 2,
+        "san": "Nf3",
+        "class": "blunder",
+        "symbol": "??",
+        "evalBefore": "+0.4",
+        "evalAfter": "−5.2",
+        "bestSan": "Nc3",
+        "bestUci": "b1c3",
+        "playedUci": "g1f3",
+        "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2"
+    };
+    for (var k in overrides)
+        m[k] = overrides[k];
+    return m;
 }
