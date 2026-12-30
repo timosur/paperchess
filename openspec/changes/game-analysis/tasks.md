@@ -47,7 +47,7 @@ Names in backticks after a capability are spec scenarios (`capability: scenario`
 
 ## 8. Checks and README
 
-- [ ] 8.1 `make check` passes with no warning, including the compile for the tablet (32-bit ARM: the new code has no `usize` assumption, the digest and the file use fixed-size integers). A test of `make test-gates` style is not needed.
+- [x] 8.1 `make check` passes with no warning, including the compile for the tablet (32-bit ARM: the new code has no `usize` assumption, the digest and the file use fixed-size integers). A test of `make test-gates` style is not needed.
 - [x] 8.2 `README.md`: describe what is built (the button, the method and numbers, where the file is, the engine rule, what is unverified), and list the manual checks of section 10 as not done. `docs/` gets a note of the file format for `local-puzzles`.
 
 ## 9. Hand-off
