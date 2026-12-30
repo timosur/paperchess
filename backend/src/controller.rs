@@ -940,7 +940,7 @@ impl Controller {
         if let Some(mut engine) = self.engine.take() {
             engine.kill();
         }
-        self.count_lock(Instant::now(), lock::wall_now());
+        self.count_lock(Instant::now(), lock::wall_now_ms());
         let _ = self.write_marker();
         self.save_now();
     }
@@ -1304,7 +1304,7 @@ pub fn serve(
             }
         }
         send |= controller.poll_engine();
-        send |= controller.poll_lock(Instant::now(), lock::wall_now());
+        send |= controller.poll_lock(Instant::now(), lock::wall_now_ms());
         send |= controller.poll_board();
         // The account events are handled in `poll_net`; the games' (section 4) will be too.
         drop(controller.poll_net());

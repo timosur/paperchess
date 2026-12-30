@@ -31,6 +31,13 @@ struct Rig {
     check_timeout: Duration,
 }
 
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("time")
+        .as_millis() as u64
+}
+
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -171,7 +178,7 @@ fn until(c: &mut Controller, what: &str, done: impl Fn(&Controller) -> bool) {
     loop {
         c.poll_engine();
         drop(c.poll_net());
-        c.poll_lock(Instant::now(), now());
+        c.poll_lock(Instant::now(), now_ms());
         if done(c) {
             return;
         }
@@ -430,7 +437,7 @@ fn the_clock_is_behind_and_there_is_no_network() {
     rig.marker(&m);
     let mut c = rig.start();
     std::thread::sleep(Duration::from_millis(200));
-    c.poll_lock(Instant::now(), now());
+    c.poll_lock(Instant::now(), now_ms());
     assert!(c.lichess_mode());
     assert_eq!(playing_requests(&rig), 0, "no check before the limit");
     let s = c.state();
@@ -497,7 +504,10 @@ fn the_clock_jumps_forward() {
     let mut c = rig.start();
     assert_eq!(playing_requests(&rig), 0);
     // a day later on the wall clock, one second on the monotonic one
-    c.poll_lock(Instant::now() + Duration::from_secs(1), now() + 86_400);
+    c.poll_lock(
+        Instant::now() + Duration::from_secs(1),
+        now_ms() + 86_400_000,
+    );
     until(&mut c, "the check", |_| playing_requests(&rig) == 1);
     std::thread::sleep(Duration::from_millis(300));
     c.poll_net().clear();
@@ -692,7 +702,7 @@ fn the_lock_ends() {
     // the lock time passes (injected clocks): the limit is 30 minutes
     c.poll_lock(
         Instant::now() + Duration::from_secs(31 * 60),
-        now() + 31 * 60,
+        now_ms() + 31 * 60 * 1000,
     );
     until(&mut c, "the lock to end", |c| !c.lichess_mode());
     rig.wait_gos(&mut c, 1);

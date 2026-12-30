@@ -185,35 +185,38 @@ fn read_marker(file: File) -> io::Result<Option<Marker>> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LockClock {
     pub locked_for: u64,
-    pub seen_at: u64,
+    /// Unix milliseconds of the last look; whole seconds would count a second twice when the
+    /// clock jitters around a boundary.
+    pub seen_ms: u64,
 }
 
 impl LockClock {
     pub fn from_marker(m: &Marker) -> LockClock {
         LockClock {
             locked_for: m.locked_for,
-            seen_at: m.seen_at,
+            seen_ms: m.seen_at.saturating_mul(1000),
         }
     }
 
     /// At start: the wall time that passed since the marker was last written (never negative).
-    pub fn restart(&mut self, now: u64) {
+    /// `now_ms` is unix milliseconds.
+    pub fn restart(&mut self, now_ms: u64) {
         self.locked_for = self
             .locked_for
-            .saturating_add(now.saturating_sub(self.seen_at))
+            .saturating_add(now_ms.saturating_sub(self.seen_ms) / 1000)
             .min(MAX_LOCKED_FOR);
-        self.seen_at = now.max(1);
+        self.seen_ms = now_ms.max(1);
     }
 
     /// While running: the larger of the monotonic time and the forward wall-clock time.
-    /// `wall_now` is unix seconds; a wall clock that stands still or goes back counts nothing.
-    pub fn advance(&mut self, mono_secs: u64, wall_now: u64) {
-        let wall = wall_now.saturating_sub(self.seen_at);
+    /// `wall_ms` is unix milliseconds; a wall clock that stands still or goes back counts nothing.
+    pub fn advance(&mut self, mono_secs: u64, wall_ms: u64) {
+        let wall = wall_ms.saturating_sub(self.seen_ms) / 1000;
         self.locked_for = self
             .locked_for
             .saturating_add(mono_secs.max(wall))
             .min(MAX_LOCKED_FOR);
-        self.seen_at = wall_now.max(1);
+        self.seen_ms = wall_ms.max(1);
     }
 
     pub fn reached(&self, limit: u64) -> bool {
@@ -224,7 +227,7 @@ impl LockClock {
     pub fn stamp(&self, m: &Marker) -> Marker {
         Marker {
             locked_for: self.locked_for,
-            seen_at: self.seen_at,
+            seen_at: (self.seen_ms / 1000).max(1),
             ..m.clone()
         }
     }

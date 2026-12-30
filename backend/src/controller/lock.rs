@@ -77,10 +77,16 @@ impl Lock {
     }
 }
 
+/// Unix seconds, at least 1.
 pub fn wall_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(1, |d| d.as_secs().max(1))
+    wall_now_ms() / 1000
+}
+
+/// Unix milliseconds, at least 1.
+pub fn wall_now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |d| {
+        u64::try_from(d.as_millis()).unwrap_or(u64::MAX).max(1)
+    })
 }
 
 /// Is the marker's game in the list? The answer is untrusted: anything unexpected is "no".
@@ -137,7 +143,7 @@ impl Controller {
         };
         let now = Instant::now();
         let mut clock = LockClock::from_marker(&marker);
-        clock.restart(wall_now());
+        clock.restart(wall_now_ms());
         self.screen = match marker.phase {
             Phase::Seeking => Screen::Seek,
             Phase::Game => Screen::Game,
@@ -146,12 +152,12 @@ impl Controller {
         lock.resumed = true;
         self.lock = Some(lock);
         // The clock moved at start: the next write is due after another five minutes at most.
-        self.poll_lock(now, wall_now());
+        self.poll_lock(now, wall_now_ms());
     }
 
     /// Count the lock time that passed (whole seconds of the monotonic clock, or more when the
     /// wall clock moved forward by more). `true` when the minutes shown changed.
-    pub(super) fn count_lock(&mut self, mono: Instant, wall: u64) -> bool {
+    pub(super) fn count_lock(&mut self, mono: Instant, wall_ms: u64) -> bool {
         let Some(lock) = self.lock.as_mut() else {
             return false;
         };
@@ -161,7 +167,7 @@ impl Controller {
         }
         lock.counted_to += Duration::from_secs(secs);
         let before = marker::minutes_left(lock.limit(), lock.clock.locked_for);
-        lock.clock.advance(secs, wall);
+        lock.clock.advance(secs, wall_ms);
         before != marker::minutes_left(lock.limit(), lock.clock.locked_for)
     }
 
@@ -196,12 +202,12 @@ impl Controller {
     /// One look at the lock, with the clocks as arguments (tests inject them): count the time,
     /// write the marker when due, start the deadline check at the limit, end a check that took
     /// too long. `true` when what the screen shows changed.
-    pub fn poll_lock(&mut self, mono: Instant, wall: u64) -> bool {
+    pub fn poll_lock(&mut self, mono: Instant, wall_ms: u64) -> bool {
         let timeout = self.settings.lichess.check_timeout;
         if self.lock.is_none() {
             return false;
         }
-        let mut changed = self.count_lock(mono, wall);
+        let mut changed = self.count_lock(mono, wall_ms);
         let Some(lock) = self.lock.as_ref() else {
             return changed;
         };

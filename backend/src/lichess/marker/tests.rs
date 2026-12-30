@@ -134,7 +134,7 @@ fn a_crash_while_writing_the_marker() {
     let new = Marker::game("abcd1234", 10, 0, false, 1_000);
     let new = LockClock {
         locked_for: 300,
-        seen_at: 1_300,
+        seen_ms: 1_300_000,
     }
     .stamp(&new);
     save(&d, &new).expect("overwrites the temp file");
@@ -162,14 +162,14 @@ fn the_file_is_private() {
 fn time_counted_while_the_app_runs() {
     let mut c = LockClock {
         locked_for: 0,
-        seen_at: 10_000,
+        seen_ms: 10_000_000,
     };
     // 10 minutes monotonic, the wall clock moved 3
-    c.advance(600, 10_000 + 180);
+    c.advance(600, 10_000_000 + 180_000);
     assert_eq!(c.locked_for, 600);
     // 10 minutes monotonic, the wall clock moved 12
     let before = c.locked_for;
-    c.advance(600, c.seen_at + 720);
+    c.advance(600, c.seen_ms + 720_000);
     assert_eq!(c.locked_for - before, 720);
 }
 
@@ -179,9 +179,9 @@ fn the_clock_jumps_forward() {
     let m = Marker::game("abcd1234", 10, 5, true, 1_000);
     let mut c = LockClock {
         locked_for: 300,
-        seen_at: 1_300,
+        seen_ms: 1_300_000,
     };
-    c.advance(1, 1_300 + 86_400);
+    c.advance(1, 1_300_000 + 86_400_000);
     assert!(c.reached(m.limit()));
 }
 
@@ -189,19 +189,19 @@ fn the_clock_jumps_forward() {
 fn the_clock_never_goes_back() {
     let mut c = LockClock {
         locked_for: 100,
-        seen_at: 10_000,
+        seen_ms: 10_000_000,
     };
-    c.advance(30, 5_000);
+    c.advance(30, 5_000_000);
     assert_eq!(
         c.locked_for, 130,
         "a wall clock that went back counts nothing"
     );
-    c.advance(30, 5_030);
+    c.advance(30, 5_030_000);
     assert_eq!(c.locked_for, 160);
     // restart: the wall clock is behind the marker
-    c.restart(100);
+    c.restart(100_000);
     assert_eq!(c.locked_for, 160);
-    c.restart(100 + 600);
+    c.restart(100_000 + 600_000);
     assert_eq!(c.locked_for, 760);
 }
 
@@ -209,10 +209,30 @@ fn the_clock_never_goes_back() {
 fn the_clock_does_not_overflow() {
     let mut c = LockClock {
         locked_for: MAX_LOCKED_FOR - 1,
-        seen_at: 1,
+        seen_ms: 1,
     };
     c.advance(u64::MAX / 2, u64::MAX);
     assert_eq!(c.locked_for, MAX_LOCKED_FOR);
     c.restart(u64::MAX);
     assert_eq!(c.locked_for, MAX_LOCKED_FOR);
+}
+
+#[test]
+fn a_jittering_wall_clock_counts_each_second_once() {
+    // 30 minutes of one-second ticks, each 2 ms early or late around a wall-clock second
+    let base = 1_000_000_000_000_u64;
+    let mut c = LockClock {
+        locked_for: 0,
+        seen_ms: base,
+    };
+    for i in 1..=1800_u64 {
+        let wall =
+            base + i * 1000 + if i % 2 == 0 { 2 } else { 0 } - if i % 2 == 1 { 2 } else { 0 };
+        c.advance(1, wall);
+    }
+    assert!(
+        (1799..=1801).contains(&c.locked_for),
+        "counted {}",
+        c.locked_for
+    );
 }
