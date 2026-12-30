@@ -168,6 +168,42 @@ pub fn parse_info(line: &[u8]) -> Option<Info> {
     })
 }
 
+/// The answer to a search of `fen` as far as it can be trusted: `best` must be a legal move in the
+/// position, and the main line is cut at its first illegal move (applied one by one with
+/// `shakmaty`); a line that does not start with `best` is replaced by `[best]`. `None` for an
+/// illegal `best` or a `fen` that is not a legal position.
+pub fn checked_line(fen: &str, best: &str, pv: &[String]) -> Option<Vec<String>> {
+    use shakmaty::fen::Fen;
+    use shakmaty::uci::UciMove;
+    use shakmaty::{CastlingMode, Chess, Position};
+
+    let pos: Chess = fen
+        .parse::<Fen>()
+        .ok()?
+        .into_position(CastlingMode::Standard)
+        .ok()?;
+    let legal = |at: &Chess, m: &str| -> Option<Chess> {
+        let mv = m.parse::<UciMove>().ok()?.to_move(at).ok()?;
+        at.clone().play(mv).ok()
+    };
+    legal(&pos, best)?;
+    if pv.first().map(String::as_str) != Some(best) {
+        return Some(vec![best.to_string()]);
+    }
+    let mut at = pos;
+    let mut line = Vec::new();
+    for m in pv {
+        match legal(&at, m) {
+            Some(next) => {
+                at = next;
+                line.push(m.clone());
+            }
+            None => break,
+        }
+    }
+    Some(line)
+}
+
 /// Keeps the line to use: the last accepted one with the greatest depth.
 #[derive(Debug, Default)]
 pub struct Collector {

@@ -337,3 +337,53 @@ fn random_bytes_and_mutated_real_lines_never_panic_and_stay_small() {
         check(&line);
     }
 }
+
+const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+fn moves(list: &[&str]) -> Vec<String> {
+    list.iter().map(|m| m.to_string()).collect()
+}
+
+#[test]
+fn a_legal_best_move_and_line_are_kept() {
+    let pv = moves(&["e2e4", "e7e5", "g1f3"]);
+    assert_eq!(checked_line(START, "e2e4", &pv), Some(pv));
+}
+
+#[test]
+fn an_illegal_best_move_is_refused() {
+    assert_eq!(checked_line(START, "e2e5", &moves(&["e2e5"])), None);
+    assert_eq!(checked_line(START, "e7e5", &[]), None);
+    assert_eq!(checked_line("not a fen", "e2e4", &[]), None);
+    assert_eq!(checked_line(START, "zz", &[]), None);
+}
+
+#[test]
+fn the_line_is_cut_at_its_first_illegal_move() {
+    let pv = moves(&["e2e4", "e7e5", "e2e4", "g1f3"]);
+    assert_eq!(
+        checked_line(START, "e2e4", &pv),
+        Some(moves(&["e2e4", "e7e5"]))
+    );
+}
+
+#[test]
+fn a_line_that_does_not_start_with_the_best_move_is_replaced() {
+    assert_eq!(
+        checked_line(START, "e2e4", &moves(&["d2d4", "d7d5"])),
+        Some(moves(&["e2e4"]))
+    );
+    assert_eq!(checked_line(START, "e2e4", &[]), Some(moves(&["e2e4"])));
+}
+
+#[test]
+fn castling_and_promotion_lines_are_legal() {
+    let fen = "r3k2r/6P1/8/8/8/8/8/R3K2R w KQkq - 0 1";
+    assert!(
+        checked_line(fen, "e1g1", &moves(&["e1g1", "e8c8"]))
+            .unwrap()
+            .len()
+            == 2
+    );
+    assert!(checked_line(fen, "g7g8q", &[]).is_some());
+}
