@@ -38,6 +38,26 @@ var colourWhite = "White";
 var colourBlack = "Black";
 var colourRandom = "Random";
 var start = "Start";
+var menuPlayOnLichess = "Play on Lichess";
+
+// The Lichess menu and the sign-in screen (lichess-play, design decision 14). The status texts
+// come from the backend.
+var lichessTitle = "Lichess";
+var lichessSignIn = "Sign in to Lichess";
+var lichessSignInAgain = "Sign in again";
+var lichessPlay = "Play a game";
+var lichessPuzzles = "Puzzles";
+var lichessSignOut = "Sign out";
+var lichessBack = "Back to menu";
+var signInTitle = "Sign in to Lichess";
+var signInSteps = [
+    "1. On your phone or computer, scan the code or open the address.",
+    "2. Log in to Lichess and tap Authorize.",
+    "3. Come back to this screen."
+];
+var signInNote = "Lichess may say the connection is not secure. That is the link back to this tablet on your own network.";
+var signInWifi = "Wi-Fi:";
+var tryAgain = "Try again";
 
 // The second line of `Continue`: `Stockfish · 1800 · You play White · Move 14`.
 function continueLine(opponent, plies) {
@@ -104,4 +124,19 @@ var openingStepStart = "Start";
 // The second line of the detail header: `C50 · For White`.
 function openingSubtitle(eco, side) {
     return eco + " · " + (side === "black" ? openingsBlack : openingsWhite);
+}
+
+// The seek screen (lichess-seek). The statuses come from the backend.
+var seekCasual = "Casual";
+var seekRated = "Rated";
+var seekLooking = "Looking for an opponent…";
+var seekCancel = "Cancel seek";
+var seekBack = "Back";
+
+function seekLine(rated) {
+    return "Random opponent · " + (rated ? "rated" : "casual");
+}
+
+function seekChosen(label, rated) {
+    return label + " · " + (rated ? "rated" : "casual");
 }
