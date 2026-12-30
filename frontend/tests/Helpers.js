@@ -25,6 +25,7 @@ function state(overrides) {
         "boardWait": "none",
         "mismatchSquares": [],
         "gameInProgress": false,
+        "keepFailed": false,
         "promotionCorrection": null
     };
     for (var k in overrides)

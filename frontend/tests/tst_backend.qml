@@ -135,6 +135,7 @@ TestCase {
                 "boardWait": null,
                 "mismatchSquares": "e4",
                 "gameInProgress": "yes",
+                "keepFailed": "yes",
                 "promotionCorrection": {
                     "square": 5,
                     "piece": "k"
@@ -188,6 +189,7 @@ TestCase {
             verify(s.status.length <= 300);
             compare(typeof s.gameInProgress, "boolean");
             compare(s.gameInProgress, false);
+            compare(s.keepFailed, false);
             compare(typeof s.opponent, "string");
             verify(s.opponent.length <= 300);
             compare(typeof s.notice, "string");

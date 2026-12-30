@@ -92,6 +92,7 @@ function sanitize(value) {
         "boardWait": oneOf(value.boardWait, ["none", "makeMove", "mismatch"], "none"),
         "mismatchSquares": list(value.mismatchSquares, 64, SQUARE, null),
         "gameInProgress": value.gameInProgress === true,
+        "keepFailed": value.keepFailed === true,
         "promotionCorrection": correction(value.promotionCorrection)
     };
 }

@@ -260,4 +260,19 @@ Rectangle {
         }
         onCancelled: visible = false
     }
+
+    // The old game could not be added to Recent games: the backend waits for the answer.
+    ConfirmDialog {
+        objectName: "confirmKeepFailed"
+        anchors.fill: parent
+        visible: menu.gameState !== null && menu.gameState.keepFailed === true
+        question: Texts.confirmKeepFailed
+        yesLabel: Texts.confirmNewGameYes
+        onAccepted: menu.send({
+                "cmd": "confirmNewGame"
+            })
+        onCancelled: menu.send({
+                "cmd": "cancelNewGame"
+            })
+    }
 }

@@ -14,8 +14,10 @@ var buttonRestartEngine = "Restart engine";
 
 var confirmResign = "Resign this game?";
 var confirmResignYes = "Resign";
-var confirmNewGame = "Start a new game? The current game will be lost.";
+var confirmNewGame = "Start a new game? The current game goes to Recent games.";
 var confirmNewGameYes = "New game";
+// Shown when the old game could not be added to Recent games (the backend says so with `keepFailed`).
+var confirmKeepFailed = "Start without keeping the old game?";
 var cancel = "Cancel";
 
 // The game-over panel (start-menu design decision 9).

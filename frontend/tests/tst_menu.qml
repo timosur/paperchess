@@ -261,7 +261,7 @@ TestCase {
         const confirm = H.find(menu, "confirmNewGame");
         tap(menu, "menu-start");
         verify(confirm.visible);
-        compare(H.find(confirm, "confirmQuestion").text, "Start a new game? The current game will be lost.");
+        compare(H.find(confirm, "confirmQuestion").text, "Start a new game? The current game goes to Recent games.");
         compare(H.find(confirm, "confirmYes").label, "New game");
         compare(H.find(confirm, "confirmCancel").label, "Cancel");
         compare(menu.backend.commands.length, 0);
@@ -464,5 +464,30 @@ TestCase {
             verify(note.contentWidth <= note.width);
             verify(note.contentHeight <= note.height + 0.5);
         }
+    }
+
+    // Spec scenario "New game and the old game cannot be kept"
+    function test_the_question_when_the_old_game_cannot_be_kept() {
+        const menu = makeMenu(H.state(playing));
+        const ask = H.find(menu, "confirmKeepFailed");
+        verify(!ask.visible, "not asked unless the backend says so");
+        menu.backend.state = H.state(Object.assign({}, playing, {
+                "keepFailed": true
+            }));
+        verify(ask.visible);
+        compare(H.find(ask, "confirmQuestion").text, "Start without keeping the old game?");
+        compare(H.find(ask, "confirmYes").label, "New game");
+        compare(H.find(ask, "confirmCancel").label, "Cancel");
+        mouseClick(H.find(ask, "confirmCancel"));
+        compare(menu.backend.commands, [{
+                    "cmd": "cancelNewGame"
+                }]);
+        mouseClick(H.find(ask, "confirmYes"));
+        compare(menu.backend.commands[1], {
+                "cmd": "confirmNewGame"
+            });
+        // The backend answers with a state without the question.
+        menu.backend.state = H.state(playing);
+        verify(!ask.visible);
     }
 }

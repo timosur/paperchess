@@ -216,4 +216,23 @@ TestCase {
         // The panel does not cover the notice line.
         verify(panel(screen).y >= notice.y + notice.height);
     }
+
+    // Spec scenario "New game and the old game cannot be kept", from a rematch
+    function test_the_question_when_the_finished_game_cannot_be_kept() {
+        const screen = makeScreen(over({}));
+        const ask = H.find(screen, "confirmKeepFailed");
+        verify(!ask.visible);
+        screen.backend.state = over({
+                "keepFailed": true
+            });
+        verify(ask.visible);
+        compare(H.find(ask, "confirmQuestion").text, "Start without keeping the old game?");
+        mouseClick(H.find(ask, "confirmYes"));
+        mouseClick(H.find(ask, "confirmCancel"));
+        compare(screen.backend.commands, [{
+                    "cmd": "confirmNewGame"
+                }, {
+                    "cmd": "cancelNewGame"
+                }]);
+    }
 }
