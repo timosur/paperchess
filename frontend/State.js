@@ -9,6 +9,16 @@ var START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 var MAX_LEGAL_MOVES = 400;
 var MAX_PLIES = 1100;
 var MAX_TEXT = 300;
+// A strength is a whole Elo number from 1320 to 3190, or 20 for `Max`; anything else shows 1800.
+// The menu has buttons for 1320, 1500, 1800, 2100, 2500 and 20, but the backend may hold another
+// valid Elo (a hand-edited save), which must survive a rematch.
+var MAX_STRENGTH_MARKER = 20;
+var DEFAULT_STRENGTH = 1800;
+
+function strength(v) {
+    var ok = typeof v === "number" && Number.isInteger(v) && (v === MAX_STRENGTH_MARKER || (v >= 1320 && v <= 3190));
+    return ok ? v : DEFAULT_STRENGTH;
+}
 
 var SQUARE = /^[a-h][1-8]$/;
 var UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
@@ -73,7 +83,7 @@ function sanitize(value) {
         "status": text(value.status),
         "notice": text(value.notice),
         "opponent": text(value.opponent),
-        "strength": [2, 6, 11, 16, 20].indexOf(value.strength) >= 0 ? value.strength : 11,
+        "strength": strength(value.strength),
         "gameOver": value.gameOver === true,
         "check": typeof value.check === "string" && SQUARE.test(value.check) ? value.check : null,
         "engine": oneOf(value.engine, ["idle", "thinking", "stopped"], "idle"),

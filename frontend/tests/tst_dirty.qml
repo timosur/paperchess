@@ -144,14 +144,14 @@ TestCase {
     // The header lines have their own dirty flags: only the line that changed is marked.
     function test_the_dirty_set_names_each_header_line() {
         const screen = makeScreen(H.state({
-                "opponent": "Stockfish · Normal · You play White",
+                "opponent": "Stockfish · 1800 · You play White",
                 "status": "Your move",
                 "notice": ""
             }));
         compare(screen.dirty.opponent, true, "the first draw marks everything");
         compare(screen.dirty.notice, true);
         const base = {
-            "opponent": "Stockfish · Normal · You play White",
+            "opponent": "Stockfish · 1800 · You play White",
             "status": "Your move",
             "notice": ""
         };

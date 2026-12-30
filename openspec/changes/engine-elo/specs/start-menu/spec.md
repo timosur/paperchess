@@ -28,7 +28,7 @@ While a game is in progress the menu SHALL show a `Continue` button that names t
 
 ### Requirement: A new game is started from the menu
 
-Under `New game against Stockfish` the menu SHALL offer `White`, `Black` and `Random`, the strengths `Under 1320`, `1500`, `1800`, `2100`, `2500` and `Max`, and `Start`. One colour and one strength SHALL always be chosen. `Start` SHALL begin the game with them and show the game screen.
+Under `New game against Stockfish` the menu SHALL offer `White`, `Black` and `Random`, the strengths `1320`, `1500`, `1800`, `2100`, `2500` and `Max`, and `Start`. One colour and one strength SHALL always be chosen. `Start` SHALL begin the game with them and show the game screen.
 
 #### Scenario: Start a game
 
@@ -37,8 +37,8 @@ Under `New game against Stockfish` the menu SHALL offer `White`, `Black` and `Ra
 
 #### Scenario: The weakest and the strongest
 
-- **WHEN** the user chooses `Under 1320` and taps `Start`, and later chooses `Max` and taps `Start`
-- **THEN** the games begin at those strengths and the header names `Under 1320` and `Max`
+- **WHEN** the user chooses `1320` and taps `Start`, and later chooses `Max` and taps `Start`
+- **THEN** the games begin at those strengths and the header names `1320` and `Max`
 
 #### Scenario: Random colour
 
@@ -82,7 +82,7 @@ Under the strength buttons the menu SHALL show the line `Stockfish's own Elo sca
 
 ### Requirement: Six strength buttons fit the row
 
-The six strength buttons SHALL be in one row within 1404 px, each at least 120 px wide and 100 px tall, with `Under 1320` on two lines.
+The six strength buttons SHALL be in one row within 1404 px, each at least 120 px wide and 100 px tall.
 
 #### Scenario: Layout of the row
 

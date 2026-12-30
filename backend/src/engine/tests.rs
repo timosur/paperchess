@@ -13,8 +13,8 @@ fn real_engine() -> Option<PathBuf> {
     p
 }
 
-fn real_config(path: PathBuf, skill: u8) -> EngineConfig {
-    let mut cfg = EngineConfig::new(path, skill);
+fn real_config(path: PathBuf, strength: Strength) -> EngineConfig {
+    let mut cfg = EngineConfig::new(path, strength);
     cfg.movetime_ms = 200; // the default of 3000 would only slow the tests down
     cfg
 }
@@ -63,6 +63,15 @@ impl Fake {
 
     /// Like [`Fake::new`], and `on_stop` (bash) runs for each `stop`.
     fn with_stop(on_go: &str, on_stop: &str) -> (Fake, EngineConfig) {
+        Fake::build(on_go, on_stop, "true")
+    }
+
+    /// Like [`Fake::new`], and `uci_extra` (bash) runs for `uci` before the `uciok`.
+    fn with_uci(on_go: &str, uci_extra: &str) -> (Fake, EngineConfig) {
+        Fake::build(on_go, "true", uci_extra)
+    }
+
+    fn build(on_go: &str, on_stop: &str, uci_extra: &str) -> (Fake, EngineConfig) {
         let dir = std::env::temp_dir().join(format!(
             "paperchess-fake-{}-{}",
             std::process::id(),
@@ -76,7 +85,7 @@ LOG="$1"
 while IFS= read -r line; do
   echo "$line" >> "$LOG"
   case "$line" in
-    uci) echo "id name Fake"; echo "info string noise"; echo uciok;;
+    uci) echo "id name Fake"; echo "info string noise"; {uci_extra}; echo uciok;;
     isready) echo readyok;;
     go*) {on_go};;
     stop) {on_stop};;
@@ -87,7 +96,7 @@ done
         );
         std::fs::write(&script, body).unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o644)).unwrap();
-        let mut cfg = EngineConfig::new("/bin/bash", 11);
+        let mut cfg = EngineConfig::new("/bin/bash", Strength::Elo(1800));
         cfg.args = vec![script.into_os_string(), dir.join("log").into_os_string()];
         cfg.hang_timeout = Duration::from_secs(5);
         cfg.startup_timeout = Duration::from_secs(5);
@@ -123,65 +132,214 @@ fn ask(game: &Game, engine: &mut Engine) -> u64 {
 
 // ---- strength ----
 
-#[test]
-fn levels_map_to_skill_values() {
-    let skills: Vec<u8> = Level::ALL.iter().map(|l| l.skill()).collect();
-    assert_eq!(skills, [2, 6, 11, 16, 20]);
-    assert_eq!(Level::Gentle.skill(), 2);
-    assert_eq!(Level::Easy.skill(), 6);
-    assert_eq!(Level::Normal.skill(), 11);
-    assert_eq!(Level::Strong.skill(), 16);
-    assert_eq!(Level::Max.skill(), 20);
-    assert_eq!(Level::from_skill(16), Some(Level::Strong));
-    assert_eq!(Level::from_skill(3), None);
+/// Every strength with the two option lines the engine must get for it (spec: `engine`,
+/// scenarios "Choosing a numbered strength", "Choosing a weaker level", "Choosing Max").
+fn option_table() -> Vec<(Strength, [&'static str; 2])> {
+    let limit_true = "setoption name UCI_LimitStrength value true";
+    let limit_false = "setoption name UCI_LimitStrength value false";
+    vec![
+        (
+            Strength::Elo(1320),
+            [limit_true, "setoption name UCI_Elo value 1320"],
+        ),
+        (
+            Strength::Elo(1500),
+            [limit_true, "setoption name UCI_Elo value 1500"],
+        ),
+        (
+            Strength::Elo(1800),
+            [limit_true, "setoption name UCI_Elo value 1800"],
+        ),
+        (
+            Strength::Elo(2100),
+            [limit_true, "setoption name UCI_Elo value 2100"],
+        ),
+        (
+            Strength::Elo(2500),
+            [limit_true, "setoption name UCI_Elo value 2500"],
+        ),
+        (
+            Strength::Max,
+            [limit_false, "setoption name Skill Level value 20"],
+        ),
+    ]
 }
 
 #[test]
-fn defaults_are_three_seconds_and_twenty() {
-    let cfg = EngineConfig::new("x", 11);
-    assert_eq!(cfg.movetime_ms, 3000);
-    assert_eq!(cfg.hang_timeout, Duration::from_secs(20));
+fn strength_numbers_and_labels() {
+    for n in [20, 1320, 1800, 3190] {
+        assert_eq!(Strength::from_number(n).unwrap().number(), n);
+    }
+    assert_eq!(Strength::from_number(20), Some(Strength::Max));
+    assert_eq!(Strength::from_number(1320), Some(Strength::Elo(1320)));
+    assert_eq!(Strength::from_number(3190), Some(Strength::Elo(3190)));
+    for n in [0, 1, 2, 3, 7, 11, 16, 19, 21, 1319, 3191, 65535] {
+        assert_eq!(Strength::from_number(n), None, "{n}");
+    }
+    assert_eq!(Strength::Elo(1800).label(), "1800");
+    assert_eq!(Strength::Max.label(), "Max");
 }
 
 #[test]
-fn the_engine_is_configured_before_the_first_move() {
-    // Spec "Choosing a weaker level": Skill Level 2 before the first engine move.
-    for level in Level::ALL {
-        let (fake, mut cfg) = Fake::new(r#"echo "bestmove e7e5""#);
-        cfg.skill = level.skill();
-        let mut engine = Engine::start(cfg).unwrap();
-        let g = pending_game();
-        let token = ask(&g, &mut engine);
-        let ev = engine.next_event(Duration::from_secs(5)).unwrap();
+fn option_lines_follow_the_table() {
+    for (strength, lines) in option_table() {
         assert_eq!(
-            ev,
-            EngineEvent::BestMove {
-                token,
-                uci: "e7e5".into()
-            }
+            strength.uci_options(DEFAULT_ELO_RANGE),
+            lines.map(String::from),
+            "{strength:?}"
         );
-        let log = fake.log();
-        let skill = format!("setoption name Skill Level value {}", level.skill());
-        let pos = |s: &str| log.iter().position(|l| l == s || l.starts_with(s));
-        assert!(
-            pos(&skill).unwrap() < pos("go movetime 3000").unwrap(),
-            "{log:?}"
-        );
-        // The whole sequence, in order.
-        assert_eq!(log[0], "uci");
-        assert_eq!(log[1], "setoption name Hash value 16");
-        assert_eq!(log[2], "setoption name Threads value 1");
-        assert_eq!(log[3], skill);
-        assert_eq!(log[4], "isready");
-        assert_eq!(log[5], format!("position fen {}", g.fen()));
-        assert_eq!(log[6], "go movetime 3000");
     }
 }
 
 #[test]
-fn gentle_is_configured_on_the_real_engine() {
+fn elo_is_clamped_into_the_engines_range() {
+    let lines = |s: Strength, r| s.uci_options(r)[1].clone();
+    let elo = "setoption name UCI_Elo value";
+    assert_eq!(
+        lines(Strength::Elo(1320), (1400, 3000)),
+        format!("{elo} 1400")
+    );
+    assert_eq!(
+        lines(Strength::Elo(3190), (1400, 3000)),
+        format!("{elo} 3000")
+    );
+    assert_eq!(
+        lines(Strength::Elo(1800), (1400, 3000)),
+        format!("{elo} 1800")
+    );
+    // The ends without a number are not clamped.
+    assert!(lines(Strength::Max, (1400, 3000)).contains("Skill Level value 20"));
+}
+
+#[test]
+fn elo_range_parsing() {
+    let ok = "option name UCI_Elo type spin default 1320 min 1320 max 3190";
+    assert_eq!(parse_elo_range(ok), Some((1320, 3190)));
+    assert_eq!(
+        parse_elo_range("option name UCI_Elo type spin default 1400 min 1400 max 2800"),
+        Some((1400, 2800))
+    );
+    for bad in [
+        "option name UCI_Elo type spin default 1320",
+        "option name UCI_Elo type spin default 1320 min abc max 3190",
+        "option name UCI_Elo type spin default 1320 min 1320 max",
+        "option name UCI_Elo type spin default 1 min 3190 max 1320",
+        "option name UCI_Elo type spin default 1 min 1320 max 99999999999999999999",
+        "option name UCI_Elo type spin default 1 min -5 max 3190",
+        "option name UCI_Elo ",
+    ] {
+        assert_eq!(parse_elo_range(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn defaults_are_three_seconds_and_twenty() {
+    let cfg = EngineConfig::new("x", Strength::Elo(1800));
+    assert_eq!(cfg.movetime_ms, 3000);
+    assert_eq!(cfg.hang_timeout, Duration::from_secs(20));
+}
+
+/// Start a fake engine with `strength` (and the `uci` answer of `uci_extra`) and let it play
+/// one move; returns the lines it got.
+fn play_one_move(strength: Strength, uci_extra: &str) -> Vec<String> {
+    let (fake, mut cfg) = Fake::with_uci(r#"echo "bestmove e7e5""#, uci_extra);
+    cfg.strength = strength;
+    let mut engine = Engine::start(cfg).unwrap();
+    let g = pending_game();
+    let token = ask(&g, &mut engine);
+    let ev = engine.next_event(Duration::from_secs(5)).unwrap();
+    assert_eq!(
+        ev,
+        EngineEvent::BestMove {
+            token,
+            uci: "e7e5".into()
+        }
+    );
+    fake.log()
+}
+
+#[test]
+fn the_engine_is_configured_before_the_first_move() {
+    for (strength, [limit, other]) in option_table() {
+        let log = play_one_move(strength, "true");
+        // The whole sequence, in order.
+        assert_eq!(log[0], "uci");
+        assert_eq!(log[1], "setoption name Hash value 16");
+        assert_eq!(log[2], "setoption name Threads value 1");
+        assert_eq!(log[3], limit, "{strength:?}");
+        assert_eq!(log[4], other, "{strength:?}");
+        assert_eq!(log[5], "isready");
+        assert_eq!(log[6].split(' ').next(), Some("position"));
+        assert_eq!(log[7], "go movetime 3000");
+        // A numbered strength has no `Skill Level`; the ends have no `UCI_Elo`.
+        let elo = log.iter().any(|l| l.contains("UCI_Elo"));
+        let skill = log.iter().any(|l| l.contains("Skill Level"));
+        assert_eq!(elo, matches!(strength, Strength::Elo(_)));
+        assert_eq!(skill, !matches!(strength, Strength::Elo(_)));
+    }
+}
+
+const ELO_LINE: &str = "option name UCI_Elo type spin default 1400 min 1400 max 2800";
+
+#[test]
+fn an_engine_with_another_range_gets_a_clamped_elo() {
+    // Spec "The engine's range differs": min 1400, a save at 1320.
+    let log = play_one_move(Strength::Elo(1320), &format!("echo '{ELO_LINE}'"));
+    assert_eq!(log[4], "setoption name UCI_Elo value 1400");
+    let log = play_one_move(Strength::Elo(3190), &format!("echo '{ELO_LINE}'"));
+    assert_eq!(log[4], "setoption name UCI_Elo value 2800");
+}
+
+#[test]
+fn an_engine_without_a_readable_range_gets_the_default_range() {
+    // Spec "The engine reports no range": no line, unreadable lines, a range the wrong way
+    // round, and a number too large for `u16` — the default 1320..=3190 holds, no panic.
+    let bad = [
+        "true".to_string(),
+        "echo 'option name UCI_Elo type spin default 1320'".to_string(),
+        "echo 'option name UCI_Elo type spin default 1 min x max y'".to_string(),
+        "echo 'option name UCI_Elo type spin default 1 min 3000 max 1400'".to_string(),
+        "echo 'option name UCI_Elo type spin default 1 min 1400 max 99999999999999999999999'"
+            .to_string(),
+    ];
+    for uci_extra in bad {
+        let log = play_one_move(Strength::Elo(1320), &uci_extra);
+        assert_eq!(log[4], "setoption name UCI_Elo value 1320", "{uci_extra}");
+        let log = play_one_move(Strength::Elo(3190), &uci_extra);
+        assert_eq!(log[4], "setoption name UCI_Elo value 3190", "{uci_extra}");
+    }
+}
+
+#[test]
+fn a_flood_of_elo_lines_does_not_stop_the_handshake() {
+    // Only the last line counts; lines over the channel's capacity are dropped, not queued.
+    let flood = format!("for i in $(seq 1 600); do echo '{ELO_LINE}'; done");
+    let log = play_one_move(Strength::Elo(1320), &flood);
+    assert_eq!(log[4], "setoption name UCI_Elo value 1400");
+}
+
+#[test]
+fn an_elo_line_after_uciok_is_ignored() {
+    // The range is read in the handshake only.
+    let (fake, mut cfg) = Fake::with_uci(
+        r#"echo "option name UCI_Elo type spin default 1 min 2000 max 2100"; echo "bestmove e7e5""#,
+        "true",
+    );
+    cfg.strength = Strength::Elo(1500);
+    let mut engine = Engine::start(cfg).unwrap();
+    let g = pending_game();
+    ask(&g, &mut engine);
+    assert!(matches!(
+        engine.next_event(Duration::from_secs(5)),
+        Some(EngineEvent::BestMove { .. })
+    ));
+    assert_eq!(fake.log()[4], "setoption name UCI_Elo value 1500");
+}
+
+#[test]
+fn the_weakest_strength_is_configured_on_the_real_engine() {
     let Some(path) = real_engine() else { return };
-    let mut engine = Engine::start(real_config(path, Level::Gentle.skill())).unwrap();
+    let mut engine = Engine::start(real_config(path, Strength::Elo(1320))).unwrap();
     let mut g = pending_game();
     ask(&g, &mut engine);
     let ev = engine.next_event(Duration::from_secs(10)).unwrap();
@@ -193,7 +351,7 @@ fn gentle_is_configured_on_the_real_engine() {
 #[test]
 fn real_engine_answers_uci_and_plays_a_legal_move() {
     let Some(path) = real_engine() else { return };
-    let mut engine = Engine::start(real_config(path, 11)).unwrap();
+    let mut engine = Engine::start(real_config(path, Strength::Elo(1800))).unwrap();
     // Start position: a legal bestmove for it.
     let g = Game::new(White, 11);
     engine.go(7, &g.fen()).unwrap();
@@ -217,7 +375,7 @@ fn real_engine_answers_uci_and_plays_a_legal_move() {
 #[test]
 fn a_state_request_is_answered_during_a_search() {
     let Some(path) = real_engine() else { return };
-    let mut cfg = real_config(path, 11);
+    let mut cfg = real_config(path, Strength::Elo(1800));
     cfg.movetime_ms = 1500;
     let mut engine = Engine::start(cfg).unwrap();
     let g = pending_game();
@@ -239,7 +397,7 @@ fn a_state_request_is_answered_during_a_search() {
 #[test]
 fn crash_while_thinking_then_restart_plays_a_legal_move() {
     let Some(path) = real_engine() else { return };
-    let mut cfg = real_config(path, 11);
+    let mut cfg = real_config(path, Strength::Elo(1800));
     cfg.movetime_ms = 3000;
     let mut engine = Engine::start(cfg).unwrap();
     let mut g = pending_game();
@@ -281,7 +439,7 @@ fn crash_while_thinking_then_restart_plays_a_legal_move() {
 #[test]
 fn an_aborted_search_is_dropped_and_the_next_one_answers() {
     let Some(path) = real_engine() else { return };
-    let mut cfg = real_config(path, 11);
+    let mut cfg = real_config(path, Strength::Elo(1800));
     cfg.movetime_ms = 3000;
     let mut engine = Engine::start(cfg).unwrap();
     let g = pending_game();
@@ -482,11 +640,14 @@ fn engine_noise_is_bounded_and_ignored() {
 #[test]
 fn start_fails_cleanly() {
     assert!(matches!(
-        Engine::start(EngineConfig::new("/nonexistent/stockfish", 11)),
+        Engine::start(EngineConfig::new(
+            "/nonexistent/stockfish",
+            Strength::Elo(1800)
+        )),
         Err(StartError::Spawn(_))
     ));
     // Starts, but never says uciok: no blocking, the search fails after the startup timeout.
-    let mut cfg = EngineConfig::new("/bin/cat", 11);
+    let mut cfg = EngineConfig::new("/bin/cat", Strength::Elo(1800));
     cfg.startup_timeout = Duration::from_millis(300);
     let mut engine = Engine::start(cfg).unwrap();
     assert!(!engine.ready());
@@ -501,7 +662,7 @@ fn start_fails_cleanly() {
     );
     assert!(!engine.is_alive());
     // Exits at once, without a search: reported as died.
-    let mut engine = Engine::start(EngineConfig::new("/bin/true", 11)).unwrap();
+    let mut engine = Engine::start(EngineConfig::new("/bin/true", Strength::Elo(1800))).unwrap();
     assert_eq!(
         engine.next_event(Duration::from_secs(5)),
         Some(EngineEvent::Died {
@@ -609,13 +770,13 @@ fn lines_are_capped_and_the_rest_is_dropped() {
 fn helper_backend_with_engine() {
     let mut engine = match std::env::var_os("PAPERCHESS_HELPER_SCRIPT") {
         Some(script) => {
-            let mut cfg = EngineConfig::new("/bin/bash", 11);
+            let mut cfg = EngineConfig::new("/bin/bash", Strength::Elo(1800));
             cfg.args = vec![script, std::env::var_os("PAPERCHESS_HELPER_LOG").unwrap()];
             Engine::start(cfg).unwrap()
         }
         None => {
             let path = available_engine(DEFAULT_ENGINE_PATH).expect("engine");
-            Engine::start(real_config(path, 11)).unwrap()
+            Engine::start(real_config(path, Strength::Elo(1800))).unwrap()
         }
     };
     let mut game = Game::new(White, 11);
@@ -812,47 +973,143 @@ fn a_handshake_that_takes_too_long_is_a_hang() {
 }
 
 #[test]
-fn new_game_sends_ucinewgame_the_skill_level_and_isready_in_order() {
+fn new_game_sends_ucinewgame_the_strength_options_and_isready_in_order() {
+    for (strength, [limit, other]) in option_table() {
+        let (fake, cfg) = Fake::new(r#"echo "bestmove e7e5""#);
+        let mut engine = Engine::start(cfg).unwrap();
+        while !engine.ready() {
+            engine.next_event(Duration::from_millis(50));
+        }
+        engine.new_game(strength).unwrap();
+        // A search asked for meanwhile waits for the readyok of the new game.
+        let g = pending_game();
+        let token = ask(&g, &mut engine);
+        assert_eq!(
+            engine.next_event(Duration::from_secs(5)),
+            Some(EngineEvent::BestMove {
+                token,
+                uci: "e7e5".into()
+            })
+        );
+        let log = fake.log();
+        let from = log
+            .iter()
+            .position(|l| l == "ucinewgame")
+            .expect("ucinewgame");
+        assert_eq!(
+            log[from..from + 5],
+            [
+                "ucinewgame",
+                limit,
+                other,
+                "isready",
+                &format!("position fen {}", g.fen()),
+            ],
+            "{strength:?}"
+        );
+        assert_eq!(log[from + 5], "go movetime 3000");
+        assert_eq!(engine.config().strength, strength);
+    }
+}
+
+/// The lines the fake engine got after its `n`th `ucinewgame` (1-based) up to its `isready`.
+fn lines_after_new_game(log: &[String], n: usize) -> Vec<String> {
+    let from = log
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| *l == "ucinewgame")
+        .nth(n - 1)
+        .expect("ucinewgame")
+        .0;
+    log[from..]
+        .iter()
+        .take_while(|l| *l != "isready")
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn a_reused_engine_changes_strength() {
+    // Spec "A reused engine changes strength": 1800, then Max, on one process. If
+    // `UCI_LimitStrength` were sent only at the first start, the second game would still be
+    // limited to 1800 (regression test for exactly that).
     let (fake, cfg) = Fake::new(r#"echo "bestmove e7e5""#);
     let mut engine = Engine::start(cfg).unwrap();
     while !engine.ready() {
         engine.next_event(Duration::from_millis(50));
     }
-    engine.new_game(Level::Gentle).unwrap();
-    // A search asked for meanwhile waits for the readyok of the new game.
-    let g = pending_game();
-    let token = ask(&g, &mut engine);
-    assert_eq!(
-        engine.next_event(Duration::from_secs(5)),
-        Some(EngineEvent::BestMove {
-            token,
-            uci: "e7e5".into()
-        })
-    );
+    for strength in [Strength::Elo(1800), Strength::Max, Strength::Elo(2500)] {
+        engine.new_game(strength).unwrap();
+        while !engine.ready() {
+            engine.next_event(Duration::from_millis(50));
+        }
+    }
     let log = fake.log();
-    let from = log
-        .iter()
-        .position(|l| l == "ucinewgame")
-        .expect("ucinewgame");
     assert_eq!(
-        log[from..from + 4],
+        lines_after_new_game(&log, 1),
         [
             "ucinewgame",
-            "setoption name Skill Level value 2",
-            "isready",
-            &format!("position fen {}", g.fen()),
+            "setoption name UCI_LimitStrength value true",
+            "setoption name UCI_Elo value 1800"
         ]
     );
-    assert_eq!(log[from + 4], "go movetime 3000");
-    assert_eq!(engine.config().skill, 2);
+    assert_eq!(
+        lines_after_new_game(&log, 2),
+        [
+            "ucinewgame",
+            "setoption name UCI_LimitStrength value false",
+            "setoption name Skill Level value 20"
+        ]
+    );
+    assert_eq!(
+        lines_after_new_game(&log, 3),
+        [
+            "ucinewgame",
+            "setoption name UCI_LimitStrength value true",
+            "setoption name UCI_Elo value 2500"
+        ]
+    );
+}
+
+#[test]
+fn new_game_while_starting_uses_the_new_strength_at_uciok() {
+    let (fake, cfg) = Fake::new(r#"echo "bestmove e7e5""#);
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.new_game(Strength::Max).unwrap();
+    let g = pending_game();
+    ask(&g, &mut engine);
+    assert!(matches!(
+        engine.next_event(Duration::from_secs(5)),
+        Some(EngineEvent::BestMove { .. })
+    ));
+    let log = fake.log();
+    assert_eq!(log[3], "setoption name UCI_LimitStrength value false");
+    assert_eq!(log[4], "setoption name Skill Level value 20");
+}
+
+#[test]
+fn a_clamped_range_is_used_again_for_a_later_game() {
+    let (fake, cfg) = Fake::with_uci(r#"echo "bestmove e7e5""#, &format!("echo '{ELO_LINE}'"));
+    let mut engine = Engine::start(cfg).unwrap();
+    while !engine.ready() {
+        engine.next_event(Duration::from_millis(50));
+    }
+    engine.new_game(Strength::Elo(3190)).unwrap();
+    while !engine.ready() {
+        engine.next_event(Duration::from_millis(50));
+    }
+    assert_eq!(
+        lines_after_new_game(&fake.log(), 1)[2],
+        "setoption name UCI_Elo value 2800"
+    );
 }
 
 #[test]
 fn new_game_on_the_real_engine_keeps_working() {
     let Some(path) = real_engine() else { return };
-    let mut engine = Engine::start(real_config(path, 20)).unwrap();
-    for level in [Level::Gentle, Level::Max] {
-        engine.new_game(level).unwrap();
+    let mut engine = Engine::start(real_config(path, Strength::Max)).unwrap();
+    for strength in [Strength::Elo(1320), Strength::Elo(1500), Strength::Max] {
+        engine.new_game(strength).unwrap();
         let mut g = pending_game();
         ask(&g, &mut engine);
         let ev = engine.next_event(Duration::from_secs(10)).unwrap();
@@ -868,7 +1125,7 @@ fn the_engine_refuses_commands_from_another_thread() {
     std::thread::scope(|s| {
         s.spawn(|| {
             assert!(engine.go(1, &g.fen()).is_err());
-            assert!(engine.new_game(Level::Easy).is_err());
+            assert!(engine.new_game(Strength::Elo(1500)).is_err());
             assert!(engine.abort_search().is_err());
             assert!(engine.restart().is_err());
         })
@@ -1010,7 +1267,7 @@ fn the_thread_check_does_not_apply_to_kill_and_drop() {
 
 #[test]
 fn a_handshake_timeout_without_a_search_is_reported_as_died() {
-    let mut cfg = EngineConfig::new("/bin/cat", 11); // never says uciok
+    let mut cfg = EngineConfig::new("/bin/cat", Strength::Elo(1800)); // never says uciok
     cfg.startup_timeout = Duration::from_millis(300);
     let mut engine = Engine::start(cfg).unwrap();
     assert_eq!(
@@ -1062,4 +1319,25 @@ fn an_engine_that_died_after_its_game_ended_changes_nothing() {
     };
     assert_eq!(apply_event(&mut g, &mut engine, ev), Applied::Dropped);
     assert_ne!(g.engine(), EngineState::Stopped);
+}
+
+#[test]
+fn saved_numbers_read_old_levels_as_the_closest_new_strength() {
+    // Design 6 (migration): the levels of the versions before `engine-elo`.
+    assert_eq!(Strength::from_saved(2), Some(Strength::Elo(1320)));
+    assert_eq!(Strength::from_saved(6), Some(Strength::Elo(1500)));
+    assert_eq!(Strength::from_saved(11), Some(Strength::Elo(1800)));
+    assert_eq!(Strength::from_saved(16), Some(Strength::Elo(2100)));
+    assert_eq!(Strength::from_saved(20), Some(Strength::Max));
+    // The new numbers stay as they are.
+    for n in [1320, 1500, 2500, 3190] {
+        assert_eq!(Strength::from_saved(n), Some(Strength::Elo(n)));
+    }
+    for n in [0, 1, 3, 7, 19, 21, 1000, 1319, 3191, 65535] {
+        assert_eq!(Strength::from_saved(n), None, "{n}");
+    }
+    // `newGame` does not take the old levels.
+    for n in [2, 6, 11, 16] {
+        assert_eq!(Strength::from_number(n), None, "{n}");
+    }
 }

@@ -49,7 +49,7 @@ TestCase {
     readonly property var playing: ({
             "gameInProgress": true,
             "moves": ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7", "Re1", "b5", "Bb3"],
-            "opponent": "Stockfish · Normal · You play White"
+            "opponent": "Stockfish · 1800 · You play White"
         })
 
     // Spec scenario "Before the first state"
@@ -90,7 +90,7 @@ TestCase {
         const menu = makeMenu(H.state(playing));
         const b = H.find(menu, "menu-continue");
         verify(b.visible);
-        compare(b.label, "Continue\nStockfish · Normal · You play White · Move 7");
+        compare(b.label, "Continue\nStockfish · 1800 · You play White · Move 7");
         mouseClick(b);
         compare(menu.backend.commands, [
                 {
@@ -103,9 +103,9 @@ TestCase {
         menu.backend.state = H.state({
             "gameInProgress": true,
             "moves": moves,
-            "opponent": "Stockfish · Normal · You play White"
+            "opponent": "Stockfish · 1800 · You play White"
         });
-        compare(b.label, "Continue\nStockfish · Normal · You play White · Move 14");
+        compare(b.label, "Continue\nStockfish · 1800 · You play White · Move 14");
     }
 
     // Spec scenarios "A finished game" and "First start"
@@ -125,9 +125,9 @@ TestCase {
         menu.backend.state = H.state({
             "gameInProgress": true,
             "moves": [],
-            "opponent": "Stockfish · Easy · You play Black"
+            "opponent": "Stockfish · 1500 · You play Black"
         });
-        compare(b.label, "Continue\nStockfish · Easy · You play Black · Move 1");
+        compare(b.label, "Continue\nStockfish · 1500 · You play Black · Move 1");
     }
 
     // Spec scenario "Damaged save", "The board is not found", "The USB port cannot be switched"
@@ -215,23 +215,24 @@ TestCase {
     function test_start_sends_the_chosen_colour_and_strength() {
         const menu = makeMenu(H.state({}));
         tap(menu, "choice-black");
-        tap(menu, "level-Strong");
+        tap(menu, "level-2100");
         tap(menu, "menu-start");
         compare(menu.backend.commands, [
                 {
                     "cmd": "newGame",
                     "colour": "black",
-                    "strength": 16
+                    "strength": 2100
                 }
             ]);
     }
 
     function test_each_level_sends_its_strength() {
         const expected = {
-            "Gentle": 2,
-            "Easy": 6,
-            "Normal": 11,
-            "Strong": 16,
+            "1320": 1320,
+            "1500": 1500,
+            "1800": 1800,
+            "2100": 2100,
+            "2500": 2500,
             "Max": 20
         };
         for (const label in expected) {
@@ -274,7 +275,7 @@ TestCase {
                 {
                     "cmd": "newGame",
                     "colour": "white",
-                    "strength": 11
+                    "strength": 1800
                 }
             ]);
     }
@@ -293,13 +294,13 @@ TestCase {
     function test_the_choices_of_the_current_game_are_preselected_when_the_menu_opens() {
         const first = makeMenu(H.state({}));
         verify(H.find(first, "choice-white").chosen);
-        verify(H.find(first, "level-Normal").chosen);
+        verify(H.find(first, "level-1800").chosen);
         const menu = makeMenu(H.state({
                 "userColour": "black",
-                "strength": 6
+                "strength": 1500
             }));
         verify(H.find(menu, "choice-black").chosen);
-        verify(H.find(menu, "level-Easy").chosen);
+        verify(H.find(menu, "level-1500").chosen);
         verify(!H.find(menu, "choice-white").chosen);
         verify(H.find(menu, "menu-start").active);
         // The same when the menu opens later, with the game of that moment.
@@ -322,10 +323,10 @@ TestCase {
         const menu = makeMenu(null);
         menu.backend.state = H.state({
             "userColour": "black",
-            "strength": 16
+            "strength": 2100
         });
         verify(H.find(menu, "choice-black").chosen);
-        verify(H.find(menu, "level-Strong").chosen);
+        verify(H.find(menu, "level-2100").chosen);
     }
 
     // Spec scenario "A state arrives while choosing"
@@ -337,16 +338,86 @@ TestCase {
             "gameInProgress": true,
             "moves": ["e4", "e5"],
             "userColour": "white",
-            "strength": 11
+            "strength": 1800
         });
         verify(H.find(menu, "choice-random").chosen);
         verify(H.find(menu, "level-Max").chosen);
     }
 
+
+
+    // A tap on a strength button changes the look of only the old and the new chosen button
+    // (the rest of the menu is not touched, so only those two are redrawn on the e-ink panel).
+    function test_a_tap_on_a_strength_changes_only_the_old_and_the_new_chosen_button() {
+        const menu = makeMenu(H.state({}));
+        const names = ["choice-white", "choice-black", "choice-random", "level-1320", "level-1500", "level-1800", "level-2100", "level-2500", "level-Max"];
+        const chosen = () => names.map(n => H.find(menu, n).chosen);
+        const before = chosen();
+        tap(menu, "level-2500");
+        const after = chosen();
+        const changed = names.filter((n, i) => before[i] !== after[i]);
+        compare(changed, ["level-1800", "level-2500"]);
+    }
+
+    // A valid Elo that is not a step: no step button is chosen, and Start sends it unchanged.
+    function test_an_elo_without_a_button_highlights_no_step_and_is_sent_by_start() {
+        const menu = makeMenu(H.state({
+                "strength": 1400
+            }));
+        for (const label of ["1320", "1500", "1800", "2100", "2500", "Max"])
+            verify(!H.find(menu, "level-" + label).chosen, label);
+        tap(menu, "menu-start");
+        compare(menu.backend.commands[0].strength, 1400);
+    }
+    // Spec scenario "The note is shown"
+    function test_the_note_is_shown_under_the_strength_buttons() {
+        for (const state of [H.state(playing), H.state({})]) {
+            const menu = makeMenu(state);
+            const note = H.find(menu, "strengthNote");
+            verify(note.visible);
+            compare(note.text, "Stockfish's own Elo scale — not a Lichess rating.");
+            const start = H.find(menu, "menu-start");
+            verify(note.y >= H.find(menu, "level-Max").y + H.find(menu, "level-Max").height);
+            verify(note.y + note.height <= start.y, "the note overlaps Start");
+        }
+    }
+
+    // Spec scenario "Layout of the row": six buttons, 200 wide, from x 72 to 1332
+    function test_the_six_strength_buttons_sit_in_one_row() {
+        const menu = makeMenu(H.state({}));
+        const labels = ["1320", "1500", "1800", "2100", "2500", "Max"];
+        let right = 0;
+        for (let i = 0; i < labels.length; i++) {
+            const b = H.find(menu, "level-" + labels[i]);
+            compare(b.label, labels[i]);
+            compare(b.x, 72 + i * 212);
+            compare(b.y, 990);
+            compare(b.width, 200);
+            compare(b.height, 140);
+            verify(b.x >= right, "overlap");
+            right = b.x + b.width;
+        }
+        compare(right, 1332);
+        for (const old of ["Gentle", "Easy", "Normal", "Strong", "Under 1320"])
+            compare(H.find(menu, "level-" + old), null);
+    }
+
+    // Spec scenario "A game from a save of an older version of the app": the backend sends the
+    // migrated number, and the menu shows it.
+    function test_a_migrated_save_shows_its_new_strength() {
+        const menu = makeMenu(H.state({
+                "strength": 2100,
+                "opponent": "Stockfish · 2100 · You play White",
+                "gameInProgress": true,
+                "moves": ["e4", "e5"]
+            }));
+        verify(H.find(menu, "level-2100").chosen);
+        compare(H.find(menu, "menu-continue").label, "Continue\nStockfish · 2100 · You play White · Move 2");
+    }
     // Spec scenario "Layout": every part is there at 1404×1872, nothing overlaps or is cut off,
     // and no part moves between a game in progress and none.
     function test_layout_with_and_without_a_game() {
-        const names = ["menuTitle", "menu-continue", "menuHeadingPlayOn", "menu-screen", "menu-board", "menuNotice", "menuHeadingNewGame", "choice-white", "choice-black", "choice-random", "level-Gentle", "level-Easy", "level-Normal", "level-Strong", "level-Max", "menu-start"];
+        const names = ["menuTitle", "menu-continue", "menuHeadingPlayOn", "menu-screen", "menu-board", "menuNotice", "menuHeadingNewGame", "choice-white", "choice-black", "choice-random", "level-1320", "level-1500", "level-1800", "level-2100", "level-2500", "level-Max", "strengthNote", "menu-start"];
         const boxes = {};
         for (const state of [H.state(playing), H.state({})]) {
             const menu = makeMenu(Object.assign({}, state, {
@@ -387,6 +458,11 @@ TestCase {
             const notice = H.find(menu, "menuNotice");
             verify(!notice.truncated);
             verify(notice.contentWidth <= notice.width);
+            // The strength note is whole too (Text items are not the child of a button).
+            const note = H.find(menu, "strengthNote");
+            verify(!note.truncated);
+            verify(note.contentWidth <= note.width);
+            verify(note.contentHeight <= note.height + 0.5);
         }
     }
 }

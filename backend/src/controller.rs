@@ -29,7 +29,7 @@ use crate::board::position::encode_leds;
 use crate::board::recognition::{self, BoardStatus, Recognizer};
 use crate::engine::{
     apply_event, available_engine, cleanup_if_over, request_pending, Applied, Engine, EngineConfig,
-    Level, DEFAULT_ENGINE_PATH,
+    Strength, DEFAULT_ENGINE_PATH, DEFAULT_STRENGTH,
 };
 use crate::game::{EngineState, Game, Status};
 use crate::save::{self, Loaded};
@@ -242,8 +242,13 @@ impl Controller {
         &self.game
     }
 
+    /// The strength of the game in hand (a game always holds a valid number).
+    fn game_strength(&self) -> Strength {
+        Strength::from_number(self.game.strength()).unwrap_or(DEFAULT_STRENGTH)
+    }
+
     fn engine_config(&self) -> EngineConfig {
-        let mut cfg = EngineConfig::new(self.settings.engine_path.clone(), self.game.strength());
+        let mut cfg = EngineConfig::new(self.settings.engine_path.clone(), self.game_strength());
         cfg.args = self.settings.engine_args.clone();
         if let Some(ms) = self.settings.movetime_ms {
             cfg.movetime_ms = ms;
@@ -454,20 +459,20 @@ impl Controller {
                 return;
             }
         };
-        let level = strength
+        let strength = strength
             .and_then(Value::as_u64)
-            .and_then(|s| u8::try_from(s).ok())
-            .and_then(Level::from_skill);
-        let Some(level) = level else {
+            .and_then(|s| u16::try_from(s).ok())
+            .and_then(Strength::from_number);
+        let Some(strength) = strength else {
             eprintln!("paperchess: ignored `newGame` with a bad strength");
             return;
         };
         self.board_notice = None;
         self.screen = Screen::Offline;
-        self.game = Game::new(colour, level.skill());
+        self.game = Game::new(colour, strength.number());
         // A running engine starts the game over; a stopped or ended one is started fresh.
         let reused = match self.engine.as_mut() {
-            Some(engine) if engine.is_alive() => engine.new_game(level).is_ok(),
+            Some(engine) if engine.is_alive() => engine.new_game(strength).is_ok(),
             _ => false,
         };
         if !reused {
@@ -800,7 +805,9 @@ impl Controller {
             .last()
             .map(|uci| json!({ "from": uci.get(0..2), "to": uci.get(2..4) }));
         let opponent = texts::opponent(
-            Level::from_skill(g.strength()).map_or("Normal", Level::name),
+            &Strength::from_number(g.strength())
+                .unwrap_or(DEFAULT_STRENGTH)
+                .label(),
             g.user() == Color::White,
         );
         let pos = g.position();

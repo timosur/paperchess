@@ -63,7 +63,7 @@ fn closing_after_any_move_and_starting_again_gives_the_same_game() {
     // for both colours.
     for user in [White, Black] {
         let tmp = Tmp::new(&format!("close-{user:?}"));
-        let mut g = Game::new(user, 11);
+        let mut g = Game::new(user, 1800);
         let moves: Vec<&str> = RECORDED.split(' ').collect();
         // As Black the user answers the engine's first move: the same record, shifted.
         for (i, mv) in moves.iter().enumerate() {
@@ -89,7 +89,7 @@ fn closing_after_any_move_and_starting_again_gives_the_same_game() {
 fn a_crash_after_the_users_move_loses_at_most_the_engine_reply() {
     // App crashed mid-game: the user's move was saved, the engine's reply was in flight.
     let tmp = Tmp::new("crash");
-    let mut g = Game::new(White, 11);
+    let mut g = Game::new(White, 1800);
     for mv in ["e2e4", "e7e5", "g1f3", "b8c6"] {
         play_one(&mut g, mv);
         save::save(&tmp.0, &g).unwrap();
@@ -109,7 +109,7 @@ fn the_save_file_holds_the_last_state_across_a_long_pause() {
     // Tablet slept mid-game (library level): nothing happens to the file in between, and the
     // game loads as it was. Real sleep is `Manual:` 10.9.
     let tmp = Tmp::new("sleep");
-    let mut g = Game::new(White, 11);
+    let mut g = Game::new(White, 1800);
     for mv in ["e2e4", "e7e5"] {
         play_one(&mut g, mv);
         save::save(&tmp.0, &g).unwrap();
@@ -128,7 +128,7 @@ fn the_game_survives_a_package_update() {
     let data = tmp.0.join("local/share/paperchess");
     fs::create_dir_all(package.join("backend")).unwrap();
     fs::write(package.join("backend/entry"), b"old").unwrap();
-    let mut g = Game::new(White, 11);
+    let mut g = Game::new(White, 1800);
     play_one(&mut g, "e2e4");
     save::save(&data, &g).unwrap();
     // The update: the package folder is replaced.
@@ -160,7 +160,7 @@ fn saving_and_loading_use_no_network() {
         "use std::path::Path;",
         "use serde::{Deserialize, Serialize};",
         "use shakmaty::Color;",
-        "use crate::engine::Level;",
+        "use crate::engine::Strength;",
         "use crate::game::{Game, RestoreError, Status};",
     ];
     let found: Vec<&str> = code.lines().filter(|l| l.starts_with("use ")).collect();
@@ -200,5 +200,5 @@ fn a_new_game_after_a_clean_first_start_is_the_default() {
         Loaded::Restored { .. } => panic!("nothing was saved"),
     }
     let g = save::default_game();
-    assert_eq!((g.user(), g.strength()), (White, 11));
+    assert_eq!((g.user(), g.strength()), (White, 1800));
 }

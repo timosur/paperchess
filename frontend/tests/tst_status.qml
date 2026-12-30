@@ -304,28 +304,28 @@ TestCase {
     // Spec scenario "Opponent line": the first line, whatever the status and the notice are.
     function test_opponent_line() {
         const screen = makeScreen(H.state({
-                "opponent": "Stockfish · Strong · You play Black",
+                "opponent": "Stockfish · 2100 · You play Black",
                 "userColour": "black",
                 "status": "Stockfish is thinking…",
                 "notice": "Board is not connected. Touch play works."
             }));
         const line = H.find(screen, "opponentLine");
-        compare(line.text, "Stockfish · Strong · You play Black");
+        compare(line.text, "Stockfish · 2100 · You play Black");
         verify(line.visible);
         verify(!line.truncated);
         compare(line.y, 0);
         screen.backend.state = H.state({
-                "opponent": "Stockfish · Gentle · You play White",
+                "opponent": "Stockfish · 1320 · You play White",
                 "status": "Checkmate — you win.",
                 "gameOver": true
             });
-        compare(line.text, "Stockfish · Gentle · You play White");
+        compare(line.text, "Stockfish · 1320 · You play White");
     }
 
     // Spec scenario "The user's turn by touch": the largest text of the header.
     function test_the_status_is_the_largest_text() {
         const screen = makeScreen(H.state({
-                "opponent": "Stockfish · Normal · You play White",
+                "opponent": "Stockfish · 1800 · You play White",
                 "status": "Your move",
                 "notice": "Board is not connected. Touch play works."
             }));
@@ -340,7 +340,7 @@ TestCase {
     function test_the_longest_texts_fit_all_three_lines() {
         const text = "Board and game do not match: a1, b1, c1, d1, e1, f1, g1, h1. Move the pieces to match, or play on the screen.";
         const screen = makeScreen(H.state({
-                "opponent": "Stockfish · Strong · You play Black",
+                "opponent": "Stockfish · 2100 · You play Black",
                 "status": text,
                 "notice": "The game could not be saved. Play continues.  ·  The USB port could not be switched."
             }));

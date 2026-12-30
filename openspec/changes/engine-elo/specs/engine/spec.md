@@ -4,7 +4,7 @@
 
 ### Requirement: Strength is adjustable
 
-The engine strength SHALL be set before each game from the chosen strength, with six strengths: `Under 1320`, `1500`, `1800`, `2100`, `2500` and `Max`. A numbered strength SHALL be set with `UCI_LimitStrength` `true` and `UCI_Elo` of that number; `Under 1320` with `UCI_LimitStrength` `false` and `Skill Level` 2; `Max` with `UCI_LimitStrength` `false` and `Skill Level` 20.
+The engine strength SHALL be set before each game from the chosen strength, with six strengths: `1320`, `1500`, `1800`, `2100`, `2500` and `Max`. A numbered strength SHALL be set with `UCI_LimitStrength` `true` and `UCI_Elo` of that number; `Max` with `UCI_LimitStrength` `false` and `Skill Level` 20.
 
 #### Scenario: Choosing a numbered strength
 
@@ -13,8 +13,8 @@ The engine strength SHALL be set before each game from the chosen strength, with
 
 #### Scenario: Choosing a weaker level
 
-- **WHEN** the user picks `Under 1320` for a new game
-- **THEN** the engine is sent `UCI_LimitStrength` `false` and `Skill Level` 2, and no `UCI_Elo`
+- **WHEN** the user picks `1320` for a new game
+- **THEN** the engine is sent `UCI_LimitStrength` `true` and `UCI_Elo` 1320, and no `Skill Level`
 
 #### Scenario: Choosing Max
 

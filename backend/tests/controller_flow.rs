@@ -292,7 +292,7 @@ fn moves(s: &Value) -> Vec<String> {
 }
 
 fn new_game(b: &mut Backend, colour: &str) -> Value {
-    b.ask(json!({"cmd": "newGame", "colour": colour, "strength": 11}))
+    b.ask(json!({"cmd": "newGame", "colour": colour, "strength": 1800}))
 }
 
 fn play(b: &mut Backend, from: &str, to: &str) -> Value {
@@ -487,7 +487,7 @@ fn start_menu_new_game_as_black_menu_restart_continue_resign_rematch() {
         // A new game as Black opens the game screen; the engine opens as White.
         let s = new_game(&mut b, "black");
         assert_eq!(s["screen"], "offline");
-        assert_eq!(s["opponent"], "Stockfish · Normal · You play Black");
+        assert_eq!(s["opponent"], "Stockfish · 1800 · You play Black");
         let s = b.until(|s| s["moves"].as_array().unwrap().len() == 1);
         // A move, answered by the engine (the fake engine knows this one line only).
         let (from, to) = match kind {
@@ -518,7 +518,7 @@ fn start_menu_new_game_as_black_menu_restart_continue_resign_rematch() {
         assert_eq!(s["gameOver"], true);
         assert_eq!(s["status"], "You resigned — Stockfish wins.");
         // Rematch: the same colour and strength, the engine opens again.
-        let s = b.ask(json!({"cmd": "newGame", "colour": "black", "strength": 11}));
+        let s = b.ask(json!({"cmd": "newGame", "colour": "black", "strength": 1800}));
         assert_eq!(s["screen"], "offline");
         assert_eq!(s["gameOver"], false);
         assert_eq!(moves(&s), Vec::<String>::new());
@@ -824,7 +824,7 @@ fn when_the_wrapper_is_killed_the_backend_gets_sigterm_and_leaves_gadget() {
     let backend_pid = pid_in(&pidfile);
     ep.send(
         1,
-        &json!({"cmd": "newGame", "colour": "white", "strength": 11}).to_string(),
+        &json!({"cmd": "newGame", "colour": "white", "strength": 1800}).to_string(),
     )
     .unwrap();
     ep.send(

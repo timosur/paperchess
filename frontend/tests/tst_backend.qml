@@ -97,6 +97,25 @@ TestCase {
 
     // Review G2: the state is cleaned in one place. Whatever arrives, the screen keeps working:
     // a tap on a square raises no error and sends no command.
+    // Any whole number from 1320 to 3190 and 20 are kept (also those the menu has no button for);
+    // anything else becomes exactly 1800
+    function test_a_valid_strength_is_kept_and_any_other_becomes_1800() {
+        const backend = makeBackend();
+        const loader = loaderOf(backend);
+        for (const known of [1320, 1400, 1500, 1800, 2100, 2500, 3190, 20]) {
+            loader.messageReceived(2, JSON.stringify({
+                    "strength": known
+                }));
+            compare(backend.state.strength, known);
+        }
+        for (const odd of [11, 6, 16, 2, 0, 1319, 3191, 65535, -1, 1800.5, "1800", null, {}, [1800]]) {
+            loader.messageReceived(2, JSON.stringify({
+                    "strength": odd
+                }));
+            compare(backend.state.strength, 1800, JSON.stringify(odd));
+        }
+    }
+
     function test_odd_states_are_cleaned_and_a_tap_sends_nothing() {
         const backend = makeBackend();
         const loader = loaderOf(backend);
@@ -172,7 +191,7 @@ TestCase {
             compare(typeof s.opponent, "string");
             verify(s.opponent.length <= 300);
             compare(typeof s.notice, "string");
-            verify([2, 6, 11, 16, 20].indexOf(s.strength) >= 0);
+            verify([1320, 1500, 1800, 2100, 2500, 20].indexOf(s.strength) >= 0);
             compare(typeof s.gameOver, "boolean");
             compare(s.check, null);
             compare(s.lastMove, null);

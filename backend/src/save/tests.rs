@@ -60,7 +60,7 @@ fn enc(g: &Game) -> Vec<u8> {
 }
 
 fn italian() -> Game {
-    let mut g = Game::new(White, 11);
+    let mut g = Game::new(White, 1800);
     play(&mut g, "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6");
     g
 }
@@ -84,7 +84,7 @@ fn new_game(l: Loaded) -> Option<&'static str> {
 /// A valid save file as text, to damage in tests.
 fn valid_json(moves: &str, extra: &str) -> String {
     format!(
-        r#"{{"version":1,"colour":"white","strength":11,"startFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","moves":[{moves}]{extra}}}"#
+        r#"{{"version":1,"colour":"white","strength":1800,"startFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","moves":[{moves}]{extra}}}"#
     )
 }
 
@@ -95,7 +95,7 @@ fn the_file_has_the_documented_fields() {
     let json: serde_json::Value = serde_json::from_slice(&enc(&italian())).unwrap();
     assert_eq!(json["version"], 1);
     assert_eq!(json["colour"], "white");
-    assert_eq!(json["strength"], 11);
+    assert_eq!(json["strength"], 1800);
     assert_eq!(
         json["startFen"],
         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
@@ -109,13 +109,9 @@ fn the_file_has_the_documented_fields() {
 
 #[test]
 fn round_trip_keeps_position_turn_moves_colour_and_strength() {
-    for (user, level) in [
-        (White, Level::Gentle),
-        (Black, Level::Max),
-        (White, Level::Strong),
-    ] {
+    for (user, strength) in [(White, 1320), (Black, 20), (White, 2500), (Black, 3190)] {
         let tmp = Tmp::new();
-        let mut g = Game::new(user, level.skill());
+        let mut g = Game::new(user, strength);
         let first = if user == Black {
             "e2e4 e7e5 g1f3"
         } else {
@@ -130,7 +126,7 @@ fn round_trip_keeps_position_turn_moves_colour_and_strength() {
         assert_eq!(r.moves(), g.moves());
         assert_eq!(r.move_list(), g.move_list());
         assert_eq!(r.user(), user);
-        assert_eq!(r.strength(), level.skill());
+        assert_eq!(r.strength(), strength);
         assert_eq!(r.orientation(), user);
         assert_eq!(r.engine(), g.engine());
     }
@@ -422,10 +418,10 @@ fn bad_fields_are_damaged() {
         ("\"white\"", "\"green\""),
         ("\"white\"", "\"White\""),
         ("\"white\"", "1"),
-        ("\"strength\":11", "\"strength\":7"),
-        ("\"strength\":11", "\"strength\":300"),
-        ("\"strength\":11", "\"strength\":-1"),
-        ("\"strength\":11", "\"strength\":\"11\""),
+        ("\"strength\":1800", "\"strength\":7"),
+        ("\"strength\":1800", "\"strength\":300"),
+        ("\"strength\":1800", "\"strength\":-1"),
+        ("\"strength\":1800", "\"strength\":\"1800\""),
         ("rnbqkbnr/pppppppp", "rnbqkbnr/ppppppp"),
         ("w KQkq - 0 1", "x KQkq - 0 1"),
     ] {
@@ -444,25 +440,6 @@ fn bad_fields_are_damaged() {
         decode(bad_start.as_bytes()).err(),
         Some(Damage::Replay(RestoreError::BadStart))
     );
-}
-
-#[test]
-fn all_five_levels_load_and_other_strengths_do_not() {
-    for level in Level::ALL {
-        let json = valid_json("\"e4\"", "").replace(
-            "\"strength\":11",
-            &format!("\"strength\":{}", level.skill()),
-        );
-        assert_eq!(decode(json.as_bytes()).unwrap().strength(), level.skill());
-    }
-    for s in 0..=255u16 {
-        if Level::from_skill(s as u8).is_some() && s < 256 {
-            continue;
-        }
-        let json =
-            valid_json("\"e4\"", "").replace("\"strength\":11", &format!("\"strength\":{s}"));
-        assert_eq!(decode(json.as_bytes()).err(), Some(Damage::Strength), "{s}");
-    }
 }
 
 #[test]
@@ -779,4 +756,79 @@ fn a_symbolic_link_as_the_save_fails_clearly_and_changes_nothing() {
     let error = save(tmp.dir(), &g).unwrap_err();
     assert!(error.to_string().contains("not a regular file"));
     assert_eq!(tmp.read("save.prev"), prev_before);
+}
+
+// ---- strength: migration, round trip, rejected values ----
+
+/// `valid_json` with another `strength` (a JSON value as text).
+fn json_with_strength(value: &str) -> String {
+    valid_json("\"e4\"", "").replace("\"strength\":1800", &format!("\"strength\":{value}"))
+}
+
+#[test]
+fn each_old_level_loads_as_the_closest_new_strength_and_saves_the_new_number() {
+    // Spec "An old save with a level": 2, 6, 11, 16 → 1320, 1500, 1800, 2100; 20 stays Max.
+    for (old, new) in [(2, 1320), (6, 1500), (11, 1800), (16, 2100), (20, 20)] {
+        let tmp = Tmp::new();
+        tmp.write("save", json_with_strength(&old.to_string()).as_bytes());
+        let (g, message) = restored(load(tmp.dir()));
+        assert_eq!(message, None, "level {old}: loads without a message");
+        assert_eq!(g.strength(), new, "level {old}");
+        let json: serde_json::Value = serde_json::from_slice(&enc(&g)).unwrap();
+        assert_eq!(json["strength"], new, "level {old}: the next save");
+        assert_eq!(json["version"], 1);
+    }
+}
+
+#[test]
+fn new_strengths_load_unchanged() {
+    for n in [1320u16, 1500, 1800, 2100, 2500, 3190, 20] {
+        let g = decode(json_with_strength(&n.to_string()).as_bytes()).unwrap();
+        assert_eq!(g.strength(), n);
+    }
+}
+
+#[test]
+fn an_unknown_strength_is_damaged_and_falls_back_to_the_previous_save() {
+    // Spec "An unknown strength": a number, a negative, a string, a float, a number above u16.
+    for bad in [
+        "0",
+        "1",
+        "3",
+        "7",
+        "1000",
+        "1319",
+        "3191",
+        "65535",
+        "-1",
+        "\"Normal\"",
+        "11.5",
+        "1800.0",
+        "65536",
+        "99999999999",
+        "null",
+        "true",
+    ] {
+        let json = json_with_strength(bad);
+        let err = decode(json.as_bytes()).err();
+        assert!(
+            matches!(err, Some(Damage::Strength) | Some(Damage::Syntax)),
+            "{bad}: {err:?}"
+        );
+        // Without a previous save: a new game and a message. With one: the previous game.
+        let tmp = Tmp::new();
+        tmp.write("save", json.as_bytes());
+        tmp.write("save.prev", &enc(&italian()));
+        let (g, message) = restored(load(tmp.dir()));
+        assert_eq!(message, Some(MSG_PREVIOUS), "{bad}");
+        assert_eq!(g.fen(), italian().fen(), "{bad}");
+        assert!(tmp.dir().join("save.damaged").exists(), "{bad}");
+    }
+}
+
+#[test]
+fn the_default_game_is_white_at_1800() {
+    let g = default_game();
+    assert_eq!(g.user(), White);
+    assert_eq!(g.strength(), 1800);
 }

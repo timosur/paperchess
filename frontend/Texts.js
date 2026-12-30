@@ -37,16 +37,21 @@ var colourBlack = "Black";
 var colourRandom = "Random";
 var start = "Start";
 
-// The second line of `Continue`: `Stockfish · Normal · You play White · Move 14`.
+// The second line of `Continue`: `Stockfish · 1800 · You play White · Move 14`.
 function continueLine(opponent, plies) {
     return opponent + " · Move " + (Math.floor(plies / 2) + 1);
 }
 
-// The five strength levels and the `Skill Level` each one sends (design decision 2).
+// The six strength buttons: the label shown and the `strength` number the backend takes (an
+// Elo number of Stockfish's own scale, or 20 for `Max`; design 2 and 7 of `engine-elo`).
 var levels = [
-    { "label": "Gentle", "strength": 2 },
-    { "label": "Easy", "strength": 6 },
-    { "label": "Normal", "strength": 11 },
-    { "label": "Strong", "strength": 16 },
+    { "label": "1320", "strength": 1320 },
+    { "label": "1500", "strength": 1500 },
+    { "label": "1800", "strength": 1800 },
+    { "label": "2100", "strength": 2100 },
+    { "label": "2500", "strength": 2500 },
     { "label": "Max", "strength": 20 }
 ];
+
+// The line under the strength buttons.
+var strengthNote = "Stockfish's own Elo scale — not a Lichess rating.";
