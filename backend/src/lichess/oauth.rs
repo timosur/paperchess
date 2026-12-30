@@ -195,7 +195,10 @@ mod tests {
             vec![
                 ("response_type", "code"),
                 ("client_id", "paperchess"),
-                ("redirect_uri", "http%3A%2F%2F192.168.1.23%3A41234%2Fcallback"),
+                (
+                    "redirect_uri",
+                    "http%3A%2F%2F192.168.1.23%3A41234%2Fcallback"
+                ),
                 ("code_challenge_method", "S256"),
                 ("code_challenge", s.challenge()),
                 ("scope", "board%3Aplay%20puzzle%3Aread"),
@@ -212,7 +215,12 @@ mod tests {
         assert!(!same_secret("", "a"));
         let s = Session::from_parts("VERIFIER_SECRET", "STATE_SECRET", "NONCE_SECRET");
         let shown = format!("{s:?} {s:#?}");
-        for secret in ["VERIFIER_SECRET", "STATE_SECRET", "NONCE_SECRET", s.challenge()] {
+        for secret in [
+            "VERIFIER_SECRET",
+            "STATE_SECRET",
+            "NONCE_SECRET",
+            s.challenge(),
+        ] {
             assert!(!shown.contains(secret), "{shown}");
         }
     }

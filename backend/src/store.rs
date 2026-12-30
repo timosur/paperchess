@@ -55,7 +55,10 @@ mod tests {
         write_private(&d, "secret", b"one", 0o600).expect("write");
         write_private(&d, "secret", b"two", 0o600).expect("overwrite");
         assert_eq!(fs::read(d.join("secret")).expect("read"), b"two");
-        let mode = fs::metadata(d.join("secret")).expect("meta").permissions().mode();
+        let mode = fs::metadata(d.join("secret"))
+            .expect("meta")
+            .permissions()
+            .mode();
         assert_eq!(mode & 0o777, 0o600);
         let names: Vec<_> = fs::read_dir(&d)
             .expect("dir")
@@ -71,11 +74,16 @@ mod tests {
         let d = tmpdir("crash");
         fs::create_dir_all(&d).expect("dir");
         fs::write(d.join(".secret.tmp"), b"half").expect("stale");
-        fs::set_permissions(d.join(".secret.tmp"), fs::Permissions::from_mode(0o644)).expect("mode");
+        fs::set_permissions(d.join(".secret.tmp"), fs::Permissions::from_mode(0o644))
+            .expect("mode");
         write_private(&d, "secret", b"whole", 0o600).expect("write");
         assert_eq!(fs::read(d.join("secret")).expect("read"), b"whole");
         assert_eq!(
-            fs::metadata(d.join("secret")).expect("meta").permissions().mode() & 0o777,
+            fs::metadata(d.join("secret"))
+                .expect("meta")
+                .permissions()
+                .mode()
+                & 0o777,
             0o600
         );
         let _ = fs::remove_dir_all(&d);

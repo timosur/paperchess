@@ -98,11 +98,11 @@ order (their specs are the base of the added requirements here). Task numbers ar
 
 ## 3. Sign-in (after M0)
 
-- [ ] 3.1 `lichess::oauth`: PKCE (`verifier`, `challenge` with `ring::digest`, `state`, `nonce` from `ring::rand`,
+- [x] 3.1 `lichess::oauth`: PKCE (`verifier`, `challenge` with `ring::digest`, `state`, `nonce` from `ring::rand`,
   base64url without padding, the authorize URL builder with percent-encoding), the session struct with the
   pinned address. Unit tests with known vectors (RFC 7636 appendix B for the S256 pair) and the URL's parameters
   and exact scopes (`board:play puzzle:read`).
-- [ ] 3.2 The listener (`li-auth` thread): bind `0.0.0.0:0`, the routes `/s/<nonce>` and `/callback`, size limits,
+- [x] 3.2 The listener (`li-auth` thread): bind `0.0.0.0:0`, the routes `/s/<nonce>` and `/callback`, size limits,
   at most 4 connections on short-lived threads with eviction of the oldest connection without a complete request
   line, the 2 s deadline, the 5-minute session, `local_addr()` as the redirect host and the **pin** of the latest
   `/s/` address, the static page headers, close after the first valid callback / cancel / timeout, the UDP-connect
@@ -113,7 +113,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
   from Lichess`, `The session times out`, `Cancel`, `The phone is not on the same network` (the 60 s hint), `The
   listener cannot start` (an injected failing bind), `The tablet has no network address` (an injected failing
   route lookup), `No second device can reach the tablet`.
-- [ ] 3.3 Token exchange, token file and account name: `POST /api/token` (with the pinned `redirect_uri`),
+- [x] 3.3 Token exchange, token file and account name: `POST /api/token` (with the pinned `redirect_uri`),
   validation of the token (charset, `Bearer`, 1024 chars), `lichess-token` written `0600` through temp + `fsync` +
   rename (shared `store.rs` helper; `save.rs` untouched), the strict loader (≤ 4 KiB, mode fix, damaged → delete),
   `expires`, `GET /api/account` for the name (a failure keeps the token and shows `Signed in.`). Tests: `lichess-auth:

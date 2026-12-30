@@ -181,10 +181,23 @@ pub enum Priority {
     Normal,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum Method {
     Get,
     PostForm(Vec<(String, String)>),
+}
+
+// A form can hold a code or a verifier: only its field names are printed.
+impl std::fmt::Debug for Method {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Method::Get => f.write_str("Get"),
+            Method::PostForm(form) => {
+                let names: Vec<&str> = form.iter().map(|(k, _)| k.as_str()).collect();
+                write!(f, "PostForm({names:?})")
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -223,13 +236,28 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 // ---- streams ----
 
 /// What a stream asks for. A form makes it a `POST` (the seek).
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct StreamSpec {
     pub path: ApiPath,
     pub form: Option<Vec<(String, String)>>,
     pub token: Option<Token>,
     /// No byte for this long fails the stream (`Failed(Idle)`); `None` for no watchdog.
     pub idle_limit: Option<Duration>,
+}
+
+impl std::fmt::Debug for StreamSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Option<Vec<&str>> = self
+            .form
+            .as_ref()
+            .map(|form| form.iter().map(|(k, _)| k.as_str()).collect());
+        f.debug_struct("StreamSpec")
+            .field("path", &self.path)
+            .field("form_fields", &names)
+            .field("token", &self.token)
+            .field("idle_limit", &self.idle_limit)
+            .finish()
+    }
 }
 
 struct Slot {
