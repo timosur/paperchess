@@ -499,10 +499,12 @@ fn the_state_has_every_field_of_the_schema() {
         "recentCount",
         "recentUnreadable",
         "recent",
+        "puzzleMenu",
+        "puzzles",
     ] {
         assert!(keys.contains(&k), "missing {k}");
     }
-    assert_eq!(keys.len(), 27);
+    assert_eq!(keys.len(), 29);
     assert!(!keys.contains(&"dirty"));
 }
 
@@ -3271,4 +3273,333 @@ fn a_game_resigned_before_its_first_move_shows_the_result_in_the_viewer() {
     let s = c.state();
     assert_eq!(s["view"], json!({"kind": "archive", "ply": 0, "plies": 0}));
     assert_eq!(s["status"], texts::RESIGNED);
+}
+
+// ---- puzzles (`local-puzzles`) ----
+
+const PUZZLE_FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/puzzles/fixture.tsv"
+);
+
+fn start_with_puzzles(dir: &Dir) -> Controller {
+    let mut s = settings(dir);
+    s.puzzles_path = PathBuf::from(PUZZLE_FIXTURE);
+    Controller::new(s)
+}
+
+fn choose(c: &mut Controller, difficulty: &str, theme: &str) {
+    cmd(
+        c,
+        json!({"cmd": "puzzleChoose", "source": "bundled", "difficulty": difficulty, "theme": theme}),
+    );
+}
+
+fn open_puzzle(c: &mut Controller, difficulty: &str, theme: &str) {
+    cmd(c, json!({"cmd": "puzzles"}));
+    choose(c, difficulty, theme);
+    cmd(c, json!({"cmd": "puzzleStart"}));
+    assert_eq!(c.state()["screen"], "localPuzzle", "{}", c.state());
+}
+
+/// The solution of the puzzle on the screen, found from its legal moves: the one that mates, or
+/// failing that the first with the id's stored solution (the tests know the fixture).
+fn solution_of(c: &Controller) -> Vec<String> {
+    c.puzzles.active_solution().unwrap()
+}
+
+/// Every regular file under `dir` (not `puzzles/`): name and bytes.
+fn files_except_puzzles(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut out: Vec<(String, Vec<u8>)> = fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .map(|e| {
+            (
+                e.file_name().to_string_lossy().into_owned(),
+                fs::read(e.path()).unwrap(),
+            )
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn puzzles_opens_from_the_menu_and_reads_the_file_only_then() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    assert!(!c.puzzles.is_loaded(), "nothing is read at start");
+    let s = c.state();
+    assert_eq!(s["screen"], "menu");
+    assert_eq!(s["puzzleMenu"]["available"], true);
+    assert_eq!(s["puzzleMenu"]["progress"], "Not tried yet");
+    cmd(&mut c, json!({"cmd": "puzzles"}));
+    assert!(c.puzzles.is_loaded());
+    let s = c.state();
+    assert_eq!(s["screen"], "puzzles");
+    assert_eq!(s["puzzles"]["source"], "bundled");
+    assert_eq!(s["puzzles"]["difficulty"], "easy");
+    assert_eq!(s["puzzles"]["theme"], "any");
+    assert_eq!(s["puzzles"]["countLine"], "2 puzzles · 0 solved · 0 failed");
+    assert_eq!(s["puzzles"]["canStart"], true);
+}
+
+#[test]
+fn choices_are_kept_in_memory_and_start_shows_a_matching_puzzle() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    cmd(&mut c, json!({"cmd": "puzzles"}));
+    choose(&mut c, "hard", "fork");
+    assert_eq!(
+        c.state()["puzzles"]["countLine"],
+        "1 puzzles · 0 solved · 0 failed"
+    );
+    cmd(&mut c, json!({"cmd": "puzzleStart"}));
+    let s = c.state();
+    assert_eq!(s["screen"], "localPuzzle");
+    assert_eq!(s["puzzle"]["rating"], 1652);
+    assert_eq!(s["puzzle"]["themes"], json!([]));
+    assert_eq!(s["puzzles"], Value::Null);
+    // Back to the choices, which are kept.
+    cmd(&mut c, json!({"cmd": "puzzleBack"}));
+    let s = c.state();
+    assert_eq!(s["screen"], "puzzles");
+    assert_eq!(s["puzzles"]["difficulty"], "hard");
+    assert_eq!(s["puzzles"]["theme"], "fork");
+}
+
+#[test]
+fn a_puzzle_is_solved_by_moves_on_the_screen() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    open_puzzle(&mut c, "easy", "mateIn1");
+    let sol = solution_of(&c);
+    let wrong = c.state()["legalMoves"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m.as_str().unwrap().to_string())
+        .find(|m| *m != sol[0])
+        .unwrap();
+    cmd(
+        &mut c,
+        json!({"cmd": "move", "from": &wrong[0..2], "to": &wrong[2..4]}),
+    );
+    assert_eq!(c.state()["status"], texts::NOT_THE_SOLUTION);
+    cmd(
+        &mut c,
+        json!({"cmd": "move", "from": &sol[0][0..2], "to": &sol[0][2..4]}),
+    );
+    let s = c.state();
+    assert_eq!(s["status"], texts::PUZZLE_SOLVED);
+    assert_eq!(s["puzzle"]["themes"], json!(["Mate in 1"]));
+    assert_eq!(s["legalMoves"], json!([]));
+    assert_eq!(s["puzzle"]["counts"], json!({"solved": 0, "failed": 1}));
+}
+
+#[test]
+fn hints_come_in_two_steps_in_the_state() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    open_puzzle(&mut c, "easy", "mateIn1");
+    let sol = solution_of(&c);
+    cmd(&mut c, json!({"cmd": "puzzleHint"}));
+    let s = c.state();
+    assert_eq!(s["status"], texts::hint_from(&sol[0][0..2]));
+    assert_eq!(
+        s["puzzle"]["hint"],
+        json!({"from": &sol[0][0..2], "to": null})
+    );
+    cmd(&mut c, json!({"cmd": "puzzleHint"}));
+    let s = c.state();
+    assert_eq!(s["status"], texts::hint_move(&sol[0][0..2], &sol[0][2..4]));
+    assert_eq!(
+        s["puzzle"]["hint"],
+        json!({"from": &sol[0][0..2], "to": &sol[0][2..4]})
+    );
+    cmd(&mut c, json!({"cmd": "puzzleRetry"}));
+    assert_eq!(c.state()["puzzle"]["hint"], Value::Null);
+}
+
+#[test]
+fn a_saved_game_is_byte_identical_after_solving_puzzles() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    let before = files_except_puzzles(&dir.0);
+    let role_before = fs::read_to_string(dir.0.join("role")).unwrap();
+    cmd(&mut c, json!({"cmd": "menu"}));
+    for (band, theme) in [("easy", "mateIn1"), ("medium", "endgame"), ("hard", "fork")] {
+        open_puzzle(&mut c, band, theme);
+        let sol = solution_of(&c);
+        cmd(
+            &mut c,
+            json!({"cmd": "move", "from": &sol[0][0..2], "to": &sol[0][2..4]}),
+        );
+        cmd(&mut c, json!({"cmd": "puzzleBack"}));
+    }
+    cmd(&mut c, json!({"cmd": "menu"}));
+    let s = c.state();
+    assert_eq!(s["screen"], "menu");
+    assert_eq!(s["gameInProgress"], true);
+    assert_eq!(moves(&c), ["e4", "e5"]);
+    assert_eq!(files_except_puzzles(&dir.0), before);
+    assert_eq!(fs::read_to_string(dir.0.join("role")).unwrap(), role_before);
+    assert!(dir.0.join("puzzles/progress.json").exists());
+}
+
+#[test]
+fn stockfish_replies_during_a_puzzle_and_the_reply_is_saved() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    assert_eq!(c.state()["engine"], "thinking");
+    cmd(&mut c, json!({"cmd": "menu"}));
+    open_puzzle(&mut c, "easy", "pin");
+    let fen = c.state()["fen"].clone();
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    // The puzzle is unaffected, and the reply is saved.
+    let s = c.state();
+    assert_eq!(s["screen"], "localPuzzle");
+    assert_eq!(s["fen"], fen);
+    assert!(matches!(
+        save::load(&dir.0),
+        Loaded::Restored { game, .. } if game.moves() == vec!["e4", "e5"]
+    ));
+    cmd(&mut c, json!({"cmd": "puzzleBack"}));
+    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "continueGame"}));
+    assert_eq!(c.state()["moves"], json!(["e4", "e5"]));
+}
+
+#[test]
+fn back_leaves_a_puzzle_then_the_choices_then_the_menu() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    let before = files_except_puzzles(&dir.0);
+    open_puzzle(&mut c, "easy", "any");
+    cmd(&mut c, json!({"cmd": "puzzleBack"}));
+    assert_eq!(c.state()["screen"], "puzzles");
+    cmd(&mut c, json!({"cmd": "menu"}));
+    assert_eq!(c.state()["screen"], "menu");
+    assert_eq!(files_except_puzzles(&dir.0), before);
+}
+
+#[test]
+fn closing_mid_puzzle_keeps_the_mark_and_starts_on_the_menu() {
+    let dir = Dir::new();
+    {
+        let mut c = start_with_puzzles(&dir);
+        open_puzzle(&mut c, "easy", "mateIn1");
+        let sol = solution_of(&c);
+        let wrong = c.state()["legalMoves"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m.as_str().unwrap().to_string())
+            .find(|m| *m != sol[0])
+            .unwrap();
+        cmd(
+            &mut c,
+            json!({"cmd": "move", "from": &wrong[0..2], "to": &wrong[2..4]}),
+        );
+        c.shutdown();
+    }
+    let c = start_with_puzzles(&dir);
+    let s = c.state();
+    assert_eq!(s["screen"], "menu");
+    assert_eq!(s["puzzle"], Value::Null);
+    assert_eq!(s["puzzleMenu"]["progress"], "Solved 0 · Failed 1");
+}
+
+#[test]
+fn puzzles_are_not_available_while_a_lichess_game_is_open_and_no_file_is_read() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    c.lichess_open = true;
+    let engine_before = c.engine.is_some();
+    let s = c.state();
+    assert_eq!(s["puzzleMenu"]["available"], false);
+    assert_eq!(s["puzzleMenu"]["notice"], texts::PUZZLES_NOT_AVAILABLE);
+    cmd(&mut c, json!({"cmd": "puzzles"}));
+    assert_eq!(c.state()["screen"], "menu");
+    assert!(!c.puzzles.is_loaded());
+    assert_eq!(
+        c.engine.is_some(),
+        engine_before,
+        "no engine is started for a puzzle"
+    );
+}
+
+#[test]
+fn hostile_puzzle_commands_are_ignored() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    // Puzzle commands outside their screens.
+    let menu = c.state();
+    for command in [
+        json!({"cmd": "puzzleStart"}),
+        json!({"cmd": "puzzleNext"}),
+        json!({"cmd": "puzzleHint"}),
+        json!({"cmd": "puzzleRetry"}),
+        json!({"cmd": "puzzleBack"}),
+        json!({"cmd": "puzzleChoose", "difficulty": "hard"}),
+    ] {
+        cmd(&mut c, command);
+        assert_eq!(c.state(), menu);
+    }
+    cmd(&mut c, json!({"cmd": "puzzles"}));
+    let before = c.state();
+    // Unknown source, difficulty 9, a theme that is no theme, a number where a name goes: nothing
+    // changes, not even the valid part.
+    for command in [
+        json!({"cmd": "puzzleChoose", "source": "elsewhere"}),
+        json!({"cmd": "puzzleChoose", "difficulty": 9}),
+        json!({"cmd": "puzzleChoose", "difficulty": "hard", "theme": "crushing"}),
+        json!({"cmd": "puzzleChoose", "theme": ["fork"]}),
+        json!({"cmd": "move", "from": "e2", "to": "e4"}),
+        json!({"cmd": "newGame", "colour": "white", "strength": 1800}),
+        json!({"cmd": "continueGame"}),
+        json!({"cmd": "puzzleHint"}),
+        json!({"cmd": "puzzleNext"}),
+    ] {
+        cmd(&mut c, command);
+        assert_eq!(c.state(), before);
+    }
+    // On a puzzle: a move in a screen that is not the puzzle's, and game commands, change nothing.
+    cmd(&mut c, json!({"cmd": "puzzleStart"}));
+    let on_puzzle = c.state();
+    for command in [
+        json!({"cmd": "move", "from": "z9", "to": "e4"}),
+        json!({"cmd": "move", "from": "e2"}),
+        json!({"cmd": "promote", "piece": "q"}),
+        json!({"cmd": "takeBack"}),
+        json!({"cmd": "resign"}),
+        json!({"cmd": "recent"}),
+        json!({"cmd": "puzzleChoose", "difficulty": "hard"}),
+    ] {
+        cmd(&mut c, command);
+        assert_eq!(c.state(), on_puzzle);
+    }
+    assert_eq!(moves(&c), Vec::<String>::new());
+}
+
+#[test]
+fn a_missing_puzzle_file_shows_its_text_and_leaves_the_game_alone() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    cmd(&mut c, json!({"cmd": "puzzles"}));
+    let s = c.state();
+    assert_eq!(s["screen"], "puzzles");
+    assert_eq!(s["puzzles"]["notice"], texts::PUZZLE_FILE_UNREADABLE);
+    assert_eq!(s["puzzles"]["canStart"], false);
+    cmd(&mut c, json!({"cmd": "puzzleStart"}));
+    assert_eq!(c.state()["screen"], "puzzles");
+    cmd(&mut c, json!({"cmd": "menu"}));
+    new_game(&mut c, "white", 1800);
+    assert_eq!(c.state()["screen"], "offline");
 }

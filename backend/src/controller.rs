@@ -469,13 +469,25 @@ impl Controller {
         // The puzzle screens take their own commands; the puzzle commands work nowhere else.
         let puzzle_cmd = matches!(
             cmd,
-            "puzzles" | "puzzleChoose" | "puzzleStart" | "puzzleNext" | "puzzleRetry" | "puzzleHint" | "puzzleBack"
+            "puzzles"
+                | "puzzleChoose"
+                | "puzzleStart"
+                | "puzzleNext"
+                | "puzzleRetry"
+                | "puzzleHint"
+                | "puzzleBack"
         );
         let allowed = match self.screen {
             Screen::Puzzles => matches!(cmd, "state" | "menu" | "puzzleChoose" | "puzzleStart"),
             Screen::LocalPuzzle => matches!(
                 cmd,
-                "state" | "move" | "puzzleNext" | "puzzleRetry" | "puzzleHint" | "puzzleBack" | "flip"
+                "state"
+                    | "move"
+                    | "puzzleNext"
+                    | "puzzleRetry"
+                    | "puzzleHint"
+                    | "puzzleBack"
+                    | "flip"
             ),
             Screen::Menu => !puzzle_cmd || cmd == "puzzles",
             _ => !puzzle_cmd,
@@ -610,12 +622,17 @@ impl Controller {
         let before = self.puzzles.choices;
         let mut ok = true;
         for (key, set) in [
-            ("source", Puzzles::set_source as fn(&mut Puzzles, &str) -> bool),
+            (
+                "source",
+                Puzzles::set_source as fn(&mut Puzzles, &str) -> bool,
+            ),
             ("difficulty", Puzzles::set_difficulty),
             ("theme", Puzzles::set_theme),
         ] {
             if let Some(value) = command.get(key) {
-                ok &= value.as_str().is_some_and(|name| set(&mut self.puzzles, name));
+                ok &= value
+                    .as_str()
+                    .is_some_and(|name| set(&mut self.puzzles, name));
             }
         }
         if !ok {

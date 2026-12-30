@@ -187,8 +187,7 @@ impl Puzzles {
     }
 
     fn source_unavailable(&self) -> bool {
-        self.choices.source == Source::Bundled
-            && matches!(self.bundled, Some(Err(_)))
+        self.choices.source == Source::Bundled && matches!(self.bundled, Some(Err(_)))
     }
 
     // ---- the choices ----
@@ -276,7 +275,10 @@ impl Puzzles {
 
     /// Show a bundled puzzle by id, with full validation. `false` when it fails.
     fn show_bundled(&mut self, id: &str) -> bool {
-        let Some(row) = self.bundled().and_then(|b| b.rows.iter().find(|r| r.id == id)) else {
+        let Some(row) = self
+            .bundled()
+            .and_then(|b| b.rows.iter().find(|r| r.id == id))
+        else {
             return false;
         };
         let Ok(puzzle) = row.puzzle() else {
@@ -417,6 +419,12 @@ impl Puzzles {
         }
     }
 
+    /// The solution of the puzzle on the screen (the tests of the controller use it).
+    #[cfg(test)]
+    pub fn active_solution(&self) -> Option<Vec<String>> {
+        self.active.as_ref().map(|a| a.solution.clone())
+    }
+
     pub fn flip(&mut self) {
         if let Some(a) = self.active.as_mut() {
             a.flipped = !a.flipped;
@@ -511,7 +519,13 @@ impl Puzzles {
             (false, Source::Bundled) => texts::puzzle_rating(a.rating),
         };
         Some(vec![
-            ("fen", json!(shakmaty::fen::Fen::from_position(pos, shakmaty::EnPassantMode::Legal).to_string())),
+            (
+                "fen",
+                json!(
+                    shakmaty::fen::Fen::from_position(pos, shakmaty::EnPassantMode::Legal)
+                        .to_string()
+                ),
+            ),
             ("orientation", json!(side(orientation))),
             ("turn", json!(side(pos.turn()))),
             ("userColour", json!(side(a.user))),
@@ -519,7 +533,10 @@ impl Puzzles {
             ("moves", json!(Vec::<String>::new())),
             (
                 "lastMove",
-                json!(a.last_move.as_ref().map(|(f, t)| json!({ "from": f, "to": t }))),
+                json!(a
+                    .last_move
+                    .as_ref()
+                    .map(|(f, t)| json!({ "from": f, "to": t }))),
             ),
             ("status", json!(status)),
             ("notice", json!("")),

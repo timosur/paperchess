@@ -2,7 +2,10 @@ use super::*;
 use crate::puzzle::select::rand_shim::Rng;
 use std::path::Path;
 
-const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/puzzles/fixture.tsv");
+const FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/puzzles/fixture.tsv"
+);
 
 struct Zero;
 
@@ -51,7 +54,9 @@ fn status(p: &Puzzles) -> String {
 }
 
 fn mark_on_disk(dir: &Path, id: &str) -> Option<Mark> {
-    Progress::load(&progress::default_path(dir)).unwrap().mark("bundled", id)
+    Progress::load(&progress::default_path(dir))
+        .unwrap()
+        .mark("bundled", id)
 }
 
 #[test]
@@ -60,13 +65,19 @@ fn a_bundled_puzzle_starts_after_the_opponents_first_move() {
     let mut p = puzzles(&d.0);
     choose(&mut p, "easy", "pin");
     assert!(p.start());
-    assert_eq!(status(&p), "White played Nf3. Find the best move for Black.");
+    assert_eq!(
+        status(&p),
+        "White played Nf3. Find the best move for Black."
+    );
     assert_eq!(field(&p, "orientation"), "black");
     assert_eq!(field(&p, "puzzle")["info"], "Puzzle rating 600");
     assert_eq!(field(&p, "puzzle")["themes"], json!([]));
     assert_eq!(field(&p, "lastMove"), json!({"from": "g1", "to": "f3"}));
     let fen = field(&p, "fen");
-    assert!(fen.as_str().unwrap().starts_with("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/"));
+    assert!(fen
+        .as_str()
+        .unwrap()
+        .starts_with("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/"));
 }
 
 #[test]
@@ -75,7 +86,11 @@ fn when_black_made_the_first_move_white_is_at_the_bottom() {
     let mut p = puzzles(&d.0);
     choose(&mut p, "hard", "hangingPiece");
     assert!(p.start());
-    assert!(status(&p).ends_with("Find the best move for White."), "{}", status(&p));
+    assert!(
+        status(&p).ends_with("Find the best move for White."),
+        "{}",
+        status(&p)
+    );
     assert_eq!(field(&p, "orientation"), "white");
 }
 
@@ -144,7 +159,10 @@ fn retry_does_not_repair_the_mark_and_shown_again_later_decides_again() {
         .unwrap();
     p.play(&wrong);
     p.retry();
-    assert_eq!(status(&p), "White played Qxh5. Find the best move for Black.");
+    assert_eq!(
+        status(&p),
+        "White played Qxh5. Find the best move for Black."
+    );
     p.play(&sol[0]);
     assert_eq!(status(&p), "Solved!");
     assert_eq!(mark_on_disk(&d.0, &id), Some(Mark::Failed));
@@ -179,8 +197,15 @@ fn hints_take_two_steps_reset_after_a_move_and_the_second_fails_the_attempt() {
     let (from, to) = (&sol[0][0..2], &sol[0][2..4]);
     p.hint();
     assert_eq!(status(&p), format!("Hint: move the piece on {from}."));
-    assert_eq!(field(&p, "puzzle")["hint"], json!({"from": from, "to": null}));
-    assert_eq!(mark_on_disk(&d.0, &id), None, "the first step costs nothing");
+    assert_eq!(
+        field(&p, "puzzle")["hint"],
+        json!({"from": from, "to": null})
+    );
+    assert_eq!(
+        mark_on_disk(&d.0, &id),
+        None,
+        "the first step costs nothing"
+    );
     p.hint();
     assert_eq!(status(&p), format!("Hint: {from} to {to}."));
     assert_eq!(field(&p, "puzzle")["hint"], json!({"from": from, "to": to}));
@@ -190,7 +215,10 @@ fn hints_take_two_steps_reset_after_a_move_and_the_second_fails_the_attempt() {
     if !p.active.as_ref().unwrap().done {
         p.hint();
         let next = &sol[2];
-        assert_eq!(status(&p), format!("Hint: move the piece on {}.", &next[0..2]));
+        assert_eq!(
+            status(&p),
+            format!("Hint: move the piece on {}.", &next[0..2])
+        );
     }
 }
 
@@ -243,7 +271,10 @@ fn nothing_matching_says_so_and_start_is_refused() {
     let s = p.screen_state();
     assert_eq!(s["countLine"], "0 puzzles · 0 solved · 0 failed");
     assert_eq!(s["canStart"], false);
-    assert_eq!(s["notice"], "No puzzles match. Choose another difficulty or theme.");
+    assert_eq!(
+        s["notice"],
+        "No puzzles match. Choose another difficulty or theme."
+    );
     assert!(!p.start());
     assert!(p.active.is_none());
 }
@@ -256,7 +287,10 @@ fn my_mistakes_has_no_puzzles_yet_and_says_so() {
     p.ensure_loaded();
     let s = p.screen_state();
     assert_eq!(s["canStart"], false);
-    assert_eq!(s["notice"], "No puzzles from your games yet. Analyse a game under Recent games.");
+    assert_eq!(
+        s["notice"],
+        "No puzzles from your games yet. Analyse a game under Recent games."
+    );
     assert!(!p.start());
 }
 
@@ -283,7 +317,11 @@ fn next_puzzle_does_not_repeat_the_last_ones() {
     let mut unique = seen.clone();
     unique.sort();
     unique.dedup();
-    assert_eq!(unique.len(), 5, "{seen:?}: five puzzles in the band, five different shown");
+    assert_eq!(
+        unique.len(),
+        5,
+        "{seen:?}: five puzzles in the band, five different shown"
+    );
 }
 
 #[test]
@@ -300,7 +338,10 @@ fn a_missing_puzzle_file_makes_the_source_unavailable() {
     // the other source is unaffected
     assert!(p.set_source("mine"));
     assert_eq!(p.screen_state()["bundledAvailable"], false);
-    assert_eq!(p.screen_state()["notice"], "No puzzles from your games yet. Analyse a game under Recent games.");
+    assert_eq!(
+        p.screen_state()["notice"],
+        "No puzzles from your games yet. Analyse a game under Recent games."
+    );
 }
 
 #[test]
@@ -357,7 +398,10 @@ fn a_damaged_progress_file_is_renamed_once_and_the_notice_shows() {
     let mut p = puzzles(&d.0);
     p.ensure_loaded();
     choose(&mut p, "easy", "any");
-    assert_eq!(p.screen_state()["notice"], "Your puzzle progress could not be read. Started again.");
+    assert_eq!(
+        p.screen_state()["notice"],
+        "Your puzzle progress could not be read. Started again."
+    );
     assert_eq!(p.screen_state()["solved"], 0);
     assert!(!path.exists());
     assert!(path.with_extension("damaged").exists());
