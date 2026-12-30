@@ -4,7 +4,7 @@ Every section leaves `make check` passing (no warning). Nothing needs the networ
 
 ## 0. Verify first
 
-- [ ] 0.1 Verify the dataset licence: read the licence file and README of `lichess-org/chess-openings` at the current commit and note the commit hash. If the files cannot be reached, ask with `request_approval` for the one host, with the reason. If the licence is not CC0 or another GPL-3.0-compatible licence, stop and use `ask_question`. Nothing from the dataset is committed in this task. Covers: `opening-library: Credit and origin` (the facts).
+- [x] 0.1 Verify the dataset licence: read the licence file and README of `lichess-org/chess-openings` at the current commit and note the commit hash. If the files cannot be reached, ask with `request_approval` for the one host, with the reason. If the licence is not CC0 or another GPL-3.0-compatible licence, stop and use `ask_question`. Nothing from the dataset is committed in this task. Covers: `opening-library: Credit and origin` (the facts).
 - [ ] 0.2 Check in the code that the assumptions of design 5 and 6 hold: `BoardView.qml` draws correctly at 1080 px width, takes no legal moves without them, and `Controller` ignores board moves on the menu screen; fix the design if not. No scenario; a note in the pull request.
 
 ## 1. Data and validation
