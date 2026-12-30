@@ -1222,3 +1222,18 @@ fn the_loop_does_not_idle_between_two_positions() {
     );
     assert!(c.wait() <= super::SEARCH_WAIT, "{:?}", c.wait());
 }
+
+#[test]
+fn a_failed_write_is_not_reported_for_another_game() {
+    let dir = Dir::new();
+    let other = archive_game(&dir, Color::White, &ucis(&["d2d4", "d7d5"]));
+    let entry = archive_game(&dir, Color::White, &ucis(&GAME6));
+    write_answers(&dir, &entry, &[]);
+    std::fs::write(dir.0.join("analysis"), b"in the way").unwrap();
+    let mut c = open(&dir, &entry);
+    analyse_fully(&mut c);
+    assert_eq!(c.state()["notice"], "The analysis could not be saved.");
+    cmd(&mut c, json!({"cmd": "recent"}));
+    cmd(&mut c, json!({"cmd": "openGame", "id": other.id}));
+    assert_eq!(c.state()["notice"], "");
+}

@@ -186,7 +186,7 @@ impl Controller {
     /// Close the viewer: a running analysis stops as with `Stop`, saves and its engine goes.
     pub(super) fn leave_review(&mut self) {
         self.end_run(RunState::Stopped, true);
-        self.analysis.run = None;
+        self.analysis = Session::default();
         self.review = None;
     }
 
