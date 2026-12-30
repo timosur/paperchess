@@ -1325,3 +1325,65 @@ fn the_20_minute_limit_aborts_a_match_whose_marker_could_not_be_written() {
     until(&mut c, "the abort", |_| aborts(&rig) == 1);
     assert_eq!(phase(&c), "choose");
 }
+
+/// A late `401` on the abort of an earlier game arrives while a second seek is in `step` (its
+/// request stream open, or closed and in its grace time). The user signs in again.
+fn late_401_in_a_second_seek(rig: &Rig, second: Reply) -> Controller {
+    rig.fake.on(
+        "GET",
+        EVENTS,
+        Reply::stream(vec![
+            Step::Pause(Duration::from_millis(400)),
+            Step::Line(game_start("late0001", "lobby", false)),
+        ])
+        .hold_open(),
+    );
+    rig.fake
+        .on_seq("POST", SEEK, vec![Reply::lines(&[""]).hold_open(), second]);
+    rig.fake.on(
+        "POST",
+        "/api/board/game/late0001/abort",
+        Reply::status(401).delay_head(Duration::from_millis(1500)),
+    );
+    let mut c = waiting(rig);
+    send(&mut c, json!({"cmd":"seekCancel"}));
+    until(&mut c, "the abort", |_| aborts(rig) == 1);
+    start_seek(&mut c, "10+5", false);
+    until(&mut c, "the second seek request", |_| {
+        rig.seek_requests() == 2
+    });
+    until(&mut c, "the sign-in prompt", |c| {
+        c.state()["lichess"]["signInAgain"] == true
+    });
+    assert!(rig.marker().is_some(), "a game may exist: the marker stays");
+    send(&mut c, json!({"cmd":"signIn"}));
+    complete_sign_in(rig, &mut c);
+    until(&mut c, "the seek screen", |c| c.state()["screen"] == "seek");
+    c
+}
+
+fn assert_unresolved_and_events_reopened(rig: &Rig, c: &mut Controller) {
+    assert_eq!(seek_screen(c)["back"], false);
+    send(c, json!({"cmd":"seekBack"}));
+    start_seek(c, "10+0", false);
+    assert_eq!(c.state()["screen"], "seek");
+    assert_eq!(rig.seek_requests(), 2, "no third seek");
+    assert!(rig.marker().is_some(), "Back is refused");
+    until(c, "the event stream again", |_| {
+        rig.fake.requests_for(EVENTS).len() == 2
+    });
+}
+
+#[test]
+fn a_401_while_waiting_with_the_seek_open_keeps_the_seek_unresolved_after_signing_in_again() {
+    let rig = Rig::new("401-waiting-opened");
+    let mut c = late_401_in_a_second_seek(&rig, Reply::lines(&[""]).hold_open());
+    assert_unresolved_and_events_reopened(&rig, &mut c);
+}
+
+#[test]
+fn a_401_while_the_seek_is_closing_keeps_the_seek_unresolved_after_signing_in_again() {
+    let rig = Rig::new("401-closing");
+    let mut c = late_401_in_a_second_seek(&rig, Reply::lines(&[""]));
+    assert_unresolved_and_events_reopened(&rig, &mut c);
+}
