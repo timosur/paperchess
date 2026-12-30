@@ -58,7 +58,12 @@ The result goes into this file when the board member has run it (task 0.3).
 
 ## Result (M0)
 
-Not yet run on a tablet.
+2026-12-30 (reported by the board member, partial):
+
+- The listener was reached from a **phone over Wi-Fi**.
+- TLS, libc name resolution, own resolution and the USB listener: **pending** (the full `PROBE` lines are still to come).
+
+Task 2.1 (own resolver) is not built until the libc result is known.
 
 ## Checks against the real Lichess
 

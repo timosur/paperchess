@@ -78,7 +78,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
   Names are resolved without the libc resolver` (a good answer, a truncated answer, a compression pointer loop, a
   wrong transaction id, no answer → error, no panic). If M0 shows libc resolution works, this task is dropped and
   the scenario is removed from the spec in the same pull request that drops it.
-- [ ] 2.2 The network inbox: `Net` handle with the bounded channel (256 events and a 1 MiB byte budget), the wake
+- [x] 2.2 The network inbox: `Net` handle with the bounded channel (256 events and a 1 MiB byte budget), the wake
   pipe (`pipe2`, added to `wait_for`), at most 64 events handled per loop turn, generations, one-shot worker with a
   queue of 4 and priority for moves, and `Backoff` (pure, 1/2/4/8/16/30 s ±20 %, reset after 60 s up). The
   controller drains the inbox and includes the next due time in `wait()`. Nothing is created until sign-in or a
@@ -87,7 +87,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
   `Stale events are dropped`, `Requests are serial`, the `Backoff` table, and `lichess-auth: Offline start without a
   token` and `The menu alone opens nothing` (no `Net`, no extra entries in `/proc/self/task` and `/proc/self/fd`).
   The existing offline integration tests pass unchanged.
-- [ ] 2.3 The `RateGate` and the sleep detector (pure, injectable clocks): a `429` closes the gate for
+- [x] 2.3 The `RateGate` and the sleep detector (pure, injectable clocks): a `429` closes the gate for
   `max(60 s, Retry-After)` (cap 10 min, the text rounded up to minutes); wall-clock step vs monotonic step, the
   `slept` offset, suspect streams restarted after 10 s of silence. Tests: `lichess-network: Retry-After is longer`,
   `A silent connection` (an idle event stream), `The tablet sleeps mid-game and the connection is dead`, `The tablet

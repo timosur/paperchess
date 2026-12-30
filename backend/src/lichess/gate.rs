@@ -276,6 +276,71 @@ mod tests {
         assert_eq!(set.next_due(t), None);
     }
 
+    // ---- the scenarios, on a stub stream with injected clocks ----
+
+    /// A loop of one-second turns with a stub stream that delivers a line (or keepalive) at the
+    /// given seconds. The wall clock jumps by `jump` at second 1 while the monotonic clock does
+    /// not. Returns the second at which the stream was restarted (if it was) and the offset.
+    fn run_sleep(jump: Duration, lines_at: &[u64]) -> (Option<u64>, Duration) {
+        let (w0, m0) = (SystemTime::UNIX_EPOCH + s(1_000_000), Instant::now());
+        let mut detector = SleepDetector::new(w0, m0);
+        let mut suspects = SuspectSet::new();
+        let mut restarted = None;
+        for sec in 1..=40u64 {
+            let mono = m0 + s(sec);
+            let wall = w0 + s(sec) + if sec >= 1 { jump } else { Duration::ZERO };
+            if detector.observe(wall, mono).is_some() {
+                suspects.mark([StreamKind::Game], mono);
+            }
+            if lines_at.contains(&sec) {
+                suspects.alive(StreamKind::Game);
+            }
+            if !suspects.expired(mono).is_empty() && restarted.is_none() {
+                restarted = Some(sec);
+            }
+        }
+        (restarted, detector.slept())
+    }
+
+    #[test]
+    fn the_tablet_sleeps_mid_game_and_the_connection_is_dead() {
+        // 10 minutes of wall time at second 1, then the server sends nothing.
+        let (restarted, slept) = run_sleep(s(600), &[]);
+        assert_eq!(restarted, Some(11), "10 s after the wake");
+        assert_eq!(slept, s(600));
+    }
+
+    #[test]
+    fn the_tablet_sleeps_briefly_and_the_connection_survives() {
+        let (restarted, slept) = run_sleep(s(30), &[4]);
+        assert_eq!(restarted, None, "a keepalive within 10 s keeps the stream");
+        assert_eq!(slept, s(30));
+        // The running clock shows the old value minus the time slept.
+        let shown_ms = 120_000u64.saturating_sub(slept.as_millis() as u64);
+        assert_eq!(shown_ms, 90_000);
+    }
+
+    #[test]
+    fn a_wall_clock_step_that_is_not_a_sleep_restarts_nothing_while_the_stream_lives() {
+        let (restarted, _) = run_sleep(s(60), &[2]);
+        assert_eq!(restarted, None);
+    }
+
+    #[test]
+    fn a_silent_event_stream_is_idle_after_20_seconds_and_keepalives_prevent_it() {
+        let t = Instant::now();
+        let mut w = IdleWatch::new(t, s(20));
+        // Lichess sends an empty line every 7 s: never idle.
+        for k in 1..=10u64 {
+            w.touch(t + s(7 * k));
+            assert!(!w.is_idle(t + s(7 * k + 6)));
+        }
+        // Then nothing: idle exactly 20 s after the last byte.
+        let last = t + s(70);
+        assert!(!w.is_idle(last + s(19)));
+        assert!(w.is_idle(last + s(20)));
+    }
+
     #[test]
     fn the_idle_watch_fires_after_the_limit_without_a_byte() {
         let t = Instant::now();
