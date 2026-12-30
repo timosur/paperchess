@@ -687,6 +687,29 @@ fn offline_commands_are_refused() {
     c.shutdown();
 }
 
+/// engine: Offline commands are refused (the opening catalogue too)
+#[test]
+fn opening_commands_are_refused() {
+    let mut rig = Rig::new("refused-openings");
+    rig.pending_game();
+    rig.game_marker(0);
+    let mut c = rig.start();
+    let fen = c.state()["fen"].clone();
+    for command in [
+        json!({"cmd":"openings"}),
+        json!({"cmd":"openingsSide","side":"black"}),
+        json!({"cmd":"openOpening","id":"italian-game"}),
+        json!({"cmd":"openingPly","ply":2}),
+    ] {
+        send(&mut c, command.clone());
+        assert_eq!(c.state()["screen"], "game", "{command}");
+        assert_eq!(c.state()["fen"], fen, "{command}");
+        assert!(!c.engine_running(), "{command}");
+    }
+    assert_eq!(rig.gos(), 0);
+    c.shutdown();
+}
+
 /// engine: The lock ends
 #[test]
 fn the_lock_ends() {
