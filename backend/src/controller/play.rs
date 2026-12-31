@@ -1205,6 +1205,16 @@ impl Controller {
         }
     }
 
+    /// The board shows the game again: the ask to move the pieces back is done. `true` when it
+    /// was on the screen.
+    pub(super) fn clear_refused_notice_when_in_sync(&mut self) -> bool {
+        if self.play.notice == Some(Notice::Refused) && self.users_turn_on_the_lichess_board() {
+            self.play.notice = None;
+            return true;
+        }
+        false
+    }
+
     /// A board is connected and has matched the game since the last change: a move can be made
     /// on it (the prompt of the move says so).
     fn users_turn_on_the_lichess_board(&self) -> bool {

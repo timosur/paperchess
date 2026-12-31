@@ -705,6 +705,10 @@ fn the_ask_to_move_the_pieces_back_goes_when_the_board_shows_the_game_again() {
     // The pieces are put back: the text goes and the prompt of the move is shown.
     sync(&mut c, &dev, pos("").board());
     assert_eq!(status(&c), texts::YOUR_MOVE_ON_BOARD);
+    // A piece lifted afterwards does not bring the text back.
+    let lifted = without(pos("").board(), &["a2"]);
+    show_slowly(&mut c, &dev, &lifted, 12, 0);
+    assert!(!status(&c).contains("did not accept"), "{}", status(&c));
 }
 
 // ---- lichess-board: the opponent's move ----

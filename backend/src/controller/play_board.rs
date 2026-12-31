@@ -144,6 +144,9 @@ impl Controller {
                 recognizer.awaiting_engine_move(),
             );
         self.recognizer = Some(recognizer);
+        // The pieces are back: the ask to move them back is done, and does not return when a piece
+        // is lifted later.
+        changed |= self.clear_refused_notice_when_in_sync();
         changed
     }
 
