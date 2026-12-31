@@ -79,7 +79,7 @@ impl Row {
         !self.whitelisted().is_empty()
     }
 
-    /// The bucket of the row (0..11); the caller has checked [`Row::passes_filters`].
+    /// The bucket of the row (0..10); the caller has checked [`Row::passes_filters`].
     pub fn bucket(&self) -> usize {
         ((self.rating - BUCKET_FROM) / BUCKET_SIZE) as usize
     }
@@ -107,7 +107,7 @@ pub struct Built {
     pub dropped_invalid: usize,
     /// Rows dropped because another puzzle with the same FEN was already kept.
     pub dropped_duplicate_fen: usize,
-    /// Per bucket (0..11): how many were written.
+    /// Per bucket (0..10): how many were written.
     pub per_bucket: Vec<usize>,
     /// Per theme code: how many written puzzles carry it.
     pub per_theme: BTreeMap<String, usize>,

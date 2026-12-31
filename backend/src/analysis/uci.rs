@@ -75,7 +75,7 @@ pub fn parse_info(line: &[u8]) -> Option<Info> {
 }
 
 /// Read one `info` line (without its line break) of a search of `lines` lines (1 or 2): the line
-/// number (`multipv`, 1 when the line has none) and the line. `None` for anything/ that is not an exact,
+/// number (`multipv`, 1 when the line has none) and the line. `None` for anything that is not an exact,
 /// well-formed line with a depth and a score: not ASCII, too long, `info string`, an unknown or
 /// duplicated key, a missing or bad value, a bound, a `multipv` that is not 1 to `lines`, a bad move.
 pub fn parse_info_lines(line: &[u8], lines: u8) -> Option<(u8, Info)> {
