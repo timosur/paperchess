@@ -14,6 +14,7 @@ Rectangle {
     readonly property var gameState: backend && backend.state ? backend.state : null
     readonly property bool open: gameState !== null && gameState.screen === "export"
     readonly property var info: open && gameState.export ? gameState.export : null
+    readonly property bool isPuzzle: info !== null && info.subject === "puzzle"
     // An export was asked for and no state has come back yet.
     property bool working: false
 
@@ -34,7 +35,7 @@ Rectangle {
         const s = gameState;
         const e = s !== null && s.screen === "export" && s.export ? s.export : null;
         return {
-            "subject": e ? e.subject : "",
+            "subject": e ? e.line : "",
             "result": JSON.stringify([working, e ? [e.kind, e.ok, e.text, e.hint] : null])
         };
     }
@@ -102,7 +103,7 @@ Rectangle {
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
         font.pixelSize: 38
-        text: screen.info ? screen.info.subject : ""
+        text: screen.info ? screen.info.line : ""
     }
 
     Repeater {
@@ -121,6 +122,11 @@ Rectangle {
                 "name": "export-position-pdf",
                 "kind": "positionPdf",
                 "label": Texts.exportPositionPdf
+            },
+            {
+                "name": "export-puzzle-pdf",
+                "kind": "puzzlePdf",
+                "label": Texts.exportPuzzlePdf
             }
         ]
 
@@ -132,7 +138,8 @@ Rectangle {
 
             objectName: choice.modelData.name
             x: 72
-            y: 240 + choice.index * 190
+            y: 240 + (choice.index === 3 ? 0 : choice.index) * 190
+            visible: choice.index === 3 ? screen.isPuzzle : !screen.isPuzzle
             width: 1260
             height: 160
             active: screen.gameState !== null && !screen.working

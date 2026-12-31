@@ -42,6 +42,8 @@ Rectangle {
     // `Mistakes` where there is something to list, `Stop` while it runs, else `Analyse`.
     readonly property string analysisButton: analysisKindOf(gameState)
     readonly property bool marksToo: marksTooOf(gameState)
+    // The export is offered (not while a Lichess game is open).
+    readonly property bool exportOffered: gameState !== null && gameState.exportAvailable === true
     // `Previous` and `Next` go from the mark opened last; they are inactive at the ends.
     readonly property int markIndex: analysisInfo !== null && analysisInfo.markIndex !== null ? analysisInfo.markIndex : -1
     readonly property int markCount: gameState !== null && gameState.marks ? gameState.marks.length : 0
@@ -359,7 +361,8 @@ Rectangle {
         visible: screen.view !== null && !screen.mistakesMode
         // An archived game has seven buttons of 200 px, centred (eight of 175 px when `Mistakes`
         // and `Analyse` are both there); the look at the running game six that share the row.
-        readonly property real buttonWidth: screen.mode === "archive" ? (screen.marksToo ? 175 : 200) : screen.width / 6
+        readonly property int archiveButtons: 7 + (screen.marksToo ? 1 : 0) + (screen.exportOffered ? 1 : 0)
+        readonly property real buttonWidth: screen.mode === "archive" ? Math.floor(1400 / archiveButtons) : screen.width / 6
         x: screen.mode === "archive" ? (screen.width - 1400) / 2 : 0
         y: screen.headerHeight + screen.boardSize
         width: screen.mode === "archive" ? 1400 : screen.width
@@ -459,6 +462,18 @@ Rectangle {
             active: screen.analysisInfo !== null && screen.viewPlies > 0 && (screen.analysisButton !== "analyse" || screen.analysisInfo.canStart)
             onClicked: screen.send({
                     "cmd": screen.analysisButton === "stop" ? "analysisStop" : (screen.analysisButton === "mistakes" ? "marksList" : "analyse")
+                })
+        }
+
+        // The export of the archived game, as the viewer shows it (the position is the one on show).
+        ScreenButton {
+            objectName: "step-export"
+            visible: screen.mode === "archive" && screen.exportOffered
+            width: visible ? stepButtons.buttonWidth : 0
+            height: stepButtons.height
+            label: Texts.buttonExport
+            onClicked: screen.send({
+                    "cmd": "exportOpen"
                 })
         }
     }

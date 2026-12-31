@@ -320,7 +320,8 @@ function exportView(v) {
     if (!isObject(v))
         return null;
     return {
-        "subject": text(v.subject),
+        "subject": oneOf(v.subject, ["game", "archive", "puzzle"], "game"),
+        "line": text(v.line),
         "kind": oneOf(v.kind, EXPORT_KINDS, ""),
         "ok": v.ok === true,
         "path": text(v.path),

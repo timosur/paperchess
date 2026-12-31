@@ -193,11 +193,25 @@ Rectangle {
         text: screen.puzzle !== null ? Texts.solvedFailed(screen.puzzle.counts.solved, screen.puzzle.counts.failed) : ""
     }
 
+    // The export of the puzzle on the screen (its solution goes on page 2 of the PDF).
+    ScreenButton {
+        objectName: "puzzle-export"
+        visible: screen.gameState !== null && screen.gameState.exportAvailable === true
+        x: 1140
+        y: 1730
+        width: 240
+        height: 100
+        label: Texts.buttonExport
+        onClicked: screen.send({
+                "cmd": "exportOpen"
+            })
+    }
+
     ScreenButton {
         objectName: "puzzle-back"
         x: 880
         y: 1730
-        width: 500
+        width: 240
         height: 100
         label: Texts.puzzlesBack
         onClicked: screen.send({

@@ -173,3 +173,5 @@ var exportPositionPdf = "Position as PDF";
 var exportWorking = "Working…";
 var exportBack = "Back";
 var gameOverExport = "Export";
+var exportPuzzlePdf = "Puzzle as PDF";
+var buttonExport = "Export";

@@ -56,7 +56,8 @@ TestCase {
                 "moves": ["e4", "e5"],
                 "exportAvailable": true,
                 "export": Object.assign({
-                    "subject": "Game against Stockfish · 1800 · Move 14",
+                    "subject": "game",
+                    "line": "Game against Stockfish · 1800 · Move 14",
                     "kind": "",
                     "ok": false,
                     "path": "",
@@ -391,7 +392,8 @@ TestCase {
         screen.backend.state = over({
                 "screen": "export",
                 "export": {
-                    "subject": "x",
+                    "subject": "game",
+                    "line": "x",
                     "kind": "",
                     "ok": false,
                     "path": "",
@@ -431,5 +433,133 @@ TestCase {
             });
         verify(!H.find(screen, "gameOverExport").visible);
         verify(H.find(screen, "gameOverMenu").visible);
+    }
+
+    // ---- the archive viewer and the puzzle screen (section 5) ----
+
+    Component {
+        id: puzzleComponent
+
+        PuzzleScreen {}
+    }
+
+    function archived(overrides) {
+        return H.state(Object.assign({
+                "screen": "review",
+                "moves": ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"],
+                "view": {
+                    "kind": "archive",
+                    "ply": 6,
+                    "plies": 6
+                },
+                "legalMoves": [],
+                "exportAvailable": true
+            }, overrides));
+    }
+
+    function test_the_viewer_has_an_export_button_that_opens_the_screen() {
+        const s = make(gameComponent, archived({}));
+        const row = H.find(s, "stepButtons");
+        const b = H.find(s, "step-export");
+        verify(b.visible && b.active);
+        compare(b.label, "Export");
+        verify(b.width >= 120 && b.height >= 100);
+        // Every button of the row fits inside it, side by side.
+        const shown = row.children.filter(c => c.visible);
+        let right = 0;
+        for (const c of shown) {
+            verify(c.x >= right - 0.5, c.objectName + " overlaps the one before");
+            right = c.x + c.width;
+            verify(c.width >= 120, c.objectName + " is too narrow");
+            const label = c.children.find(k => k.hasOwnProperty("truncated"));
+            verify(label.contentHeight <= label.height + 0.5, c.objectName + " label is cut off");
+        }
+        verify(right <= 1400.5);
+        mouseClick(b);
+        compare(s.backend.commands, [{
+                    "cmd": "exportOpen"
+                }]);
+    }
+
+    function test_the_viewer_has_no_export_button_while_a_lichess_game_is_open() {
+        const s = make(gameComponent, archived({
+                "exportAvailable": false
+            }));
+        verify(!H.find(s, "step-export").visible);
+        compare(H.find(s, "step-start").width, 200);
+    }
+
+    function puzzleState(overrides) {
+        return H.state(Object.assign({
+                "screen": "localPuzzle",
+                "legalMoves": ["e2e4"],
+                "exportAvailable": true,
+                "puzzle": {
+                    "source": "bundled",
+                    "id": "abc12",
+                    "rating": 1500,
+                    "solved": false,
+                    "themes": [],
+                    "info": "Rating 1500",
+                    "hint": null,
+                    "counts": {
+                        "solved": 3,
+                        "failed": 1
+                    }
+                }
+            }, overrides));
+    }
+
+    function test_the_puzzle_screen_has_an_export_button_that_overlaps_nothing() {
+        const s = make(puzzleComponent, puzzleState({}));
+        const b = H.find(s, "puzzle-export");
+        verify(b.visible);
+        verify(b.width >= 120 && b.height >= 100);
+        compare(b.label, "Export");
+        const names = ["puzzle-export", "puzzle-back", "puzzleInfo", "puzzleCounts", "puzzleButtons"];
+        const boxes = names.map(n => {
+            const it = H.find(s, n);
+            const p = it.mapToItem(s, 0, 0);
+            return [n, p.x, p.y, it.width, it.height];
+        });
+        for (const [n, x, y, w, h] of boxes)
+            verify(x >= 0 && y >= 0 && x + w <= 1404 && y + h <= 1872, n + " is outside the screen");
+        for (let i = 0; i < boxes.length; i++)
+            for (let j = i + 1; j < boxes.length; j++) {
+                const a = boxes[i];
+                const c = boxes[j];
+                verify(a[1] + a[3] <= c[1] || c[1] + c[3] <= a[1] || a[2] + a[4] <= c[2] || c[2] + c[4] <= a[2], a[0] + " overlaps " + c[0]);
+            }
+        mouseClick(b);
+        compare(s.backend.commands, [{
+                    "cmd": "exportOpen"
+                }]);
+    }
+
+    function test_the_puzzle_screen_has_no_export_while_a_lichess_game_is_open() {
+        const s = make(puzzleComponent, puzzleState({
+                "exportAvailable": false
+            }));
+        verify(!H.find(s, "puzzle-export").visible);
+    }
+
+    function test_the_export_screen_of_a_puzzle_offers_only_the_puzzle_pdf() {
+        const s = make(exportComponent, exportState({
+                "subject": "puzzle",
+                "line": "The puzzle on the screen"
+            }));
+        verify(H.find(s, "export-puzzle-pdf").visible);
+        for (const n of ["export-game-pdf", "export-game-pgn", "export-position-pdf"])
+            verify(!H.find(s, n).visible, n);
+        compare(H.find(s, "export-puzzle-pdf").label, "Puzzle as PDF");
+        compare(H.find(s, "exportSubject").text, "The puzzle on the screen");
+        mouseClick(H.find(s, "export-puzzle-pdf"));
+        compare(s.backend.commands, [{
+                    "cmd": "export",
+                    "kind": "puzzlePdf"
+                }]);
+        const g = make(exportComponent, exportState({}));
+        verify(!H.find(g, "export-puzzle-pdf").visible);
+        verify(H.find(g, "export-game-pdf").visible);
     }
 }
