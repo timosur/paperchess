@@ -112,6 +112,12 @@ fn clean_ms(raw: Option<f64>) -> u64 {
     }
 }
 
+/// A variant key such as `kingOfTheHill`: letters only, at most 20.
+fn clean_key(raw: &str) -> Option<String> {
+    let ok = !raw.is_empty() && raw.len() <= 20 && raw.bytes().all(|b| b.is_ascii_alphabetic());
+    ok.then(|| raw.to_string())
+}
+
 /// A word such as a speed or a variant key: lowercase letters, at most 20.
 fn clean_word(raw: &str) -> Option<String> {
     let ok = !raw.is_empty() && raw.len() <= 20 && raw.bytes().all(|b| b.is_ascii_lowercase());
@@ -436,7 +442,7 @@ pub struct PlayingGame {
     pub source: Option<String>,
     pub speed: Option<String>,
     pub variant: Option<String>,
-    pub rated: bool,
+    pub rated: Option<bool>,
     pub has_moved: bool,
     pub is_my_turn: Option<bool>,
     pub seconds_left: Option<u32>,
@@ -485,8 +491,8 @@ impl RawPlaying {
                 .variant
                 .and_then(|v| v.key)
                 .as_deref()
-                .and_then(clean_word),
-            rated: self.rated.unwrap_or(false),
+                .and_then(clean_key),
+            rated: self.rated,
             // A missing `hasMoved` counts as moved: nothing is aborted on a guess.
             has_moved: self.has_moved.unwrap_or(true),
             is_my_turn: self.is_my_turn,
@@ -514,23 +520,18 @@ pub fn legal_fen(text: &str) -> bool {
         .is_some()
 }
 
-/// A `gameStart` line of the event stream. `Ok(None)` for another type of line.
-pub fn game_start(line: &str) -> Result<Option<PlayingGame>, WireError> {
-    #[derive(Deserialize)]
-    struct Event {
-        #[serde(rename = "type")]
-        kind: Option<String>,
-        game: Option<RawPlaying>,
-    }
-    let event: Event = serde_json::from_str(line).map_err(|_| WireError::Malformed)?;
-    if event.kind.as_deref() != Some("gameStart") {
+/// A `gameStart` line of the event stream (the NDJSON reader delivers it as a `Value`).
+/// `Ok(None)` for another type of line. The seek and the resume read it through this one function.
+pub fn game_start(line: &serde_json::Value) -> Result<Option<PlayingGame>, WireError> {
+    let object = line.as_object().ok_or(WireError::Malformed)?;
+    if object.get("type").and_then(serde_json::Value::as_str) != Some("gameStart") {
         return Ok(None);
     }
-    event
-        .game
-        .and_then(RawPlaying::clean)
-        .map(Some)
-        .ok_or(WireError::Invalid)
+    let raw = object
+        .get("game")
+        .and_then(|g| serde_json::from_value::<RawPlaying>(g.clone()).ok())
+        .ok_or(WireError::Invalid)?;
+    raw.clean().map(Some).ok_or(WireError::Invalid)
 }
 
 /// The entries of `GET /api/account/playing`: the valid games, and how many entries the list had

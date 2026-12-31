@@ -339,22 +339,22 @@ fn the_api_examples_parse() {
         wire::game_event(&fixture("board-streamBoardGameState-chatLine.json")),
         Ok(GameEvent::Other)
     ));
-    let start = wire::game_start(&fixture("stream-gameStart.json"))
+    let start = wire::game_start(&value(&fixture("stream-gameStart.json")))
         .expect("start")
         .expect("a gameStart");
     assert_eq!(start.id, "iCy8DD3K");
     assert_eq!(start.colour, Some(Color::White));
     assert_eq!(start.opponent.name, "Aaron");
     assert_eq!(start.opponent.rating, Some(889));
-    assert!(start.fen.is_some() && !start.has_moved && start.rated);
-    let ai = wire::game_start(&fixture("stream-gameStart-ai.json"))
+    assert!(start.fen.is_some() && !start.has_moved && start.rated == Some(true));
+    let ai = wire::game_start(&value(&fixture("stream-gameStart-ai.json")))
         .expect("start")
         .expect("a gameStart");
     assert_eq!(
         ai.opponent.name, "Opponent",
         "a name with spaces is not shown"
     );
-    assert!(wire::game_start(&fixture("stream-gameFinish.json"))
+    assert!(wire::game_start(&value(&fixture("stream-gameFinish.json")))
         .expect("ok")
         .is_none());
 }
@@ -374,7 +374,7 @@ fn the_playing_list_is_validated() {
     let g = games.first().expect("first");
     assert_eq!(
         (g.id.as_str(), g.colour, g.rated),
-        ("iCy8DD3K", Some(Color::Black), true)
+        ("iCy8DD3K", Some(Color::Black), Some(true))
     );
     assert_eq!(g.source.as_deref(), Some("lobby"));
     assert_eq!(g.opponent.name, "Bob");
@@ -418,7 +418,7 @@ fn hostile_messages_are_errors_not_panics() {
         let _ = wire::game_full(line);
         let _ = wire::game_state(line);
         let _ = wire::opponent_gone(line);
-        let _ = wire::game_start(line);
+        let _ = wire::game_start(&serde_json::from_str(line).unwrap_or(Value::Null));
         let _ = wire::account_playing(line.as_bytes());
     }
     assert_eq!(wire::game_state("{"), Err(WireError::Malformed));
@@ -641,4 +641,44 @@ fn a_thousand_plies_are_read_and_a_thousand_and_one_are_not() {
         wire::game_state(&state_line(&moves(1001))),
         Err(WireError::Invalid)
     );
+}
+
+fn value(line: &str) -> Value {
+    serde_json::from_str(line).expect("json")
+}
+
+/// lichess-seek: a `gameStart` is read without trusting it (the one parser of the seek and the resume)
+#[test]
+fn a_game_start_line_is_read_without_trusting_it() {
+    let ok = json!({"type":"gameStart","game":{"gameId":"5IrD6Gzz","source":"lobby","hasMoved":false,
+        "rated":true,"speed":"rapid","secondsLeft":600,"variant":{"key":"kingOfTheHill"}}});
+    let g = wire::game_start(&ok).expect("valid").expect("a start");
+    assert_eq!(g.id, "5IrD6Gzz");
+    assert_eq!(g.source.as_deref(), Some("lobby"));
+    assert!(!g.has_moved);
+    assert_eq!(g.rated, Some(true));
+    assert_eq!(g.speed.as_deref(), Some("rapid"));
+    assert_eq!(g.seconds_left, Some(600));
+    assert_eq!(g.variant.as_deref(), Some("kingOfTheHill"));
+    // `id` instead of `gameId`, and nothing else: moved, rated unknown
+    let bare = json!({"type":"gameStart","game":{"id":"5IrD6Gzz"}});
+    let g = wire::game_start(&bare).expect("valid").expect("a start");
+    assert!(g.source.is_none() && g.has_moved && g.rated.is_none());
+    for bad in [
+        json!({"type":"gameStart"}),
+        json!({"type":"gameStart","game":[]}),
+        json!({"type":"gameStart","game":{"gameId":"short"}}),
+        json!({"type":"gameStart","game":{"gameId":"5IrD6Gz/"}}),
+        json!({"type":"gameStart","game":{"gameId":7}}),
+        json!({"type":"gameStart","game":{"gameId":"5IrD6Gzz","rated":"yes"}}),
+        json!(null),
+    ] {
+        assert!(wire::game_start(&bad).is_err(), "{bad}");
+    }
+    for other in [
+        json!({"type":"gameFinish","game":{"gameId":"5IrD6Gzz"}}),
+        json!({"type":5}),
+    ] {
+        assert_eq!(wire::game_start(&other), Ok(None), "{other}");
+    }
 }

@@ -3,8 +3,6 @@
 
 use std::time::Duration;
 
-use serde_json::Value;
-
 /// `POST /api/board/seek`: one real-time seek, kept open until it is matched or cancelled.
 pub const SEEK_PATH: &str = "/api/board/seek";
 /// The app cancels a seek that nobody took after this long.
@@ -99,50 +97,6 @@ pub fn mode(rated: bool) -> &'static str {
     } else {
         "casual"
     }
-}
-
-/// What the seek needs from a `gameStart` line. Everything in it is untrusted: a field of the
-/// wrong type is "unknown", never a panic.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GameStart {
-    pub id: String,
-    /// `game.source == "lobby"`: a game made by a seek (not a friend, the AI, a tournament).
-    pub lobby: bool,
-    /// `game.hasMoved`; a missing field counts as moved (nothing is aborted on a guess).
-    pub has_moved: bool,
-    pub rated: Option<bool>,
-    /// `game.speed` (`rapid`, `classical`, …).
-    pub speed: Option<String>,
-    /// `game.secondsLeft`: the clock of the player, when the event carries it.
-    pub seconds_left: Option<u64>,
-}
-
-/// The `gameStart` of an event-stream line, or `None` for another line or one without a valid
-/// id (8 characters, letters and digits).
-pub fn game_start(line: &Value) -> Option<GameStart> {
-    if line.get("type")?.as_str()? != "gameStart" {
-        return None;
-    }
-    let game = line.get("game")?;
-    let id = game
-        .get("gameId")
-        .or_else(|| game.get("id"))?
-        .as_str()
-        .filter(|id| id.len() == 8 && id.bytes().all(|b| b.is_ascii_alphanumeric()))?;
-    Some(GameStart {
-        id: id.to_string(),
-        lobby: game.get("source").and_then(Value::as_str) == Some("lobby"),
-        has_moved: game
-            .get("hasMoved")
-            .and_then(Value::as_bool)
-            .unwrap_or(true),
-        rated: game.get("rated").and_then(Value::as_bool),
-        speed: game
-            .get("speed")
-            .and_then(Value::as_str)
-            .map(|s| s.chars().take(20).collect()),
-        seconds_left: game.get("secondsLeft").and_then(Value::as_u64),
-    })
 }
 
 #[cfg(test)]

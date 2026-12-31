@@ -17,7 +17,8 @@ use crate::lichess::client::{ApiPath, NetError, Reply};
 use crate::lichess::gate::SleepDetector;
 use crate::lichess::marker::Marker;
 use crate::lichess::net::{Method, Priority, Request, StreamEvent, StreamKind, StreamSpec};
-use crate::lichess::seek::{self as rules, Control, GameStart};
+use crate::lichess::seek::{self as rules, Control};
+use crate::lichess::wire::{self, PlayingGame};
 use crate::texts;
 
 /// At most this many game ids are remembered as aborted.
@@ -32,13 +33,13 @@ pub(super) struct Pick {
 impl Pick {
     /// A `gameStart` that can be the game of this pick: a lobby game with its `rated`, its speed
     /// and, when the event says, no more clock than the control gives.
-    fn fits(&self, start: &GameStart) -> bool {
-        start.lobby
+    fn fits(&self, start: &PlayingGame) -> bool {
+        start.source.as_deref() == Some("lobby")
             && start.rated == Some(self.rated)
             && start.speed.as_deref() == Some(self.control.speed())
             && start
                 .seconds_left
-                .is_none_or(|s| s <= u64::from(self.control.time) * 60)
+                .is_none_or(|s| u64::from(s) <= u64::from(self.control.time) * 60)
     }
 }
 
@@ -472,7 +473,7 @@ impl Controller {
             }
             StreamEvent::Keepalive => {}
             StreamEvent::Line(line) => {
-                if let Some(start) = rules::game_start(&line) {
+                if let Ok(Some(start)) = wire::game_start(&line) {
                     self.on_game_start(start, now);
                 }
             }
@@ -594,7 +595,7 @@ impl Controller {
         true
     }
 
-    fn on_game_start(&mut self, start: GameStart, now: Instant) {
+    fn on_game_start(&mut self, start: PlayingGame, now: Instant) {
         if self.seek.pending.is_some() {
             return;
         }
@@ -619,7 +620,7 @@ impl Controller {
         }
     }
 
-    fn adopt(&mut self, start: GameStart, pick: Pick, now: Instant) {
+    fn adopt(&mut self, start: PlayingGame, pick: Pick, now: Instant) {
         self.seek.pending = Some(Match {
             id: start.id,
             pick,
