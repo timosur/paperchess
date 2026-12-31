@@ -156,7 +156,7 @@ fn a_phone_on_wifi() {
     );
     assert_eq!(param(loc, "code_challenge"), r.session.challenge());
     assert_eq!(param(loc, "code_challenge_method"), "S256");
-    assert_eq!(param(loc, "scope"), "board%3Aplay%20puzzle%3Aread");
+    assert_eq!(param(loc, "scope"), "board%3Aplay");
     assert_eq!(param(loc, "state"), r.session.state());
     assert_eq!(param(loc, "client_id"), "paperchess");
     assert_eq!(param(loc, "response_type"), "code");

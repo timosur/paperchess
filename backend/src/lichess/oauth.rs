@@ -10,7 +10,7 @@ use super::client::form_encode;
 /// The client id of the app (Lichess takes any unique id for a public client).
 pub const CLIENT_ID: &str = "paperchess";
 /// The scopes asked for, exactly.
-pub const SCOPES: &str = "board:play puzzle:read";
+pub const SCOPES: &str = "board:play";
 
 const URL_SAFE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
@@ -135,6 +135,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_authorize_url_asks_only_for_the_scope_play_needs() {
+        let session = Session::new().expect("a session");
+        let url = session.authorize_url("https://lichess.org", "http://192.168.1.5:8080/callback");
+        let scope = url
+            .split('&')
+            .find_map(|p| p.strip_prefix("scope="))
+            .expect("a scope");
+        assert_eq!(scope, "board%3Aplay");
+        assert!(!url.contains("puzzle"));
+    }
+
+    #[test]
     fn base64url_matches_rfc_4648_vectors_without_padding() {
         for (raw, want) in [
             (&b""[..], ""),
@@ -201,7 +213,7 @@ mod tests {
                 ),
                 ("code_challenge_method", "S256"),
                 ("code_challenge", s.challenge()),
-                ("scope", "board%3Aplay%20puzzle%3Aread"),
+                ("scope", "board%3Aplay"),
                 ("state", "STATE"),
             ]
         );

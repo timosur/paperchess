@@ -100,7 +100,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
 - [x] 3.1 `lichess::oauth`: PKCE (`verifier`, `challenge` with `ring::digest`, `state`, `nonce` from `ring::rand`,
   base64url without padding, the authorize URL builder with percent-encoding), the session struct with the
   pinned address. Unit tests with known vectors (RFC 7636 appendix B for the S256 pair) and the URL's parameters
-  and exact scopes (`board:play puzzle:read`).
+  and the exact scope (`board:play`).
 - [x] 3.2 The listener (`li-auth` thread): bind `0.0.0.0:0`, the routes `/s/<nonce>` and `/callback`, size limits,
   at most 4 connections on short-lived threads with eviction of the oldest connection without a complete request
   line, the 2 s deadline, the 5-minute session, `local_addr()` as the redirect host and the **pin** of the latest

@@ -17,7 +17,7 @@ out.
   short address and a QR code; the user logs in on Lichess in the browser of their phone or
   computer; the browser is redirected to a short-lived HTTP listener on the tablet, which gets the
   code and exchanges it for a token (`client_id` `paperchess`). Sign-in needs a second device and
-  has no fallback. Scopes: `board:play` and `puzzle:read` (`puzzle:read` was chosen for Lichess puzzles, which are now out of scope; it is still requested, and dropping it is a follow-up). The token is kept in
+  has no fallback. Scope: `board:play` only (Lichess puzzles are out of scope). The token is kept in
   a file only its owner can read, never logged, and revoked on sign-out.
 - **Network layer** (`lichess-network`): HTTPS client (`ureq` with `rustls`/`ring`, bundled CA
   roots), streaming NDJSON readers on their own threads with bounded hand-off to the existing

@@ -51,14 +51,14 @@ On `Sign in to Lichess` the backend SHALL start a listener on `0.0.0.0` and an O
 `GET /s/<nonce>` SHALL answer `302` to `https://lichess.org/oauth` with `response_type=code`,
 `client_id=paperchess`, `redirect_uri=http://<IP>:<port>/callback` where `<IP>` is the local address of
 the accepted connection, `code_challenge_method=S256`, `code_challenge=base64url(SHA-256(verifier))`,
-`scope=board:play puzzle:read` and the session's `state`. The code verifier SHALL be 64 random
+`scope=board:play` and the session's `state`. The code verifier SHALL be 64 random
 bytes (base64url) and never leave the tablet's memory.
 
 #### Scenario: A phone on Wi-Fi
 
 - **WHEN** a browser requests `/s/<nonce>` through the tablet's Wi-Fi address
 - **THEN** the `Location` contains `redirect_uri=http%3A%2F%2F<wifi-ip>%3A<port>%2Fcallback`, the
-  S256 challenge and exactly the scopes `board:play puzzle:read`, and the status becomes
+  S256 challenge and exactly the scope `board:play`, and the status becomes
   `Log in on Lichess, then tap Authorize.`
 
 #### Scenario: A request on another local address

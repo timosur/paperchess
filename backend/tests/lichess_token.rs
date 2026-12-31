@@ -225,10 +225,7 @@ fn successful_sign_in() {
     );
     // The authorize request carried the exact scopes.
     let oauth = &r.fake.requests_for("/oauth")[0];
-    assert_eq!(
-        oauth.param("scope").as_deref(),
-        Some("board:play puzzle:read")
-    );
+    assert_eq!(oauth.param("scope").as_deref(), Some("board:play"));
 }
 
 #[test]

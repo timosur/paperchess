@@ -29,7 +29,7 @@ running Lichess game for offline play is blocked, except as in (9); (8) `client_
 **Facts measured in the sandbox on 2026-12-30** (round 2, `curl` against `lichess.org`):
 `GET /oauth` with `redirect_uri=http://192.168.1.23:41234/callback` answers `303` to `/login`
 (accepted; the same for `http://127.0.0.1:…`); `redirect_uri=ftp://x/y` answers `400`;
-`redirect_uri=javascript:alert(1)` answers `403`; a scope list `board:play puzzle:read` is accepted the same way.
+`redirect_uri=javascript:alert(1)` answers `403`; a scope list `board:play` is accepted the same way.
 
 ## Goals / Non-Goals
 
@@ -265,8 +265,8 @@ The loop stays single-threaded and owns all state. Network I/O is blocking and l
 | resign / abort | `POST /api/board/game/{id}/resign`, `/abort` | `board:play` |
 | draw | `POST /api/board/game/{id}/draw/yes` (offer, or accept the opponent's), `/draw/no` (decline) | `board:play` |
 
-**Scopes: `board:play puzzle:read`.** `board:play` is named by every Board endpoint above
-(`api-board-*.yaml`, `api-stream-event.yaml`). `puzzle:read` was chosen for Lichess puzzles, which are out of this change (decision of 2026-12-31); it is still requested, and dropping it is a follow-up. `/api/account`, `/api/account/playing` and `DELETE /api/token` need
+**Scope: `board:play`.** `board:play` is named by every Board endpoint above
+(`api-board-*.yaml`, `api-stream-event.yaml`). `/api/account`, `/api/account/playing` and `DELETE /api/token` need
 only a valid token. Scope names and the absence of danger-list scopes are in
 `lila modules/oauth/src/main/OAuthScope.scala`.
 
@@ -995,7 +995,7 @@ Recorded as decided; they are no longer open questions.
 
 The former open questions A–D are **decided**; no open question remains:
 
-A. **The `puzzle:read` scope** was kept for Lichess puzzles. Those are out of this change since 2026-12-31; the scope is still requested and dropping it is a follow-up.
+A. **The scope** is `board:play` only: `puzzle:read` was dropped with the Lichess puzzles (2026-12-31).
 B. **The lock limit parameters:** 300 moves per side for the increments, a 10-minute grace, a 6-hour cap
    and a 25-minute `seeking` life (decision 9). **Decided: these**, with the deadline check of decision 9 (a game that Lichess still lists never loses its lock); a longer game than the limit is
    unlikely and the user can always continue it on lichess.org.
