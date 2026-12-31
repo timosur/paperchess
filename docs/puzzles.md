@@ -41,3 +41,18 @@ curl -sS --fail https://database.lichess.org/lichess_db_puzzle.csv.zst \
 ```
 
 The download is about 250 MB; stream it as above and do not store or run anything from it. Then update `puzzles/SOURCE` and run `make check`. The file is read by `puzzle::bundled` (strict: at most 2 MiB, 512-byte lines, 20,000 lines, ASCII, a header with the count and the date).
+
+## Files in the data directory
+
+- `puzzles/progress.json`: `{"version":1,"bundled":{"<id>":"s"|"f"},"mine":{…}}`, at most 256 KiB and 20,000 entries; written after each result through a new file and a rename; a bad file is renamed and the progress starts again (`Your puzzle progress could not be read. Started again.`). One mark per puzzle, from the first attempt of a showing.
+- `puzzles/mine.json`: the puzzles from the user's mistakes, below.
+
+## Puzzles from mistakes
+
+Made at the end of an analysis (`docs/game-analysis.md`), by `puzzle::maker` and the step in `controller/analysis.rs`:
+
+1. From the user's `Mistake` and `Blunder` marks of a complete result: the win percentage before the move at least 35, two or more legal moves; the 12 biggest drops (the earlier move first among equals).
+2. Each position is searched again with `setoption name MultiPV value 2` and `go depth 12 movetime 2000` at full strength (`Engine::analyse_lines`); the second line counts only when it has the depth of the first, a legal first move that is not the best one, and no bound.
+3. It is a puzzle when the best move is not the one played and the best line is at least 15 points of win probability better than the second, or the second line is mated and the first is not. The solution is the best move; the line (at most 8 moves) is shown after solving.
+
+`puzzles/mine.json`: `{"version":1,"puzzles":[{"id","fen","best","played","lastSan","line","gameId","ply"}],"processed":[{"gameId","fnv"}]}`. `id` is the FNV-1a 64-bit of `fen + " " + best` (16 hex characters), so the same position and answer are stored once. At most 200 puzzles (when full the oldest solved goes, else the oldest), 100 processed games, 128 KiB; read strictly (unknown fields, another version, a FEN that is not a position, an illegal move, a `lastSan` over 8 characters are refused; a bad entry is skipped, a bad file renamed `mine.json.damaged`), written atomically. The file does not depend on `games/` or `analysis/`: a puzzle stays when its game leaves the archive. The three constants (35, 15, 12) are in `puzzle/maker.rs`; they are a first guess, to be judged on real games (manual check M4).
