@@ -906,7 +906,7 @@ fn a_game_that_starts_long_after_the_cancel_is_not_aborted() {
         "GET",
         EVENTS,
         Reply::stream(vec![
-            Step::Pause(Duration::from_millis(600)),
+            Step::AfterClose(SEEK.to_string()),
             Step::Line(game_start("late0001", "lobby", false)),
         ])
         .hold_open(),
@@ -1259,7 +1259,7 @@ fn a_failed_abort_is_sent_once_more_and_the_handle_waits_for_it() {
         "GET",
         EVENTS,
         Reply::stream(vec![
-            Step::Pause(Duration::from_millis(300)),
+            Step::AfterClose(SEEK.to_string()),
             Step::Line(game_start("late0001", "lobby", false)),
         ])
         .hold_open(),
