@@ -520,7 +520,7 @@ pub fn legal_fen(text: &str) -> bool {
         .is_some()
 }
 
-/// The seek does not use the fen, whose turn it is, the time left and the opponent: a wrong type
+/// The seek does not use the fen, the side (it is only a hint), whose turn it is, the time left and the opponent: a wrong type
 /// in one of them must not drop the whole `gameStart` (the game is then not found). They are
 /// removed here, and read as missing.
 fn drop_unused_wrong_types(game: &mut serde_json::Value) {
@@ -534,6 +534,7 @@ fn drop_unused_wrong_types(game: &mut serde_json::Value) {
             }
         };
     wrong("fen", serde_json::Value::is_string, game);
+    wrong("color", serde_json::Value::is_string, game);
     wrong("isMyTurn", serde_json::Value::is_boolean, game);
     wrong("secondsLeft", serde_json::Value::is_number, game);
     wrong("opponent", serde_json::Value::is_object, game);

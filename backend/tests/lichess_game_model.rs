@@ -700,3 +700,12 @@ fn a_game_start_with_a_wrong_type_in_a_field_the_seek_does_not_use_is_still_read
     let opponent = json!({"type":"gameStart","game":{"gameId":"5IrD6Gzz","opponent":"bob"}});
     assert!(wire::game_start(&opponent).expect("valid").is_some());
 }
+
+#[test]
+fn a_game_start_with_a_color_of_the_wrong_type_is_still_read_without_a_side() {
+    let line = json!({"type":"gameStart","game":{"gameId":"5IrD6Gzz","color":42,"source":"lobby",
+        "hasMoved":false,"rated":false,"speed":"rapid","variant":{"key":"standard"}}});
+    let g = wire::game_start(&line).expect("valid").expect("a start");
+    assert_eq!(g.id, "5IrD6Gzz");
+    assert_eq!(g.colour, None);
+}
