@@ -118,7 +118,7 @@ TestCase {
                 });
             const b = H.find(menu, "menu-lichess");
             verify(b.visible);
-            compare([b.x, b.y, b.width, b.height], [72, 1640, 1260, 140]);
+            compare([b.x, b.y, b.width, b.height], [72, 1736, 1260, 120]);
             compare(b.label, "Play on Lichess");
             mouseClick(b);
             // No question, even with a game in progress; the one command is `lichess`.
@@ -210,7 +210,7 @@ TestCase {
             });
         compare(visible(), ["menu-start"]);
         // Anything else is the start menu, also when it comes unsanitised.
-        for (const unknown of ["game", "puzzle", "", 3, null, "lichess"]) {
+        for (const unknown of ["puzzle", "", 3, null, "lichess"]) {
             backend.state = H.state({
                     "screen": unknown
                 });
@@ -266,8 +266,11 @@ TestCase {
         compare(menu.backend.commands, [
                 {
                     "cmd": "signOut"
+                },
+                {
+                    "cmd": "play"
                 }
-            ], "`Play a game` has no command yet");
+            ], "`Play a game` sends play");
     }
 
     function test_the_lichess_menu_with_an_expired_token_and_the_status() {

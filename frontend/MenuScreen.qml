@@ -23,8 +23,12 @@ Rectangle {
         "lichessMenu",
         "signIn",
         "seek",
+        "marks",
         "openings",
-        "opening"
+        "opening",
+        "puzzles",
+        "localPuzzle",
+        "game"
     ].indexOf(gameState.screen) < 0
     readonly property bool gameOver: ready && gameState.gameOver === true
     readonly property bool inProgress: ready && gameState.gameInProgress === true

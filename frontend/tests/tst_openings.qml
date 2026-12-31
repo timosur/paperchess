@@ -383,7 +383,7 @@ TestCase {
         const b = H.find(m, "menu-openings");
         compare(b.label, "Openings");
         compare(b.width, 1260);
-        compare(b.height, 140);
+        compare(b.height, 120);
         mouseClick(b);
         compare(m.backend.commands, [
                 {

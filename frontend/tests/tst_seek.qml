@@ -329,8 +329,8 @@ TestCase {
         verify(!H.find(main, "seek-back").visible);
     }
 
-    // lichess-play: `Play a game` stays greyed until the game screen exists.
-    function test_play_a_game_is_greyed_until_the_game_screen_exists() {
+    // lichess-play: `Play a game` is on now that the game screen exists, and sends `play`.
+    function test_play_a_game_is_active_and_sends_play() {
         const f = createTemporaryObject(fakeComponent, testCase);
         f.state = H.state({
                 "screen": "lichessMenu",
@@ -342,9 +342,11 @@ TestCase {
                 "backend": f
             });
         const play = H.find(menu, "lichess-play");
-        verify(!menu.playEnabled);
-        verify(!play.active);
+        verify(menu.playEnabled);
+        verify(play.active);
         mouseClick(play);
-        compare(f.commands.length, 0);
+        compare(f.commands, [{
+                "cmd": "play"
+            }]);
     }
 }

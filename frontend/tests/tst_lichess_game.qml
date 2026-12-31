@@ -1,0 +1,630 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtTest
+import ".."
+import "Helpers.js" as H
+
+// Task 6.4: the Lichess game screen (design decision 14) at 1404×1872. How the e-ink refresh
+// really behaves is a manual check; here the dirty set is the model of what is redrawn.
+TestCase {
+    id: testCase
+
+    name: "LichessGame"
+    when: windowShown
+    visible: true
+    width: 1404
+    height: 1872
+
+    Component {
+        id: fakeComponent
+
+        FakeBackend {}
+    }
+
+    Component {
+        id: screenComponent
+
+        LichessGameScreen {}
+    }
+
+    Component {
+        id: backendComponent
+
+        Backend {}
+    }
+
+    Component {
+        id: mainComponent
+
+        Main {}
+    }
+
+    function make(info, overrides) {
+        const fake = createTemporaryObject(fakeComponent, testCase);
+        fake.state = H.gameState(info || {}, overrides);
+        const screen = createTemporaryObject(screenComponent, testCase, {
+                "backend": fake
+            });
+        verify(screen !== null, "LichessGameScreen did not load");
+        return screen;
+    }
+
+    function box(screen, name) {
+        const item = H.find(screen, name);
+        verify(item !== null, name);
+        return [item.x, item.y, item.width, item.height];
+    }
+
+    function overlap(a, b) {
+        return !(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y);
+    }
+
+    readonly property var everything: ["gameStatus", "gameNotice", "opponentBar", "clockOpponent", "gameBoard", "ownBar", "clockOwn", "infoStrip", "game-draw-accept", "game-draw-decline", "game-signin", "game-resign", "game-abort", "game-draw", "game-flip", "game-board", "game-yes", "game-no", "game-done"]
+
+    // The visible named parts stay on the screen, do not overlap, and do not cut their text.
+    function checkLayout(screen) {
+        const shown = [];
+        for (const name of testCase.everything) {
+            const part = H.find(screen, name);
+            verify(part !== null, name);
+            if (!part.visible)
+                continue;
+            verify(part.x >= 0 && part.y >= 0 && part.x + part.width <= 1404 && part.y + part.height <= 1872, name + " is off the screen");
+            shown.push([name, part]);
+        }
+        for (let i = 0; i < shown.length; i++) {
+            for (let j = i + 1; j < shown.length; j++)
+                verify(!overlap(shown[i][1], shown[j][1]), shown[i][0] + " overlaps " + shown[j][0]);
+        }
+        for (const [name, part] of shown) {
+            if (part.hasOwnProperty("contentHeight"))
+                verify(part.contentHeight <= part.height + 0.5, name + " is cut off");
+            const text = part.children.find(c => c.hasOwnProperty("truncated"));
+            if (text !== undefined)
+                verify(text.contentHeight <= text.height + 0.5, name + " label is cut off");
+        }
+        return shown.map(s => s[0]);
+    }
+
+    // game-screen: Layout
+    function test_layout_follows_the_design_at_1404x1872() {
+        const screen = make();
+        compare(screen.width, 1404);
+        compare(screen.height, 1872);
+        compare(box(screen, "opponentBar"), [24, 130, 980, 96]);
+        compare(box(screen, "clockOpponent"), [1020, 130, 360, 96]);
+        compare(box(screen, "gameBoard"), [54, 226, 1296, 1296]);
+        compare(box(screen, "ownBar"), [24, 1522, 980, 96]);
+        compare(box(screen, "clockOwn"), [1020, 1522, 360, 96]);
+        compare(box(screen, "infoStrip"), [24, 1618, 1356, 104]);
+        // Four buttons of 330 px with gaps of 12 px.
+        compare(box(screen, "game-resign"), [24, 1722, 330, 150]);
+        compare(box(screen, "game-draw"), [366, 1722, 330, 150]);
+        compare(box(screen, "game-flip"), [708, 1722, 330, 150]);
+        compare(box(screen, "game-board"), [1050, 1722, 330, 150]);
+        // The board has 162 px squares and no move list is drawn.
+        const board = H.find(screen, "gameBoard");
+        compare(board.size, 1296);
+        compare(board.squareSize, 162);
+        compare(H.find(screen, "square-e2").width, 162);
+        compare(H.find(screen, "square-e2").height, 162);
+        verify(H.find(screen, "moveList") === null, "no MoveList");
+        const shown = checkLayout(screen);
+        compare(shown, ["gameStatus", "opponentBar", "clockOpponent", "gameBoard", "ownBar", "clockOwn", "infoStrip", "game-resign", "game-draw", "game-flip", "game-board"]);
+        compare(H.find(screen, "game-resign").label, "Resign");
+        compare(H.find(screen, "game-draw").label, "Offer draw");
+        compare(H.find(screen, "game-flip").label, "Flip board");
+        compare(H.find(screen, "game-board").label, "Connect board");
+        compare(H.find(screen, "opponentBar").text, "Bob (1832)");
+        compare(H.find(screen, "ownBar").text, "You (1710)");
+        compare(H.find(screen, "infoStrip").text, "Rapid 10 + 5 · casual · 2. Nf3");
+        compare(H.find(screen, "gameStatus").text, "Your move.");
+    }
+
+    function test_abort_takes_the_place_of_resign_before_two_plies() {
+        const screen = make({
+                "canAbort": true,
+                "canResign": false
+            });
+        verify(H.find(screen, "game-abort").visible);
+        verify(!H.find(screen, "game-resign").visible);
+        compare(box(screen, "game-abort"), [24, 1722, 330, 150]);
+        compare(H.find(screen, "game-abort").label, "Abort");
+    }
+
+    function test_the_board_button_says_disconnect_when_connected_and_is_absent_without_a_board() {
+        const screen = make({}, {
+                "board": "connected"
+            });
+        compare(H.find(screen, "game-board").label, "Disconnect board");
+        screen.backend.state = H.gameState({}, {
+                "boardAvailable": false
+            });
+        verify(!H.find(screen, "game-board").visible);
+    }
+
+    function test_the_screen_shows_only_for_the_game_screen() {
+        const screen = make({}, {
+                "screen": "menu"
+            });
+        verify(!screen.visible);
+        screen.backend.state = H.gameState({});
+        verify(screen.visible);
+    }
+
+    // game-screen: all buttons are at least 120×100
+    function test_all_buttons_are_at_least_120_by_100() {
+        for (const info of [{}, {
+                    "canAbort": true,
+                    "canResign": false
+                }, {
+                    "opponentOffersDraw": true
+                }, {
+                    "signInAgain": true,
+                    "canResign": false,
+                    "canOfferDraw": false
+                }, {
+                    "canDone": true,
+                    "canResign": false
+                }]) {
+            const screen = make(info);
+            let seen = 0;
+            for (const name of testCase.everything) {
+                const part = H.find(screen, name);
+                if (!name.startsWith("game-") || !part.visible)
+                    continue;
+                seen++;
+                verify(part.width >= 120 && part.height >= 100, name + " is " + part.width + "×" + part.height + " in " + JSON.stringify(info));
+            }
+            verify(seen > 0);
+            const asking = make(info.canAbort ? info : {});
+            if (info.canAbort || info.canResign === undefined) {
+                mouseClick(H.find(asking, info.canAbort ? "game-abort" : "game-resign"));
+                for (const name of ["game-yes", "game-no"]) {
+                    verify(H.find(asking, name).visible);
+                    verify(H.find(asking, name).width >= 120 && H.find(asking, name).height >= 100, name);
+                }
+            }
+        }
+    }
+
+    // game-screen: The running clock is inverted
+    function test_the_running_clock_is_inverted() {
+        const screen = make({
+                "running": "own"
+            });
+        compare(H.find(screen, "clockOwn").color.toString(), "#000000");
+        compare(H.find(screen, "clockOwnText").color.toString(), "#ffffff");
+        compare(H.find(screen, "clockOpponent").color.toString(), "#ffffff");
+        compare(H.find(screen, "clockOpponentText").color.toString(), "#000000");
+        compare(H.find(screen, "clockOwnText").text, "10 min");
+        compare(H.find(screen, "clockOpponentText").text, "9 min");
+        screen.backend.state = H.gameState({
+                "running": "opponent"
+            });
+        compare(H.find(screen, "clockOwn").color.toString(), "#ffffff");
+        compare(H.find(screen, "clockOpponent").color.toString(), "#000000");
+        compare(H.find(screen, "clockOpponentText").color.toString(), "#ffffff");
+        // Nobody runs (before two plies, or after the end): both plain.
+        screen.backend.state = H.gameState({
+                "running": null
+            });
+        compare(H.find(screen, "clockOwn").color.toString(), "#ffffff");
+        compare(H.find(screen, "clockOpponent").color.toString(), "#ffffff");
+    }
+
+    // game-screen: Only changed areas refresh
+    function test_only_the_changed_areas_refresh() {
+        const screen = make();
+        const quiet = {
+            "squares": [],
+            "status": false,
+            "notice": false,
+            "opponent": false,
+            "own": false,
+            "clocks": {
+                "opponent": false,
+                "own": false
+            },
+            "infoStrip": false,
+            "buttons": false
+        };
+        // The first state: everything.
+        compare(screen.dirty.squares.length, 64);
+        compare(screen.dirty.clocks, {
+                "opponent": true,
+                "own": true
+            });
+        // The same message again: nothing.
+        screen.backend.state = H.gameState({});
+        compare(screen.dirty, quiet);
+        // A new status line only.
+        screen.backend.state = H.gameState({}, {
+                "status": "Waiting for Bob…"
+            });
+        compare(screen.dirty, Object.assign({}, quiet, {
+                "status": true
+            }));
+        // A move: two squares, the status, the info strip and the clock inversion of both boxes.
+        screen.backend.state = H.gameState({
+                "running": "opponent",
+                "info": "Rapid 10 + 5 · casual · 3. Nf3"
+            }, {
+                "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+                "lastMove": {
+                    "from": "e2",
+                    "to": "e4"
+                },
+                "status": "Waiting for Bob…"
+            });
+        compare(screen.dirty.squares.slice().sort(), ["e2", "e4"]);
+        compare(screen.dirty.infoStrip, true);
+        compare(screen.dirty.clocks, {
+                "opponent": true,
+                "own": true
+            });
+        compare(screen.dirty.buttons, false);
+        compare(screen.dirty.opponent, false);
+        compare(screen.dirty.own, false);
+        // A flipped board redraws every square.
+        screen.backend.state = H.gameState({
+                "running": "opponent",
+                "info": "Rapid 10 + 5 · casual · 3. Nf3"
+            }, {
+                "orientation": "black",
+                "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+                "lastMove": {
+                    "from": "e2",
+                    "to": "e4"
+                },
+                "status": "Waiting for Bob…"
+            });
+        compare(screen.dirty.squares.length, 64);
+    }
+
+    // lichess-game: Only the changed box refreshes
+    function test_only_the_clock_box_whose_text_changed_refreshes() {
+        const screen = make();
+        screen.backend.state = H.gameState({
+                "clocks": {
+                    "opponent": "9 min",
+                    "own": "9 min"
+                }
+            });
+        compare(screen.dirty.clocks, {
+                "opponent": false,
+                "own": true
+            });
+        compare(screen.dirty.squares, []);
+        compare(screen.dirty.status, false);
+        compare(screen.dirty.infoStrip, false);
+        compare(screen.dirty.buttons, false);
+        // The other box changes only when its own text does.
+        screen.backend.state = H.gameState({
+                "clocks": {
+                    "opponent": "8 min",
+                    "own": "9 min"
+                }
+            });
+        compare(screen.dirty.clocks, {
+                "opponent": true,
+                "own": false
+            });
+        // A tick of the running side alone: the same text again changes nothing.
+        screen.backend.state = H.gameState({
+                "clocks": {
+                    "opponent": "8 min",
+                    "own": "9 min"
+                }
+            });
+        compare(screen.dirty.clocks, {
+                "opponent": false,
+                "own": false
+            });
+    }
+
+    // game-screen: Resign confirm view
+    function test_resign_asks_in_place_and_yes_sends_resign() {
+        const screen = make();
+        const fen = H.find(screen, "gameBoard").fen;
+        mouseClick(H.find(screen, "game-resign"));
+        verify(H.find(screen, "game-yes").visible);
+        verify(H.find(screen, "game-no").visible);
+        compare(H.find(screen, "game-yes").label, "Yes, resign");
+        compare(H.find(screen, "game-no").label, "No");
+        compare(box(screen, "game-yes"), [24, 1722, 672, 150]);
+        compare(box(screen, "game-no"), [708, 1722, 672, 150]);
+        compare(H.find(screen, "infoStrip").text, "Resign this game?");
+        compare(H.find(screen, "infoStrip").font.pixelSize, 44);
+        // The row of four is gone; the board and the clocks stay.
+        for (const name of ["game-resign", "game-abort", "game-draw", "game-flip", "game-board"])
+            verify(!H.find(screen, name).visible, name);
+        verify(H.find(screen, "gameBoard").visible);
+        verify(H.find(screen, "clockOwn").visible && H.find(screen, "clockOpponent").visible);
+        compare(H.find(screen, "gameBoard").fen, fen);
+        // The refresh area: the info strip and the row of buttons only.
+        compare(screen.dirty.infoStrip, true);
+        compare(screen.dirty.buttons, true);
+        compare(screen.dirty.squares, []);
+        compare(screen.dirty.clocks, {
+                "opponent": false,
+                "own": false
+            });
+        compare(screen.backend.commands, []);
+        checkLayout(screen);
+        mouseClick(H.find(screen, "game-yes"));
+        compare(screen.backend.commands, [{
+                "cmd": "resign"
+            }]);
+        verify(!H.find(screen, "game-yes").visible);
+    }
+
+    function test_no_closes_the_question_and_sends_nothing() {
+        const screen = make();
+        mouseClick(H.find(screen, "game-resign"));
+        mouseClick(H.find(screen, "game-no"));
+        verify(!H.find(screen, "game-yes").visible);
+        verify(H.find(screen, "game-resign").visible);
+        compare(H.find(screen, "infoStrip").text, "Rapid 10 + 5 · casual · 2. Nf3");
+        compare(screen.backend.commands, []);
+    }
+
+    function test_abort_asks_in_place_and_yes_sends_abort() {
+        const screen = make({
+                "canAbort": true,
+                "canResign": false
+            });
+        mouseClick(H.find(screen, "game-abort"));
+        compare(H.find(screen, "game-yes").label, "Yes, abort");
+        compare(H.find(screen, "infoStrip").text, "Abort this game?");
+        mouseClick(H.find(screen, "game-yes"));
+        compare(screen.backend.commands, [{
+                "cmd": "abort"
+            }]);
+    }
+
+    // game-screen: The game ends while asking
+    function test_a_game_that_ends_while_asking_closes_the_question() {
+        const screen = make();
+        mouseClick(H.find(screen, "game-resign"));
+        verify(H.find(screen, "game-yes").visible);
+        screen.backend.state = H.gameState({
+                "canResign": false,
+                "canOfferDraw": false,
+                "canDone": true,
+                "running": null,
+                "info": "Rapid 10 + 5 · casual · 2. Nf3"
+            }, {
+                "status": "Checkmate — Bob wins."
+            });
+        verify(!H.find(screen, "game-yes").visible);
+        verify(!H.find(screen, "game-no").visible);
+        compare(H.find(screen, "infoStrip").text, "Rapid 10 + 5 · casual · 2. Nf3");
+        verify(H.find(screen, "game-done").visible);
+        // The refresh of that message holds the strip and the buttons, though the question went.
+        compare(screen.dirty.infoStrip, true);
+        compare(screen.dirty.buttons, true);
+        // And the question does not come back with the next game.
+        screen.backend.state = H.gameState({});
+        verify(!H.find(screen, "game-yes").visible);
+        verify(H.find(screen, "game-resign").visible);
+    }
+
+    function test_a_confirm_stays_while_only_the_clocks_move() {
+        const screen = make();
+        mouseClick(H.find(screen, "game-resign"));
+        screen.backend.state = H.gameState({
+                "clocks": {
+                    "opponent": "9 min",
+                    "own": "9 min"
+                }
+            });
+        verify(H.find(screen, "game-yes").visible);
+        compare(H.find(screen, "clockOwnText").text, "9 min");
+        compare(screen.dirty.clocks, {
+                "opponent": false,
+                "own": true
+            });
+        compare(screen.dirty.infoStrip, false);
+        compare(screen.dirty.buttons, false);
+    }
+
+    // game-screen: the draw-offer buttons
+    function test_the_opponents_draw_offer_has_two_buttons_of_672_by_100() {
+        const screen = make({
+                "opponentOffersDraw": true,
+                "canOfferDraw": false,
+                "info": "Bob offers a draw."
+            });
+        compare(box(screen, "game-draw-accept"), [24, 1620, 672, 100]);
+        compare(box(screen, "game-draw-decline"), [708, 1620, 672, 100]);
+        compare(H.find(screen, "game-draw-accept").label, "Accept draw");
+        compare(H.find(screen, "game-draw-decline").label, "Decline");
+        compare(H.find(screen, "gameNotice").text, "Bob offers a draw.");
+        verify(!H.find(screen, "infoStrip").visible);
+        checkLayout(screen);
+        mouseClick(H.find(screen, "game-draw-accept"));
+        mouseClick(H.find(screen, "game-draw-decline"));
+        compare(screen.backend.commands, [{
+                "cmd": "drawAccept"
+            }, {
+                "cmd": "drawDecline"
+            }]);
+        // Gone with the offer.
+        screen.backend.state = H.gameState({});
+        verify(!H.find(screen, "game-draw-accept").visible);
+        verify(H.find(screen, "infoStrip").visible);
+        compare(H.find(screen, "gameNotice").text, "");
+    }
+
+    function test_offer_draw_and_flip_send_their_commands_and_an_own_offer_greys_the_button() {
+        const screen = make();
+        mouseClick(H.find(screen, "game-draw"));
+        mouseClick(H.find(screen, "game-flip"));
+        compare(screen.backend.commands, [{
+                "cmd": "drawOffer"
+            }, {
+                "cmd": "flip"
+            }]);
+        screen.backend.state = H.gameState({
+                "canOfferDraw": false,
+                "drawOffered": true,
+                "info": "Draw offered."
+            });
+        verify(!H.find(screen, "game-draw").active);
+        compare(H.find(screen, "infoStrip").text, "Draw offered.");
+    }
+
+    // game-screen: the result and `Done`
+    function test_after_the_end_the_result_is_in_the_status_and_done_replaces_the_row() {
+        const screen = make({
+                "canResign": false,
+                "canOfferDraw": false,
+                "canDone": true,
+                "running": null
+            }, {
+                "status": "Checkmate — you win.",
+                "gameOver": true
+            });
+        compare(H.find(screen, "gameStatus").text, "Checkmate — you win.");
+        compare(box(screen, "game-done"), [24, 1722, 1356, 150]);
+        compare(H.find(screen, "game-done").label, "Done");
+        for (const name of ["game-resign", "game-abort", "game-draw", "game-flip", "game-board"])
+            verify(!H.find(screen, name).visible, name);
+        checkLayout(screen);
+        mouseClick(H.find(screen, "game-done"));
+        compare(screen.backend.commands, [{
+                "cmd": "done"
+            }]);
+    }
+
+    // A game the app cannot play: no players, only the text and `Done`.
+    function test_a_game_that_cannot_be_played_has_done_and_no_game() {
+        const screen = make({
+                "opponent": "",
+                "own": "",
+                "clocks": {
+                    "opponent": "",
+                    "own": ""
+                },
+                "running": null,
+                "info": "This Lichess game cannot be played here. Open it on lichess.org.",
+                "canAbort": false,
+                "canResign": false,
+                "canOfferDraw": false,
+                "canDone": true
+            }, {
+                "status": "This Lichess game cannot be played here. Open it on lichess.org."
+            });
+        verify(H.find(screen, "game-done").visible);
+        verify(!H.find(screen, "game-resign").visible);
+        compare(H.find(screen, "opponentBar").text, "");
+        compare(H.find(screen, "clockOwnText").text, "");
+        mouseClick(H.find(screen, "game-done"));
+        compare(screen.backend.commands, [{
+                "cmd": "done"
+            }]);
+        checkLayout(screen);
+    }
+
+    function test_a_game_without_a_lichess_object_shows_an_empty_board_and_no_buttons_that_act() {
+        const screen = make(null, {
+                "lichess": null,
+                "status": "Resuming your Lichess game…"
+            });
+        compare(H.find(screen, "gameStatus").text, "Resuming your Lichess game…");
+        verify(!H.find(screen, "game-resign").active);
+        verify(!H.find(screen, "game-draw").active);
+        verify(!H.find(screen, "game-done").visible);
+    }
+
+    function test_sign_in_again_is_in_the_info_strip_and_sends_sign_in() {
+        const screen = make({
+                "signInAgain": true,
+                "canResign": false,
+                "canOfferDraw": false
+            }, {
+                "status": "Your Lichess sign-in is no longer valid."
+            });
+        compare(box(screen, "game-signin"), [708, 1620, 672, 100]);
+        compare(H.find(screen, "game-signin").label, "Sign in again");
+        checkLayout(screen);
+        mouseClick(H.find(screen, "game-signin"));
+        compare(screen.backend.commands, [{
+                "cmd": "signIn"
+            }]);
+    }
+
+    function test_a_tap_on_the_board_sends_a_move() {
+        const screen = make();
+        mouseClick(H.find(screen, "square-e2"));
+        mouseClick(H.find(screen, "square-e4"));
+        compare(screen.backend.commands, [{
+                "cmd": "move",
+                "from": "e2",
+                "to": "e4"
+            }]);
+    }
+
+    // ---- State.js: untrusted values ----
+
+    function test_hostile_game_values_are_cut_to_known_shapes() {
+        const backend = createTemporaryObject(backendComponent, testCase);
+        const loader = backend.children[0];
+        const lots = "x".repeat(5000);
+        loader.messageReceived(2, JSON.stringify(H.state({
+                    "screen": "game",
+                    "lichess": {
+                        "opponent": lots,
+                        "own": 7,
+                        "clocks": {
+                            "opponent": lots,
+                            "own": {
+                                "a": 1
+                            }
+                        },
+                        "running": "both",
+                        "info": lots,
+                        "canAbort": "yes",
+                        "canResign": 1,
+                        "canOfferDraw": null,
+                        "canDone": "true",
+                        "signInAgain": [true]
+                    }
+                })));
+        const l = backend.state.lichess;
+        verify(l.opponent.length <= 80);
+        compare(l.own, "");
+        verify(l.clocks.opponent.length <= 12);
+        compare(l.clocks.own, "");
+        compare(l.running, null);
+        verify(l.info.length <= 300);
+        for (const flag of ["canAbort", "canResign", "canOfferDraw", "canDone", "signInAgain"])
+            compare(l[flag], false, flag);
+        // A string where the object `clocks` should be.
+        loader.messageReceived(2, JSON.stringify(H.state({
+                    "screen": "game",
+                    "lichess": {
+                        "clocks": "10 min",
+                        "running": "own"
+                    }
+                })));
+        compare(backend.state.lichess.clocks, {
+                "opponent": "",
+                "own": ""
+            });
+        compare(backend.state.lichess.running, "own");
+    }
+
+    function test_main_shows_the_game_screen_for_the_game_screen_only() {
+        const main = createTemporaryObject(mainComponent, testCase);
+        const game = H.find(main, "gameBoard");
+        verify(game !== null);
+        verify(!game.visible);
+        const backend = main.children.find(c => c.hasOwnProperty("typeState"));
+        verify(backend !== undefined);
+        backend.children[0].messageReceived(2, JSON.stringify(H.gameState({})));
+        verify(H.find(main, "gameBoard").visible);
+        verify(!H.find(main, "board").visible);
+    }
+}

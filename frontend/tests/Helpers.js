@@ -217,3 +217,39 @@ function mark(overrides) {
         m[k] = overrides[k];
     return m;
 }
+
+// The `lichess` object of the game screen, as State.js hands it over: both bars, the two clock
+// boxes, the info strip and the flags of the buttons. A running game of White (10 + 5), the
+// opponent to move after two plies unless a test says otherwise.
+function gameInfo(overrides) {
+    var l = {
+        "opponent": "Bob (1832)",
+        "own": "You (1710)",
+        "clocks": { "opponent": "9 min", "own": "10 min" },
+        "running": "own",
+        "info": "Rapid 10 + 5 · casual · 2. Nf3",
+        "canAbort": false,
+        "canResign": true,
+        "canOfferDraw": true,
+        "drawOffered": false,
+        "opponentOffersDraw": false,
+        "opponentGone": false,
+        "signInAgain": false,
+        "canDone": false
+    };
+    for (var k in overrides)
+        l[k] = overrides[k];
+    return l;
+}
+
+// A state message of the game screen.
+function gameState(info, overrides) {
+    var s = {
+        "screen": "game",
+        "status": "Your move.",
+        "lichess": gameInfo(info)
+    };
+    for (var k in overrides)
+        s[k] = overrides[k];
+    return state(s);
+}

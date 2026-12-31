@@ -85,4 +85,10 @@ Rectangle {
         anchors.fill: parent
         backend: backend
     }
+
+    // A game on Lichess: its own board (162 px squares), named `gameBoard`.
+    LichessGameScreen {
+        anchors.fill: parent
+        backend: backend
+    }
 }
