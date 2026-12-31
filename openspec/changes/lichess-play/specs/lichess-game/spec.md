@@ -164,6 +164,11 @@ An opponent's offer (`wdraw` or `bdraw` for the other colour) SHALL show `<name>
 - **WHEN** the abort request answers `400`
 - **THEN** the status is `Lichess did not accept that. Try Resign.` and the game goes on
 
+#### Scenario: A resign or an abort gets no answer
+
+- **WHEN** the resign or abort request fails with `5xx` or on the network
+- **THEN** the status is `Lichess did not answer. Try again.` and the game goes on
+
 #### Scenario: Abort early
 
 - **WHEN** only one ply was played

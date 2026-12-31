@@ -1717,3 +1717,58 @@ fn resign_abort_and_draws_are_refused_when_they_make_no_sense() {
         .iter()
         .all(|r| r.method != "POST" || r.path == SEEK));
 }
+
+#[test]
+fn the_same_action_is_not_sent_again_while_it_is_on_its_way() {
+    let rig = Rig::new("in-flight");
+    rig.fake.on(
+        "POST",
+        &act_path("draw/yes"),
+        Reply::json(r#"{"ok":true}"#).delay_head(Duration::from_millis(300)),
+    );
+    let mut c = started(&rig);
+    send(&mut c, json!({"cmd":"drawOffer"}));
+    send(&mut c, json!({"cmd":"drawOffer"}));
+    until(&mut c, "the offer", |c| {
+        lichess(c)["info"] == "Draw offered."
+    });
+    run_for(&mut c, 200);
+    assert_eq!(posts(&rig, "draw/yes"), 1);
+}
+
+#[test]
+fn an_offer_that_lapsed_on_the_way_is_not_shown_as_offered() {
+    let rig = Rig::new("offer-lapsed");
+    rig.fake.on(
+        "POST",
+        &act_path("draw/yes"),
+        Reply::json(r#"{"ok":true}"#).delay_head(Duration::from_millis(400)),
+    );
+    let mut c = started(&rig);
+    send(&mut c, json!({"cmd":"drawOffer"}));
+    until(&mut c, "the request", |_| {
+        !rig.fake.requests_for(&act_path("draw/yes")).is_empty()
+    });
+    // A move came in before the answer: the offer has lapsed.
+    inject_line(&mut c, state_line("e2e4", 590_000, 600_000));
+    run_for(&mut c, 700);
+    assert_ne!(lichess(&c)["info"], "Draw offered.");
+    assert_eq!(lichess(&c)["canOfferDraw"], true);
+}
+
+#[test]
+fn a_resign_or_an_abort_that_gets_a_5xx_says_lichess_did_not_answer() {
+    for (what, moves) in [("resign", "e2e4 e7e5"), ("abort", "")] {
+        let rig = Rig::new(&format!("{what}-5xx"));
+        rig.fake.on("POST", &act_path(what), Reply::status(503));
+        let mut c = started(&rig);
+        if !moves.is_empty() {
+            inject_line(&mut c, full(moves, 600_000, 600_000));
+        }
+        send(&mut c, json!({"cmd":what}));
+        until(&mut c, "the notice", |c| {
+            status(c) == "Lichess did not answer. Try again."
+        });
+        assert!(rig.marker().is_some());
+    }
+}

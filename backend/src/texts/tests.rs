@@ -416,6 +416,7 @@ fn the_seek_texts() {
 fn the_game_action_texts() {
     assert_eq!(ACTION_REFUSED, "Lichess did not accept that.");
     assert_eq!(ABORT_REFUSED, "Lichess did not accept that. Try Resign.");
+    assert_eq!(ACTION_FAILED, "Lichess did not answer. Try again.");
     assert_eq!(DRAW_OFFERED, "Draw offered.");
     assert_eq!(offers_draw("Bob"), "Bob offers a draw.");
     assert_eq!(has_left("Bob"), "Bob has left the game.");

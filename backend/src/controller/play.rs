@@ -95,6 +95,8 @@ enum Notice {
     ActionRefused,
     /// Lichess said no to an abort.
     AbortRefused,
+    /// Resign or abort did not reach Lichess (a `5xx` or no answer).
+    ActionFailed,
 }
 
 pub(super) struct Play {
@@ -121,6 +123,8 @@ pub(super) struct Play {
     actions: Vec<(u64, Act)>,
     /// The user offered a draw and no `gameState` has come since.
     offered: bool,
+    /// The plies of the game when the offer was sent: an offer made before a move has lapsed.
+    offer_plies: Option<usize>,
     /// The user answered the opponent's offer and no `gameState` has come since.
     answered: bool,
     sleep: Option<SleepDetector>,
@@ -149,6 +153,7 @@ impl Play {
             requests: Vec::new(),
             actions: Vec::new(),
             offered: false,
+            offer_plies: None,
             answered: false,
             sleep: None,
             slept_base: Duration::ZERO,
@@ -685,7 +690,8 @@ impl Controller {
             }
             Answer::Accepted => {
                 if act == Act::Offer {
-                    self.play.offered = true;
+                    let plies = self.play.game.as_ref().map(LiveGame::plies);
+                    self.play.offered = plies.is_some() && plies == self.play.offer_plies;
                 }
             }
             Answer::Refused | Answer::Failed => {
@@ -696,6 +702,8 @@ impl Controller {
                     } else {
                         Notice::ActionRefused
                     });
+                } else if matches!(act, Act::Resign | Act::Abort) {
+                    self.play.notice = Some(Notice::ActionFailed);
                 }
             }
         }
@@ -795,6 +803,10 @@ impl Controller {
             eprintln!("paperchess: refused a game request: not allowed now");
             return;
         }
+        if self.play.actions.iter().any(|(_, a)| *a == act) {
+            eprintln!("paperchess: refused a game request: the same one is on its way");
+            return;
+        }
         let now = Instant::now();
         if !self.flow.gate_open(now) {
             eprintln!("paperchess: refused a game request: Lichess asked the app to wait");
@@ -820,6 +832,9 @@ impl Controller {
             self.play.actions.remove(0);
         }
         self.play.actions.push((id, act));
+        if act == Act::Offer {
+            self.play.offer_plies = self.play.game.as_ref().map(LiveGame::plies);
+        }
         self.play.notice = None;
         if matches!(act, Act::Accept | Act::Decline) {
             self.play.answered = true;
@@ -1000,6 +1015,7 @@ impl Controller {
             Some(Notice::NotPlayed) => return texts::MOVE_NOT_PLAYED.to_string(),
             Some(Notice::ActionRefused) => return texts::ACTION_REFUSED.to_string(),
             Some(Notice::AbortRefused) => return texts::ABORT_REFUSED.to_string(),
+            Some(Notice::ActionFailed) => return texts::ACTION_FAILED.to_string(),
             None => {}
         }
         if let Some(g) = play

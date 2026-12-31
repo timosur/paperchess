@@ -403,6 +403,8 @@ pub fn left_the_game(user_won: bool, name: &str) -> String {
 pub const ACTION_REFUSED: &str = "Lichess did not accept that.";
 /// Lichess answered `4xx` to an abort.
 pub const ABORT_REFUSED: &str = "Lichess did not accept that. Try Resign.";
+/// A resign or an abort that got no answer from Lichess, or a `5xx`.
+pub const ACTION_FAILED: &str = "Lichess did not answer. Try again.";
 /// The info strip after the user offered a draw.
 pub const DRAW_OFFERED: &str = "Draw offered.";
 
