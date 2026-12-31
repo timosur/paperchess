@@ -46,7 +46,6 @@ var lichessTitle = "Lichess";
 var lichessSignIn = "Sign in to Lichess";
 var lichessSignInAgain = "Sign in again";
 var lichessPlay = "Play a game";
-var lichessPuzzles = "Puzzles";
 var lichessSignOut = "Sign out";
 var lichessBack = "Back to menu";
 var signInTitle = "Sign in to Lichess";

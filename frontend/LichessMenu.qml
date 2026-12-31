@@ -1,6 +1,6 @@
 // The Lichess menu (lichess-auth, design decision 14): sign in, or what a signed-in user can do.
 // It shows what the backend's `lichess` object says and sends commands. `Play a game` sends `play`
-// (`playEnabled`). `Puzzles` has no command yet.
+// (`playEnabled`).
 pragma ComponentBehavior: Bound
 import QtQuick
 import "Texts.js" as Texts
@@ -109,21 +109,10 @@ Rectangle {
     }
 
     ScreenButton {
-        objectName: "lichess-puzzles"
-        visible: menu.signedIn
-        x: 24
-        y: 530
-        width: 1356
-        height: 160
-        active: false
-        label: Texts.lichessPuzzles
-    }
-
-    ScreenButton {
         objectName: "lichess-signout"
         visible: menu.signedIn
         x: 24
-        y: 730
+        y: 530
         width: 1356
         height: 160
         active: menu.gameState !== null
@@ -136,7 +125,7 @@ Rectangle {
     ScreenButton {
         objectName: "lichess-back"
         x: 24
-        y: menu.signedIn ? 930 : 530
+        y: menu.signedIn ? 730 : 530
         width: 1356
         height: 160
         active: menu.gameState !== null

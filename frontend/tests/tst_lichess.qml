@@ -235,7 +235,7 @@ TestCase {
         compare([back.x, back.y, back.width, back.height], [24, 530, 1356, 160]);
         verify(!H.find(menu, "lichess-signout").visible);
         verify(!H.find(menu, "lichess-play").visible);
-        checkLayout(menu, ["lichessStatus", "lichessTitle", "lichessText", "lichess-signin", "lichess-play", "lichess-puzzles", "lichess-signout", "lichess-back"]);
+        checkLayout(menu, ["lichessStatus", "lichessTitle", "lichessText", "lichess-signin", "lichess-play", "lichess-signout", "lichess-back"]);
         mouseClick(signin);
         compare(menu.backend.commands, [
                 {
@@ -253,14 +253,14 @@ TestCase {
         compare(H.find(menu, "lichessText").text, "Signed in as Alice");
         verify(!H.find(menu, "lichess-signin").visible);
         const ys = {};
-        for (const [name, label, y] of [["lichess-play", "Play a game", 330], ["lichess-puzzles", "Puzzles", 530], ["lichess-signout", "Sign out", 730], ["lichess-back", "Back to menu", 930]]) {
+        for (const [name, label, y] of [["lichess-play", "Play a game", 330], ["lichess-signout", "Sign out", 530], ["lichess-back", "Back to menu", 730]]) {
             const b = H.find(menu, name);
             verify(b.visible, name);
             compare(b.label, label);
             compare([b.x, b.y, b.width, b.height], [24, y, 1356, 160], name);
             ys[name] = b;
         }
-        checkLayout(menu, ["lichessStatus", "lichessTitle", "lichessText", "lichess-signin", "lichess-play", "lichess-puzzles", "lichess-signout", "lichess-back"]);
+        checkLayout(menu, ["lichessStatus", "lichessTitle", "lichessText", "lichess-signin", "lichess-play", "lichess-signout", "lichess-back"]);
         mouseClick(ys["lichess-signout"]);
         mouseClick(ys["lichess-play"]);
         compare(menu.backend.commands, [
