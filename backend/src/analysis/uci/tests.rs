@@ -387,3 +387,99 @@ fn castling_and_promotion_lines_are_legal() {
     );
     assert!(checked_line(fen, "g7g8q", &[]).is_some());
 }
+
+// ---- two lines (`local-puzzles` section 9) ----
+
+fn collect_two(lines: &[String]) -> (Option<Info>, Option<Info>) {
+    let mut c = Collector::default();
+    for l in lines {
+        c.offer_lines(l.as_bytes(), 2);
+    }
+    c.finish_lines()
+}
+
+#[test]
+fn a_two_line_search_gives_both_lines_at_the_last_depth_from_real_output() {
+    let lines = fixture("two_lines_mate");
+    let (first, second) = collect_two(&lines);
+    let (first, second) = (first.unwrap(), second.unwrap());
+    assert_eq!((first.depth, second.depth), (12, 12));
+    assert_eq!(first.score, Score::Mate(1));
+    assert_eq!(first.pv, ["h5f7"]);
+    assert!(matches!(second.score, Score::Cp(v) if v < 0), "{second:?}");
+    assert!(second.pv.len() <= MAX_PV);
+    assert_ne!(second.pv[0], "h5f7");
+    let (first, second) = collect_two(&fixture("two_lines_quiet"));
+    assert_eq!(first.unwrap().pv[0], "c7c5");
+    assert_eq!(second.unwrap().pv[0], "e7e6");
+}
+
+#[test]
+fn the_second_line_is_accepted_only_in_a_two_line_search() {
+    let l2 = "info depth 12 multipv 2 score cp -20 pv d7d5";
+    assert_eq!(parse_info(l2.as_bytes()), None);
+    assert_eq!(parse_info_lines(l2.as_bytes(), 1), None);
+    assert_eq!(parse_info_lines(l2.as_bytes(), 2).unwrap().0, 2);
+    let l1 = "info depth 12 multipv 1 score cp 20 pv e7e5";
+    assert_eq!(parse_info_lines(l1.as_bytes(), 2).unwrap().0, 1);
+    // A line without `multipv` is the first.
+    assert_eq!(
+        parse_info_lines(b"info depth 12 score cp 20 pv e7e5", 2)
+            .unwrap()
+            .0,
+        1
+    );
+}
+
+#[test]
+fn a_third_line_a_zero_a_negative_and_a_repeated_multipv_are_refused() {
+    for bad in [
+        "info depth 12 multipv 3 score cp -20 pv d7d5",
+        "info depth 12 multipv 0 score cp -20 pv d7d5",
+        "info depth 12 multipv -1 score cp -20 pv d7d5",
+        "info depth 12 multipv x score cp -20 pv d7d5",
+        "info depth 12 multipv 1 multipv 2 score cp -20 pv d7d5",
+        "info depth 12 multipv 99999999999999999999 score cp -20 pv d7d5",
+    ] {
+        assert_eq!(parse_info_lines(bad.as_bytes(), 2), None, "{bad}");
+    }
+}
+
+#[test]
+fn a_bound_on_the_second_line_leaves_the_first_line_alone() {
+    let lines: Vec<String> = [
+        "info depth 12 multipv 1 score cp 80 pv e2e4",
+        "info depth 12 multipv 2 score cp -20 lowerbound pv d2d4",
+    ]
+    .map(String::from)
+    .to_vec();
+    let (first, second) = collect_two(&lines);
+    assert_eq!(first.unwrap().pv, ["e2e4"]);
+    assert_eq!(second, None);
+}
+
+#[test]
+fn a_missing_second_line_or_one_at_another_depth_gives_none() {
+    let only_first = ["info depth 12 multipv 1 score cp 80 pv e2e4".to_string()];
+    assert_eq!(collect_two(&only_first).1, None);
+    let other_depth: Vec<String> = [
+        "info depth 12 multipv 1 score cp 80 pv e2e4",
+        "info depth 11 multipv 2 score cp -20 pv d2d4",
+    ]
+    .map(String::from)
+    .to_vec();
+    let (first, second) = collect_two(&other_depth);
+    assert!(first.is_some());
+    assert_eq!(second, None);
+    // No first line: nothing, even with a second one.
+    let only_second = ["info depth 12 multipv 2 score cp -20 pv d2d4".to_string()];
+    assert_eq!(collect_two(&only_second), (None, None));
+}
+
+#[test]
+fn a_one_line_collector_never_keeps_a_second_line() {
+    let mut c = Collector::default();
+    c.offer(b"info depth 12 multipv 1 score cp 80 pv e2e4");
+    c.offer(b"info depth 12 multipv 2 score cp -20 pv d2d4");
+    assert_eq!(c.finish_lines().1, None);
+}

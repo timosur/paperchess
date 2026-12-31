@@ -308,3 +308,170 @@ fn a_mark_reads_as_the_spec_says() {
         "Better: Nc3 (+0.4). After your move: \u{2212}5.2."
     );
 }
+
+// ---- puzzles ----
+
+fn puzzle_texts() -> Vec<String> {
+    use crate::puzzle::model::Theme;
+    let mut v: Vec<String> = [
+        PUZZLES,
+        NOT_TRIED_YET,
+        SOURCE,
+        MY_MISTAKES,
+        DIFFICULTY,
+        EASY,
+        MEDIUM,
+        HARD,
+        EXPERT,
+        THEME,
+        ANY_THEME,
+        NOT_USED_FOR_MY_MISTAKES,
+        START,
+        HINT,
+        TRY_AGAIN,
+        NEXT_PUZZLE,
+        FLIP_BOARD,
+        BACK,
+        CORRECT_KEEP_GOING,
+        PUZZLE_SOLVED,
+        NOT_THE_SOLUTION,
+        NOT_THE_SOLUTION_ON_BOARD,
+        FROM_YOUR_GAME,
+        NO_PUZZLES_MATCH,
+        NO_MISTAKE_PUZZLES,
+        PUZZLE_FILE_UNREADABLE,
+        PUZZLE_LIST_UNREADABLE,
+        PROGRESS_UNREADABLE,
+        PROGRESS_NOT_SAVED,
+        PUZZLES_NOT_AVAILABLE,
+        NO_PUZZLES_FROM_GAME,
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    v.extend(Theme::ALL_LIST.iter().map(|t| theme_label(*t).to_string()));
+    v
+}
+
+#[test]
+fn the_puzzle_texts_are_the_spec_strings() {
+    assert_eq!(puzzle_progress(41, 7), "Solved 41 · Failed 7");
+    assert_eq!(puzzle_progress(0, 0), "Not tried yet");
+    assert_eq!(
+        puzzle_counts(312, 41, 7),
+        "312 puzzles · 41 solved · 7 failed"
+    );
+    assert_eq!(
+        puzzle_opening(true, "Nf3"),
+        "White played Nf3. Find the best move for Black."
+    );
+    assert_eq!(
+        puzzle_opening(false, "d5"),
+        "Black played d5. Find the best move for White."
+    );
+    assert_eq!(find_best_move(true), "Find the best move for White.");
+    assert_eq!(hint_from("e2"), "Hint: move the piece on e2.");
+    assert_eq!(hint_move("e2", "e4"), "Hint: e2 to e4.");
+    assert_eq!(puzzle_line(&["e4".into(), "e5".into()]), "Line: e4 e5");
+    assert_eq!(puzzle_rating(1544), "Puzzle rating 1544");
+    assert_eq!(making_puzzles(3, 12), "Making puzzles… 3 of 12");
+    assert_eq!(puzzles_from_game(2), "2 puzzles from this game.");
+    assert_eq!(puzzles_from_game(1), "1 puzzle from this game.");
+    assert_eq!(puzzles_from_game(0), "No puzzles from this game.");
+    assert_eq!(
+        making_stopped(3, 7),
+        "Making puzzles stopped at 3 of 7. Tap Analyse to go on."
+    );
+    assert_eq!(
+        PUZZLES_NOT_AVAILABLE,
+        "Puzzles are not available while a Lichess game is open."
+    );
+}
+
+#[test]
+fn every_puzzle_text_appears_once_in_the_list() {
+    let texts = puzzle_texts();
+    let mut seen = std::collections::BTreeSet::new();
+    for t in &texts {
+        assert!(seen.insert(t.clone()), "twice: {t}");
+    }
+    assert_eq!(texts.len(), 39);
+}
+
+#[test]
+fn every_puzzle_text_is_written_in_a_spec() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../openspec");
+    let mut files = Vec::new();
+    spec_files(&root, &mut files);
+    if files.is_empty() {
+        eprintln!("SKIPPED: the specs are not in the tree");
+        return;
+    }
+    let all: String = files
+        .iter()
+        .filter_map(|f| std::fs::read_to_string(f).ok())
+        .collect();
+    let mut formatted = vec![
+        puzzle_progress(41, 7),
+        puzzle_counts(312, 41, 7),
+        puzzle_opening(true, "Nf3"),
+        find_best_move(true),
+        hint_from("e2"),
+        hint_move("e2", "e4"),
+    ];
+    formatted.extend(puzzle_texts());
+    // Labels the specs name without backticks around each (the lists of options), and the
+    // spec strings that carry a placeholder, are checked by the exact-string test above.
+    let labels = [
+        SOURCE,
+        DIFFICULTY,
+        THEME,
+        BACK,
+        START,
+        HINT,
+        TRY_AGAIN,
+        NEXT_PUZZLE,
+        FLIP_BOARD,
+    ];
+    let mut missing = Vec::new();
+    for t in formatted {
+        if labels.contains(&t.as_str()) {
+            continue;
+        }
+        let spec_form = t.replace(
+            "White played Nf3. Find the best move for Black.",
+            "{Side} played {san}. Find the best move for {Side}.",
+        );
+        if !(all.contains(&format!("`{t}`"))
+            || all.contains(&format!("`{spec_form}`"))
+            || placeholder_in_spec(&all, &t))
+        {
+            missing.push(t);
+        }
+    }
+    eprintln!("not in a spec, only in design.md: {missing:?}");
+    // Only these are written in design decision 12 and not (yet) in a spec of the change.
+    let design_only = [
+        NO_MISTAKE_PUZZLES,
+        PUZZLE_LIST_UNREADABLE,
+        NO_PUZZLES_FROM_GAME,
+        NOT_THE_SOLUTION_ON_BOARD,
+    ];
+    for t in &missing {
+        assert!(
+            design_only.contains(&t.as_str()),
+            "not in any spec, in backticks: {t}"
+        );
+    }
+}
+
+/// A spec string with `{n}`-style placeholders matches the formatted text.
+fn placeholder_in_spec(all: &str, text: &str) -> bool {
+    all.split('`').any(|piece| {
+        piece.contains('{') && {
+            let (head, tail) = piece.split_once('{').unwrap_or((piece, ""));
+            let tail = tail.rsplit_once('}').map(|(_, t)| t).unwrap_or("");
+            !head.is_empty() && text.starts_with(head) && text.ends_with(tail)
+        }
+    })
+}

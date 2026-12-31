@@ -87,6 +87,50 @@ var stepBack = "Back";
 var stepForward = "Forward";
 var stepEnd = "End";
 
+// Puzzles (local-puzzles design decisions 9, 10 and 12). The count line, the status, the info
+// line and the notices come ready-made from the backend; these are the fixed labels.
+var puzzlesTitle = "Puzzles";
+var puzzlesBack = "Back";
+var puzzlesStart = "Start";
+var puzzlesSource = "Source";
+var puzzlesSourceBundled = "Puzzles";
+var puzzlesSourceMine = "My mistakes";
+var puzzlesDifficulty = "Difficulty";
+var puzzlesTheme = "Theme";
+var puzzlesNotUsed = "Not used for My mistakes";
+var puzzleHint = "Hint";
+var puzzleTryAgain = "Try again";
+var puzzleNext = "Next puzzle";
+var puzzleFlip = "Flip board";
+var menuPuzzles = "Puzzles";
+var notTriedYet = "Not tried yet";
+
+// The four difficulties: the code the backend uses, the label and the band shown under it.
+var difficulties = [
+    { "name": "easy", "label": "Easy", "band": "under 1000" },
+    { "name": "medium", "label": "Medium", "band": "1000–1599" },
+    { "name": "hard", "label": "Hard", "band": "1600–1999" },
+    { "name": "expert", "label": "Expert", "band": "2000 and up" }
+];
+
+// The nine themes, three to a row.
+var themes = [
+    { "name": "any", "label": "Any" },
+    { "name": "mateIn1", "label": "Mate in 1" },
+    { "name": "mateIn2", "label": "Mate in 2" },
+    { "name": "fork", "label": "Fork" },
+    { "name": "pin", "label": "Pin" },
+    { "name": "backRankMate", "label": "Back rank" },
+    { "name": "discoveredAttack", "label": "Discovered attack" },
+    { "name": "endgame", "label": "Endgame" },
+    { "name": "hangingPiece", "label": "Hanging piece" }
+];
+
+// `Solved 41 · Failed 7` (the puzzle screen's counts line).
+function solvedFailed(solved, failed) {
+    return "Solved " + solved + " · Failed " + failed;
+}
+
 // The opening catalogue (opening-library design decision 5).
 var menuOpenings = "Openings";
 var openingsTitle = "Openings";

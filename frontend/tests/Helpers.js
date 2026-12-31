@@ -29,6 +29,9 @@ function state(overrides) {
         "recentCount": 0,
         "recentUnreadable": false,
         "recent": null,
+        "puzzleMenu": { "available": true, "notice": "", "progress": "Not tried yet" },
+        "puzzles": null,
+        "puzzle": null,
         "view": null,
         "openings": [],
         "openingsSide": "white",
@@ -55,6 +58,58 @@ function find(item, name) {
             return found;
     }
     return null;
+}
+
+// The state of the `Puzzles` screen, with overrides for its `puzzles` part.
+function puzzlesState(overrides, puzzles) {
+    var p = {
+        "source": "bundled",
+        "difficulty": "easy",
+        "theme": "any",
+        "matching": 312,
+        "solved": 41,
+        "failed": 7,
+        "countLine": "312 puzzles · 41 solved · 7 failed",
+        "canStart": true,
+        "bundledAvailable": true,
+        "notice": ""
+    };
+    for (var k in puzzles)
+        p[k] = puzzles[k];
+    var o = { "screen": "puzzles", "puzzles": p };
+    for (var j in overrides)
+        o[j] = overrides[j];
+    return state(o);
+}
+
+// The state of a puzzle on the screen: Black to find the move after White's Nf3.
+function puzzleState(overrides, puzzle) {
+    var p = {
+        "source": "bundled",
+        "id": "abc12",
+        "rating": 600,
+        "solved": false,
+        "themes": [],
+        "info": "Puzzle rating 600",
+        "hint": null,
+        "counts": { "solved": 41, "failed": 7 }
+    };
+    for (var k in puzzle)
+        p[k] = puzzle[k];
+    var o = {
+        "screen": "localPuzzle",
+        "orientation": "black",
+        "turn": "black",
+        "userColour": "black",
+        "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+        "legalMoves": ["b8c6", "g8f6", "d7d6", "a7a6"],
+        "lastMove": { "from": "g1", "to": "f3" },
+        "status": "White played Nf3. Find the best move for Black.",
+        "puzzle": p
+    };
+    for (var j in overrides)
+        o[j] = overrides[j];
+    return state(o);
 }
 
 // The analysis block of a state: a finished one of a 6-ply game with one mark, to change.

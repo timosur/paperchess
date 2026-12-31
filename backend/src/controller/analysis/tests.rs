@@ -96,6 +96,7 @@ fn settings(dir: &Dir) -> Settings {
             devfs: dir.0.join("dev"),
         },
         board_wait: Duration::from_secs(60),
+        puzzles_path: dir.0.join("puzzles-none.tsv"),
     }
 }
 
@@ -787,7 +788,10 @@ fn a_write_that_fails_is_shown_and_the_analysis_goes_on_in_memory() {
     let mut c = open(&dir, &entry);
     analyse_fully(&mut c);
     let s = c.state();
-    assert_eq!(s["notice"], "The analysis could not be saved.");
+    assert_eq!(
+        s["notice"],
+        "No puzzles from this game.  ·  The analysis could not be saved."
+    );
     assert_eq!(s["analysis"]["marks"], 1, "the marks can be shown");
     assert_eq!(
         std::fs::read(dir.0.join("analysis")).unwrap(),
@@ -1242,7 +1246,10 @@ fn a_failed_write_is_not_reported_for_another_game() {
     std::fs::write(dir.0.join("analysis"), b"in the way").unwrap();
     let mut c = open(&dir, &entry);
     analyse_fully(&mut c);
-    assert_eq!(c.state()["notice"], "The analysis could not be saved.");
+    assert_eq!(
+        c.state()["notice"],
+        "No puzzles from this game.  ·  The analysis could not be saved."
+    );
     cmd(&mut c, json!({"cmd": "recent"}));
     cmd(&mut c, json!({"cmd": "openGame", "id": other.id}));
     assert_eq!(c.state()["notice"], "");
@@ -1275,4 +1282,388 @@ fn the_result_is_written_after_every_ten_positions_and_at_shutdown() {
     );
     c.shutdown();
     assert_eq!(saved_positions(&dir, &entry), 13);
+}
+
+// ---- puzzles from mistakes (`local-puzzles` section 10) ----
+
+/// The fake engine's second lines: `(ply, score, move)`; `score` is `cp` or `mate` text.
+fn write_second(dir: &Dir, entry: &Entry, lines: &[(usize, &str, Option<&str>)]) {
+    let positions = entry.positions().unwrap();
+    let mut table = String::new();
+    for (ply, score, mv) in lines {
+        let pos = &positions[*ply];
+        let played = entry.moves.get(*ply).cloned().unwrap_or_default();
+        let first = other_move(pos, &played);
+        let second = mv
+            .map(String::from)
+            .unwrap_or_else(|| other_move(pos, &first));
+        table.push_str(&format!("{}|{score}|{second}\n", fen_of(pos)));
+    }
+    std::fs::write(dir.side("second"), table).unwrap();
+}
+
+fn mine_ids(c: &Controller) -> Vec<String> {
+    c.puzzles
+        .mine()
+        .puzzles
+        .iter()
+        .map(|p| p.id.clone())
+        .collect()
+}
+
+fn mine_file(dir: &Dir) -> PathBuf {
+    dir.0.join("puzzles").join("mine.json")
+}
+
+/// A game of six plies with the user's blunder at `bad` and the engine's table for it, whose
+/// second lines are `second`.
+fn blundered(dir: &Dir, bad: &[usize], second: &[(usize, &str, Option<&str>)]) -> Entry {
+    let entry = archive_game(dir, Color::White, &ucis(&GAME6));
+    write_answers(dir, &entry, bad);
+    write_second(dir, &entry, second);
+    entry
+}
+
+#[test]
+fn an_only_move_becomes_a_puzzle_and_the_notice_says_so() {
+    let dir = Dir::new();
+    let entry = blundered(&dir, &[2], &[(2, "-300", None)]);
+    let mut c = open(&dir, &entry);
+    analyse_fully(&mut c);
+    let mine = c.puzzles.mine().puzzles.clone();
+    assert_eq!(mine.len(), 1);
+    let p = &mine[0];
+    let positions = entry.positions().unwrap();
+    assert_eq!(p.fen, fen_of(&positions[2]));
+    assert_eq!(p.played, "g1f3");
+    assert_eq!(p.best, other_move(&positions[2], "g1f3"));
+    assert_eq!(p.line, std::slice::from_ref(&p.best));
+    assert_eq!(p.last_san.as_deref(), Some("e5"));
+    assert_eq!((p.ply, p.game_id.as_str()), (2, entry.id.as_str()));
+    assert_eq!(c.state()["notice"], "1 puzzle from this game.");
+    assert!(c
+        .puzzles
+        .mine_processed(&entry.id, &crate::analysis::store::digest(&entry)));
+    assert!(mine_file(&dir).exists());
+    // The two-line search was asked for with MultiPV 2, and the engine went.
+    let lines = dir.lines();
+    assert!(lines.contains(&"setoption name MultiPV value 2".to_string()));
+    assert_eq!(dir.gos(), 7 + 1, "seven positions and one second search");
+    assert!(wait_gone_all(&dir));
+}
+
+#[test]
+fn two_good_moves_make_no_puzzle_and_the_game_is_processed_all_the_same() {
+    let dir = Dir::new();
+    let entry = blundered(&dir, &[2], &[(2, "-10", None)]);
+    let mut c = open(&dir, &entry);
+    analyse_fully(&mut c);
+    assert!(mine_ids(&c).is_empty());
+    assert_eq!(c.state()["notice"], "No puzzles from this game.");
+    assert!(c
+        .puzzles
+        .mine_processed(&entry.id, &crate::analysis::store::digest(&entry)));
+}
+
+#[test]
+fn a_second_line_that_walks_into_a_mate_makes_a_puzzle() {
+    let dir = Dir::new();
+    let entry = blundered(&dir, &[2], &[(2, "mate-2", None)]);
+    let mut c = open(&dir, &entry);
+    analyse_fully(&mut c);
+    assert_eq!(mine_ids(&c).len(), 1);
+}
+
+#[test]
+fn a_position_that_was_lost_already_is_not_searched_again() {
+    let dir = Dir::new();
+    let entry = archive_game(&dir, Color::White, &ucis(&GAME6));
+    write_answers(&dir, &entry, &[2]);
+    // About 19 % before the blunder (−400 cp), about 2 % after it (the opponent at +1000).
+    let positions = entry.positions().unwrap();
+    let mut table = std::fs::read_to_string(dir.side("answers")).unwrap();
+    let before = fen_of(&positions[2]);
+    let after = fen_of(&positions[3]);
+    table = table
+        .lines()
+        .map(|l| {
+            if l.starts_with(&format!("{before}|")) {
+                let best = l.rsplit('|').next().unwrap();
+                format!("{before}|-400|{best}")
+            } else if l.starts_with(&format!("{after}|")) {
+                let best = l.rsplit('|').next().unwrap();
+                format!("{after}|1000|{best}")
+            } else {
+                l.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(dir.side("answers"), table + "\n").unwrap();
+    write_second(&dir, &entry, &[(2, "-900", None)]);
+    let mut c = open(&dir, &entry);
+    analyse_fully(&mut c);
+    assert_eq!(c.state()["analysis"]["marks"], 1, "the blunder is marked");
+    assert!(mine_ids(&c).is_empty());
+    assert_eq!(dir.gos(), 7, "no second search");
+    assert_eq!(c.state()["notice"], "No puzzles from this game.");
+}
+
+#[test]
+fn the_same_position_from_a_second_game_is_stored_once() {
+    let dir = Dir::new();
+    let first = blundered(&dir, &[0], &[(0, "-300", None)]);
+    let mut c = open(&dir, &first);
+    analyse_fully(&mut c);
+    assert_eq!(mine_ids(&c).len(), 1);
+    // Another game that starts the same way and blunders in the same position.
+    let other = archive_game(
+        &dir,
+        Color::White,
+        &ucis(&["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "a7a6"]),
+    );
+    write_answers(&dir, &other, &[0]);
+    write_second(&dir, &other, &[(0, "-300", None)]);
+    cmd(&mut c, json!({"cmd": "menu"}));
+    c.recent = archive::list(&dir.0);
+    open_in(&mut c, &other);
+    analyse_fully(&mut c);
+    assert_eq!(mine_ids(&c).len(), 1, "no second puzzle");
+    assert_eq!(c.state()["notice"], "No puzzles from this game.");
+}
+
+#[test]
+fn a_game_that_was_processed_is_not_searched_again_after_a_restart() {
+    let dir = Dir::new();
+    let entry = blundered(&dir, &[2], &[(2, "-300", None)]);
+    let mut c = open(&dir, &entry);
+    analyse_fully(&mut c);
+    let gos = dir.gos();
+    drop(c);
+    let mut c = {
+        let mut c = start(&dir);
+        open_in(&mut c, &entry);
+        c
+    };
+    let a = c.state()["analysis"].clone();
+    assert_eq!(
+        (a["state"].as_str(), a["canStart"].as_bool()),
+        (Some("done"), Some(false))
+    );
+    cmd(&mut c, json!({"cmd": "analyse"}));
+    assert_eq!(an_state(&c), "done");
+    assert_eq!(dir.gos(), gos, "no search");
+    assert_eq!(mine_ids(&c).len(), 1);
+}
+
+#[test]
+fn stop_keeps_the_puzzles_made_and_analyse_goes_on_with_the_step() {
+    let dir = Dir::new();
+    let entry = blundered(&dir, &[0, 2], &[(0, "-300", None), (2, "-300", None)]);
+    let mut c = open(&dir, &entry);
+    cmd(&mut c, json!({"cmd": "analyse"}));
+    // The positions first, then the step: wait until it has made its first puzzle.
+    pump(&mut c, |c| {
+        c.analysis.making.as_ref().is_some_and(|m| m.done() >= 1)
+    });
+    cmd(&mut c, json!({"cmd": "analysisStop"}));
+    assert_eq!(an_state(&c), "stopped");
+    assert_eq!(
+        c.state()["notice"],
+        "Making puzzles stopped at 1 of 2. Tap Analyse to go on."
+    );
+    assert_eq!(mine_ids(&c).len(), 1, "what was made stays");
+    assert!(!c
+        .puzzles
+        .mine_processed(&entry.id, &crate::analysis::store::digest(&entry)));
+    assert_eq!(c.state()["analysis"]["canStart"], true);
+    // The file on disk has it too.
+    assert!(std::fs::read_to_string(mine_file(&dir))
+        .unwrap()
+        .contains(&entry.id));
+    // `Analyse` on the complete result goes straight to the step: no position is searched again.
+    let gos = dir.gos();
+    cmd(&mut c, json!({"cmd": "analyse"}));
+    wait_state(&mut c, "done");
+    assert_eq!(dir.gos() - gos, 2, "the two positions of the step only");
+    assert_eq!(mine_ids(&c).len(), 2);
+    assert!(c
+        .puzzles
+        .mine_processed(&entry.id, &crate::analysis::store::digest(&entry)));
+    assert!(wait_gone_all(&dir));
+}
+
+#[test]
+fn an_engine_that_crashes_while_making_puzzles_keeps_what_was_made_and_the_analysis() {
+    let dir = Dir::new();
+    let entry = blundered(&dir, &[0, 2], &[(0, "-300", None), (2, "-300", None)]);
+    // Seven searches for the positions, the first of the step, then the crash at the second.
+    std::fs::write(dir.side("crash"), "9").unwrap();
+    let mut c = open(&dir, &entry);
+    cmd(&mut c, json!({"cmd": "analyse"}));
+    wait_state(&mut c, "failed");
+    assert_eq!(
+        c.state()["notice"],
+        "Stockfish stopped. Tap Analyse to try again."
+    );
+    assert_eq!(mine_ids(&c).len(), 1);
+    assert_eq!(saved_positions(&dir, &entry), 7, "no position is lost");
+    assert!(!c
+        .puzzles
+        .mine_processed(&entry.id, &crate::analysis::store::digest(&entry)));
+    assert!(wait_gone_all(&dir));
+    // Tap Analyse again: the step is made again (the engine does not crash now).
+    std::fs::remove_file(dir.side("crash")).unwrap();
+    cmd(&mut c, json!({"cmd": "analyse"}));
+    wait_state(&mut c, "done");
+    assert_eq!(mine_ids(&c).len(), 2);
+}
+
+#[test]
+fn no_puzzle_is_made_while_a_lichess_game_is_open() {
+    let dir = Dir::new();
+    let entry = blundered(&dir, &[2], &[(2, "-300", None)]);
+    let mut c = open(&dir, &entry);
+    analyse_fully(&mut c);
+    // Make the result complete but not processed again.
+    c.puzzles.forget_processed();
+    let gos = dir.gos();
+    c.lichess_lock = true;
+    let a = c.state()["analysis"].clone();
+    assert_eq!(a["state"], "done", "the step is closed");
+    assert_eq!(a["canStart"], false);
+    cmd(&mut c, json!({"cmd": "analyse"}));
+    c.poll_engine();
+    assert_eq!(an_state(&c), "done");
+    assert_eq!(dir.gos(), gos);
+    assert!(wait_gone_all(&dir), "no engine process");
+    // Opened again, the step is there.
+    c.lichess_lock = false;
+    assert_eq!(c.state()["analysis"]["state"], "partial");
+}
+
+#[test]
+fn a_lichess_game_that_opens_during_the_step_stops_it_and_ends_the_engine() {
+    let dir = Dir::new();
+    let entry = blundered(&dir, &[0, 2], &[(0, "-300", None), (2, "-300", None)]);
+    std::fs::write(dir.side("delay"), "0.3").unwrap();
+    let mut c = open(&dir, &entry);
+    cmd(&mut c, json!({"cmd": "analyse"}));
+    pump(&mut c, |c| c.analysis.making.is_some());
+    c.lichess_lock = true;
+    pump(&mut c, |c| an_state(c) == "stopped");
+    assert!(wait_gone_all(&dir));
+}
+
+#[test]
+fn a_puzzle_stays_when_its_game_leaves_the_archive_and_is_offered_under_my_mistakes() {
+    let dir = Dir::new();
+    let entry = blundered(&dir, &[2], &[(2, "-300", None)]);
+    let mut c = open(&dir, &entry);
+    analyse_fully(&mut c);
+    drop(c);
+    std::fs::remove_file(dir.0.join("games").join(format!("{}.json", entry.id))).unwrap();
+    let _ = std::fs::remove_dir_all(dir.0.join("analysis"));
+    let mut c = start(&dir);
+    cmd(&mut c, json!({"cmd": "puzzles"}));
+    cmd(
+        &mut c,
+        json!({"cmd": "puzzleChoose", "source": "mine", "difficulty": "easy", "theme": "any"}),
+    );
+    let s = c.state();
+    assert_eq!(s["puzzles"]["matching"], 1);
+    assert_eq!(s["puzzles"]["countLine"], "1 puzzle · 0 solved · 0 failed");
+    assert_eq!(s["puzzles"]["canStart"], true);
+}
+
+/// A puzzle from a mistake on the screen: made from the blunder at ply 2 of `GAME6`.
+fn mine_puzzle_open(dir: &Dir) -> (Controller, String, String) {
+    let entry = blundered(dir, &[2], &[(2, "-300", None)]);
+    let mut c = open(dir, &entry);
+    analyse_fully(&mut c);
+    let best = c.puzzles.mine().puzzles[0].best.clone();
+    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "puzzles"}));
+    cmd(
+        &mut c,
+        json!({"cmd": "puzzleChoose", "source": "mine", "difficulty": "easy", "theme": "any"}),
+    );
+    cmd(&mut c, json!({"cmd": "puzzleStart"}));
+    assert_eq!(c.state()["screen"], "localPuzzle");
+    (c, best, "g1f3".to_string())
+}
+
+fn uci_move(c: &mut Controller, uci: &str) {
+    cmd(
+        c,
+        json!({"cmd": "move", "from": &uci[0..2], "to": &uci[2..4]}),
+    );
+}
+
+#[test]
+fn a_puzzle_from_a_mistake_starts_before_the_mistake_and_the_best_move_solves_it() {
+    let dir = Dir::new();
+    let (mut c, best, _) = mine_puzzle_open(&dir);
+    let s = c.state();
+    assert_eq!(
+        s["status"],
+        "Black played e5. Find the best move for White."
+    );
+    assert_eq!(s["userColour"], "white");
+    assert_eq!(s["puzzle"]["source"], "mine");
+    assert_eq!(s["puzzle"]["info"], "From your game");
+    uci_move(&mut c, &best);
+    let s = c.state();
+    assert_eq!(s["status"], "Solved!");
+    let info = s["puzzle"]["info"].as_str().unwrap();
+    assert!(info.starts_with("From your game · Line: "), "{info}");
+    assert_eq!(s["puzzle"]["counts"], json!({"solved": 1, "failed": 0}));
+}
+
+#[test]
+fn the_move_that_was_the_mistake_and_a_good_but_different_move_are_not_the_solution() {
+    let dir = Dir::new();
+    let (mut c, best, played) = mine_puzzle_open(&dir);
+    uci_move(&mut c, &played);
+    assert_eq!(c.state()["status"], "Not the solution. Try again.");
+    assert_eq!(
+        c.state()["puzzle"]["counts"],
+        json!({"solved": 0, "failed": 1})
+    );
+    // Another legal move: neither the stored best move nor the played one.
+    let pos = c.puzzles.solver_position().unwrap().0;
+    let other = pos
+        .legal_moves()
+        .into_iter()
+        .map(|m| UciMove::from_standard(m).to_string())
+        .find(|m| *m != best && *m != played && !m.starts_with("d1h5"))
+        .unwrap();
+    cmd(&mut c, json!({"cmd": "puzzleRetry"}));
+    uci_move(&mut c, &other);
+    assert_eq!(c.state()["status"], "Not the solution. Try again.");
+    assert_eq!(dir.gos(), 7 + 1, "the engine was not asked");
+}
+
+#[test]
+fn puzzles_from_mistakes_open_no_network_connection() {
+    // The code path has no HTTP client: nothing in `puzzle/` or `controller/analysis.rs` names a
+    // socket or a URL, and the whole step runs offline in the tests above.
+    for file in [
+        "src/puzzle/mine.rs",
+        "src/puzzle/maker.rs",
+        "src/puzzle/session.rs",
+        "src/controller/analysis.rs",
+    ] {
+        let text =
+            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
+        for word in [
+            "TcpStream",
+            "UdpSocket",
+            "http://",
+            "https://",
+            "lichess.org",
+        ] {
+            assert!(!text.contains(word), "{file} mentions {word}");
+        }
+    }
 }

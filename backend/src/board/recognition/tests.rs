@@ -846,3 +846,143 @@ fn a_reanchor_ends_the_wait() {
     rig.r.reanchor(after);
     assert!(!rig.r.awaiting_engine_move());
 }
+
+// ---- parameters per mode (`local-puzzles`: the puzzle's 5 reports and 700 ms, no default queen) ----
+
+mod params {
+    use super::*;
+
+    const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const AFTER_E4: &str = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR";
+
+    fn synced(params: Params, at: Instant) -> (Recognizer, Chess) {
+        let pos = position(START);
+        let mut r = Recognizer::with_params(pos.board().clone(), params);
+        for i in 0..params.stable_reports {
+            r.feed_at(
+                reading(placement_of(START)),
+                Some(&pos),
+                at + Duration::from_millis(i as u64 * 100),
+            );
+        }
+        assert!(r.is_synced());
+        (r, pos)
+    }
+
+    #[test]
+    fn offline_parameters_are_three_reports_no_minimum_and_a_default_queen() {
+        assert_eq!(Params::OFFLINE.stable_reports, 3);
+        assert_eq!(Params::OFFLINE.min_hold, None);
+        assert_eq!(
+            Params::OFFLINE,
+            Params {
+                stable_reports: 3,
+                min_hold: None,
+                default_queen: true
+            }
+        );
+        let t = Instant::now();
+        let (mut r, pos) = synced(Params::OFFLINE, t);
+        let mut found = None;
+        for _ in 0..3 {
+            found = r.feed_at(reading(AFTER_E4), Some(&pos), t);
+        }
+        assert_eq!(found.map(|m| m.uci), Some("e2e4".to_string()));
+    }
+
+    #[test]
+    fn a_puzzle_move_needs_five_reports() {
+        let t = Instant::now();
+        let (mut r, pos) = synced(Params::PUZZLE, t);
+        let later = t + Duration::from_secs(5);
+        for i in 0..4 {
+            assert_eq!(
+                r.feed_at(
+                    reading(AFTER_E4),
+                    Some(&pos),
+                    later + Duration::from_millis(i * 200)
+                ),
+                None
+            );
+        }
+        let found = r.feed_at(
+            reading(AFTER_E4),
+            Some(&pos),
+            later + Duration::from_millis(800),
+        );
+        assert_eq!(found.map(|m| m.uci), Some("e2e4".to_string()));
+    }
+
+    #[test]
+    fn a_burst_of_reports_waits_for_700_ms_of_wall_time() {
+        let t = Instant::now();
+        let (mut r, pos) = synced(Params::PUZZLE, t);
+        let start = t + Duration::from_secs(5);
+        for i in 0..8 {
+            // 8 reports in 200 ms
+            assert_eq!(
+                r.feed_at(
+                    reading(AFTER_E4),
+                    Some(&pos),
+                    start + Duration::from_millis(i * 25)
+                ),
+                None
+            );
+        }
+        assert_eq!(*r.status(), BoardStatus::Settling);
+        assert_eq!(
+            r.feed_at(
+                reading(AFTER_E4),
+                Some(&pos),
+                start + Duration::from_millis(699)
+            ),
+            None
+        );
+        let found = r.feed_at(
+            reading(AFTER_E4),
+            Some(&pos),
+            start + Duration::from_millis(700),
+        );
+        assert_eq!(found.map(|m| m.uci), Some("e2e4".to_string()));
+    }
+
+    #[test]
+    fn a_puzzle_never_plays_a_default_queen() {
+        let fen = "8/P6k/8/8/8/8/8/4K3 w - - 0 1";
+        let pos = position(fen);
+        let resting = "P7/7k/8/8/8/8/8/4K3";
+        let t = Instant::now();
+        let mut r = Recognizer::with_params(pos.board().clone(), Params::PUZZLE);
+        for i in 0..5 {
+            r.feed_at(
+                reading(placement_of(fen)),
+                Some(&pos),
+                t + Duration::from_millis(i * 200),
+            );
+        }
+        let later = t + Duration::from_secs(10);
+        for i in 0..20 {
+            assert_eq!(
+                r.feed_at(
+                    reading(resting),
+                    Some(&pos),
+                    later + Duration::from_millis(i * 100)
+                ),
+                None
+            );
+        }
+        // With the queen put down, the move is found.
+        let queen = "Q7/7k/8/8/8/8/8/4K3";
+        let mut found = None;
+        for i in 0..8 {
+            found = r
+                .feed_at(
+                    reading(queen),
+                    Some(&pos),
+                    later + Duration::from_secs(3) + Duration::from_millis(i * 100),
+                )
+                .or(found);
+        }
+        assert_eq!(found.map(|m| m.uci), Some("a7a8q".to_string()));
+    }
+}

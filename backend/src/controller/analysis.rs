@@ -15,6 +15,7 @@ use crate::analysis::store::{self, AnalysisFile, Loaded};
 use crate::analysis::SAVE_EVERY;
 use crate::engine::{analysis_config, available_engine, Engine, EngineEvent};
 use crate::game::EngineState;
+use crate::puzzle::maker::{Maker, MakerState};
 use crate::texts;
 
 /// Rows of one page of the list of marks.
@@ -76,6 +77,11 @@ pub(super) struct Session {
     unsaved: usize,
     /// The last write of the result failed.
     save_failed: bool,
+    /// The step that makes puzzles from the marks of a complete result (`local-puzzles`): after
+    /// the last position, or on `Analyse` for a complete result whose game was not processed.
+    making: Option<Maker>,
+    /// What the last finished step made, as the notice shows it.
+    made_note: Option<String>,
 }
 
 impl Session {
@@ -88,6 +94,13 @@ impl Session {
         self.run
             .as_ref()
             .is_some_and(|r| r.state() == RunState::Running)
+            || self.making_running()
+    }
+
+    fn making_running(&self) -> bool {
+        self.making
+            .as_ref()
+            .is_some_and(|m| m.state() == MakerState::Running)
     }
 
     /// The loop has to look at the engine soon.
@@ -130,19 +143,6 @@ impl Blocker {
 }
 
 impl Controller {
-    /// No local engine while a Lichess game, seek or puzzle is open or a lock marker exists.
-    /// `lichess-play` is not merged yet: until it is, nothing opens one outside the tests.
-    fn lichess_open(&self) -> bool {
-        #[cfg(test)]
-        {
-            self.lichess_lock
-        }
-        #[cfg(not(test))]
-        {
-            false
-        }
-    }
-
     /// The engine may run for an analysis (asked before the start and before every `go`).
     fn engine_allowed(&self) -> bool {
         !self.lichess_open()
@@ -168,17 +168,43 @@ impl Controller {
 
     /// `none`, `running`, `partial`, `done`, `stopped` or `failed`.
     fn analysis_state(&self, r: &Review) -> &'static str {
+        match self.analysis.making.as_ref().map(Maker::state) {
+            Some(MakerState::Running) => return "running",
+            Some(MakerState::Failed) => return "failed",
+            Some(MakerState::Stopped) => return "stopped",
+            Some(MakerState::Done) | None => {}
+        }
+        // A complete result whose puzzles are still to be made can be started again.
+        let complete = if self.puzzle_step_open(r) {
+            "partial"
+        } else {
+            "done"
+        };
         match self.analysis.run.as_ref().map(Run::state) {
             Some(RunState::Running) => "running",
             Some(RunState::Stopped) => "stopped",
             Some(RunState::Failed) => "failed",
-            Some(RunState::Done) => "done",
+            Some(RunState::Done) => complete,
             None => match &r.an.file {
                 None => "none",
-                Some(f) if f.is_complete() => "done",
+                Some(f) if f.is_complete() => complete,
                 Some(_) => "partial",
             },
         }
+    }
+
+    /// The result of the viewer's game is complete, the game has not been turned into puzzles,
+    /// and there is something to search: `Analyse` goes on with the puzzle step. Never while a
+    /// Lichess game is open (then nothing is read or started).
+    fn puzzle_step_open(&self, r: &Review) -> bool {
+        let Some(file) = r.an.file.as_ref().filter(|f| f.is_complete()) else {
+            return false;
+        };
+        !self.lichess_open()
+            && !self
+                .puzzles
+                .mine_processed(&r.entry.id, &store::digest(&r.entry))
+            && !crate::puzzle::maker::candidates(&r.entry, file).is_empty()
     }
 
     // ---- leaving, stopping ----
@@ -199,11 +225,26 @@ impl Controller {
                 _ => run.stop(),
             }
         }
+        if let Some(maker) = self.analysis.making.as_mut() {
+            match how {
+                RunState::Failed => maker.fail(),
+                _ => maker.stop(),
+            }
+            // The puzzles made so far stay; the game is not processed.
+            self.puzzles.save_mine();
+        }
         if let Some(engine) = self.analysis.engine.as_mut() {
             let _ = engine.abort_search();
         }
         self.analysis.searching = None;
-        self.save_result();
+        let run_open = self
+            .analysis
+            .run
+            .as_ref()
+            .is_some_and(|r| r.state() != RunState::Done);
+        if run_open || self.analysis.unsaved > 0 {
+            self.save_result();
+        }
         if kill || how == RunState::Failed {
             self.analysis.kill();
         }
@@ -256,6 +297,17 @@ impl Controller {
             return;
         }
         if matches!(self.analysis_state(r), "done") {
+            return;
+        }
+        // A complete result: straight to the puzzle step.
+        if r.an.file.as_ref().is_some_and(AnalysisFile::is_complete) {
+            if self.puzzle_step_open(r) {
+                let (entry, file) = (r.entry.clone(), r.an.file.clone());
+                if let Some(file) = file {
+                    self.analysis.save_failed = false;
+                    self.launch_making(entry, file);
+                }
+            }
             return;
         }
         // The saved partial result, or a new one (a stale or damaged file is replaced).
@@ -362,6 +414,9 @@ impl Controller {
             self.end_run(RunState::Stopped, true);
             return true;
         }
+        if self.analysis.making_running() {
+            return self.pump_making();
+        }
         let Some(engine) = self.analysis.engine.as_mut() else {
             self.end_run(RunState::Failed, true);
             return true;
@@ -432,11 +487,134 @@ impl Controller {
         }
     }
 
-    /// The last position is in: save, and the engine goes.
+    /// The last position is in: save, and go on with the puzzles from the mistakes. The engine
+    /// goes when there is nothing more to search.
     fn finish_run(&mut self) {
         self.save_result();
+        self.refresh_review();
+        let made = self
+            .analysis
+            .run
+            .as_ref()
+            .map(|run| run.file().clone())
+            .zip(self.review.as_ref().map(|r| r.entry.clone()))
+            .filter(|(file, entry)| file.id == entry.id);
+        match made {
+            Some((file, entry)) => self.launch_making(entry, file),
+            None => self.analysis.kill(),
+        }
+        self.refresh_review();
+    }
+
+    // ---- the puzzles from the mistakes (`local-puzzles`) ----
+
+    /// Start the step that makes puzzles from the marks of a complete analysis. A game with no
+    /// position to search is processed at once, with no engine.
+    fn launch_making(&mut self, entry: crate::archive::Entry, file: AnalysisFile) {
+        self.analysis.made_note = None;
+        self.analysis.searching = None;
+        let mut maker = Maker::new(&entry, &file);
+        if maker.state() == MakerState::Done {
+            self.analysis.making = Some(maker);
+            self.finish_making();
+            return;
+        }
+        if !self.engine_allowed() {
+            self.analysis.kill();
+            return;
+        }
+        if !self.analysis.engine.as_ref().is_some_and(Engine::is_alive) {
+            let mut cfg = analysis_config(self.settings.engine_path.clone());
+            cfg.args = self.settings.engine_args.clone();
+            // One engine at a time: the game's engine goes before the analysis engine starts.
+            self.analysis.engine = Engine::start_exclusive(cfg, self.engine.as_mut()).ok();
+        }
+        if !self.analysis.engine.as_ref().is_some_and(Engine::is_alive) {
+            maker.fail();
+            self.analysis.kill();
+        }
+        self.analysis.making = Some(maker);
+    }
+
+    /// Every position was searched: the game is processed, the list is written, the engine goes.
+    fn finish_making(&mut self) {
+        let Some(maker) = self.analysis.making.take() else {
+            return;
+        };
+        self.puzzles.mark_mine_processed(&maker.game_id, &maker.fnv);
+        self.puzzles.save_mine();
+        self.analysis.made_note = Some(texts::puzzles_from_game(maker.made()));
         self.analysis.kill();
         self.refresh_review();
+    }
+
+    /// One look at the step: ask for the next position, take the answer of the two-line search.
+    /// Never waits for the engine. `true` when the state changed.
+    fn pump_making(&mut self) -> bool {
+        let Some(engine) = self.analysis.engine.as_mut() else {
+            self.end_run(RunState::Failed, true);
+            return true;
+        };
+        let Some((index, token, _)) = self.analysis.searching else {
+            let Some(maker) = self.analysis.making.as_ref() else {
+                return false;
+            };
+            return match maker.next_request() {
+                Some((index, fen)) => {
+                    self.analysis.token += 1;
+                    let token = self.analysis.token;
+                    if engine.analyse_lines(token, &fen, 2).is_ok() {
+                        self.analysis.searching = Some((index, token, Instant::now()));
+                        false
+                    } else {
+                        self.end_run(RunState::Failed, true);
+                        true
+                    }
+                }
+                None => {
+                    self.finish_making();
+                    true
+                }
+            };
+        };
+        match engine.next_event(std::time::Duration::ZERO) {
+            None => false,
+            Some(EngineEvent::Scored {
+                token: t,
+                best,
+                score,
+                pv,
+                second,
+                ..
+            }) if t == token => {
+                self.analysis.searching = None;
+                let made = self.analysis.making.as_mut().and_then(|maker| {
+                    maker.record(index, &best, score, &pv, second.map(|line| line.score))
+                });
+                if let Some(puzzle) = made {
+                    if self.puzzles.add_mine(puzzle) {
+                        if let Some(maker) = self.analysis.making.as_mut() {
+                            maker.kept();
+                        }
+                    }
+                }
+                if self
+                    .analysis
+                    .making
+                    .as_ref()
+                    .is_some_and(|m| m.state() == MakerState::Done)
+                {
+                    self.finish_making();
+                }
+                true
+            }
+            // An answer of a search that was dropped.
+            Some(EngineEvent::Scored { .. } | EngineEvent::BestMove { .. }) => false,
+            Some(EngineEvent::Failed { .. } | EngineEvent::Died { .. }) => {
+                self.end_run(RunState::Failed, true);
+                true
+            }
+        }
     }
 
     // ---- the state ----
@@ -558,20 +736,31 @@ impl Controller {
         if let Some(m) = shown_mark {
             return texts::mark_better(&m.best_san, &m.eval_before, &m.eval_after);
         }
+        let making = self.analysis.making.as_ref();
         let progress = match state {
-            "running" => self
-                .analysis
-                .run
-                .as_ref()
-                .map(|run| texts::analysing(run.current(), total, seconds_left)),
-            "stopped" => Some(texts::analysis_stopped(done, total)),
+            "running" => match making {
+                Some(m) => Some(texts::making_puzzles(m.current(), m.total())),
+                None => self
+                    .analysis
+                    .run
+                    .as_ref()
+                    .map(|run| texts::analysing(run.current(), total, seconds_left)),
+            },
+            "stopped" => Some(match making {
+                Some(m) => texts::making_stopped(m.done(), m.total()),
+                None => texts::analysis_stopped(done, total),
+            }),
+
             "failed" => Some(texts::ANALYSIS_FAILED.to_string()),
             "none" => blocker.and_then(Blocker::text).map(str::to_string),
+            // A complete result with its puzzles still to be made says nothing of a stop.
+            "partial" if done >= total => blocker.and_then(Blocker::text).map(str::to_string),
             "partial" => Some(
                 blocker
                     .and_then(Blocker::text)
                     .map_or_else(|| texts::analysis_stopped(done, total), str::to_string),
             ),
+            "done" => self.analysis.made_note.clone(),
             _ => None,
         };
         [

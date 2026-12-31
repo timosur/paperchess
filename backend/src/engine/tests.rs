@@ -2,7 +2,7 @@ use super::*;
 use shakmaty::Color::{Black, White};
 use std::io::Cursor;
 use std::os::unix::fs::PermissionsExt;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// The real engine, or `None` after printing the explicit skip message.
 fn real_engine() -> Option<PathBuf> {
@@ -1403,6 +1403,7 @@ fn scored(token: u64) -> EngineEvent {
         score: Score::Cp(25),
         pv: vec!["e7e5".into(), "g1f3".into()],
         depth: 12,
+        second: None,
     }
 }
 
@@ -1418,6 +1419,7 @@ fn a_position_is_scored_by_the_real_engine() {
         score,
         pv,
         depth,
+        second: _,
     } = ev
     else {
         panic!("{ev:?}");
@@ -1799,4 +1801,166 @@ fn a_second_go_stops_the_search_in_flight() {
     let log = fake.log();
     let from = log.iter().position(|l| l.starts_with("go ")).unwrap();
     assert_eq!(log[from + 1], "stop", "{log:?}");
+}
+
+// ---- analysis: two lines (`local-puzzles` section 9) ----
+
+/// What a healthy fake engine prints for a two-line search of `AFTER_E4`.
+const SCORED_TWO: &str = r#"echo "info depth 12 seldepth 14 multipv 1 score cp 25 nodes 9 pv e7e5 g1f3"; echo "info depth 12 seldepth 14 multipv 2 score cp -40 nodes 9 pv c7c5 g1f3"; echo "bestmove e7e5 ponder g1f3""#;
+
+fn next(engine: &mut Engine) -> Option<EngineEvent> {
+    engine.next_event(Duration::from_secs(10))
+}
+
+#[test]
+fn two_lines_send_multipv_2_before_the_search_and_give_the_second_line() {
+    let (fake, cfg) = analysis_fake(SCORED_TWO);
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse_lines(4, AFTER_E4, 2).unwrap();
+    assert_eq!(
+        next(&mut engine),
+        Some(EngineEvent::Scored {
+            token: 4,
+            best: "e7e5".into(),
+            score: Score::Cp(25),
+            pv: vec!["e7e5".into(), "g1f3".into()],
+            depth: 12,
+            second: Some(Alternative {
+                best: "c7c5".into(),
+                score: Score::Cp(-40),
+                pv: vec!["c7c5".into(), "g1f3".into()],
+            }),
+        })
+    );
+    let log = fake.log();
+    let at = |needle: &str| log.iter().position(|l| l == needle).unwrap();
+    assert!(at("setoption name MultiPV value 2") < at(&format!("position fen {AFTER_E4}")));
+    // The next one-line search sets it back.
+    engine.analyse(5, AFTER_E4).unwrap();
+    assert!(matches!(
+        next(&mut engine),
+        Some(EngineEvent::Scored {
+            token: 5,
+            second: None,
+            ..
+        })
+    ));
+    assert_eq!(
+        fake.log().last().map(String::as_str),
+        Some(GO_LINE),
+        "the go line comes last"
+    );
+    assert!(fake
+        .log()
+        .contains(&"setoption name MultiPV value 1".to_string()));
+}
+
+#[test]
+fn a_two_line_search_without_a_usable_second_line_gives_none() {
+    for second in [
+        // Missing.
+        "",
+        // A bound.
+        r#"echo "info depth 12 multipv 2 score cp -40 lowerbound pv c7c5";"#,
+        // A third line only.
+        r#"echo "info depth 12 multipv 3 score cp -40 pv c7c5";"#,
+        // The same move as the first line.
+        r#"echo "info depth 12 multipv 2 score cp -40 pv e7e5";"#,
+        // An illegal move.
+        r#"echo "info depth 12 multipv 2 score cp -40 pv e2e4";"#,
+        // Another depth.
+        r#"echo "info depth 11 multipv 2 score cp -40 pv c7c5";"#,
+    ] {
+        let go = format!(
+            r#"echo "info depth 12 multipv 1 score cp 25 pv e7e5 g1f3"; {second} echo "bestmove e7e5""#
+        );
+        let (_fake, cfg) = analysis_fake(&go);
+        let mut engine = Engine::start(cfg).unwrap();
+        engine.analyse_lines(1, AFTER_E4, 2).unwrap();
+        assert!(
+            matches!(
+                next(&mut engine),
+                Some(EngineEvent::Scored { second: None, .. })
+            ),
+            "{second}"
+        );
+    }
+}
+
+#[test]
+fn a_second_line_in_a_one_line_search_is_dropped() {
+    let (_fake, cfg) = analysis_fake(SCORED_TWO);
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse(1, AFTER_E4).unwrap();
+    // The fake prints both lines whatever was asked: the second one is refused.
+    let Some(EngineEvent::Scored { second, best, .. }) = next(&mut engine) else {
+        panic!("not scored");
+    };
+    assert_eq!((second, best.as_str()), (None, "e7e5"));
+}
+
+#[test]
+fn a_two_line_search_that_crashes_or_hangs_fails_like_a_one_line_search() {
+    let (_fake, cfg) = analysis_fake("exit 1");
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse_lines(3, AFTER_E4, 2).unwrap();
+    assert_eq!(
+        next(&mut engine),
+        Some(EngineEvent::Failed {
+            token: 3,
+            failure: Failure::Crashed
+        })
+    );
+    let (_fake, mut cfg) = analysis_fake("sleep 30");
+    cfg.hang_timeout = Duration::from_millis(300);
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse_lines(4, AFTER_E4, 2).unwrap();
+    assert_eq!(
+        next(&mut engine),
+        Some(EngineEvent::Failed {
+            token: 4,
+            failure: Failure::Hung
+        })
+    );
+}
+
+#[test]
+fn a_number_of_lines_outside_one_and_two_is_clamped() {
+    let (fake, cfg) = analysis_fake(SCORED_TWO);
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse_lines(1, AFTER_E4, 200).unwrap();
+    assert!(matches!(
+        next(&mut engine),
+        Some(EngineEvent::Scored { .. })
+    ));
+    engine.analyse_lines(2, AFTER_E4, 0).unwrap();
+    assert!(matches!(
+        next(&mut engine),
+        Some(EngineEvent::Scored { .. })
+    ));
+    let log = fake.log();
+    assert!(log.contains(&"setoption name MultiPV value 2".to_string()));
+    assert!(log.contains(&"setoption name MultiPV value 1".to_string()));
+    assert!(!log.iter().any(|l| l.contains("value 200")));
+}
+
+#[test]
+fn the_real_engine_gives_two_lines_and_the_only_move_of_a_mate_in_one() {
+    let Some(path) = real_engine() else { return };
+    let mut engine = Engine::start(analysis_config(path)).unwrap();
+    let fen = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4";
+    engine.analyse_lines(1, fen, 2).unwrap();
+    let Some(EngineEvent::Scored {
+        best,
+        score,
+        second,
+        ..
+    }) = engine.next_event(Duration::from_secs(15))
+    else {
+        panic!("not scored");
+    };
+    assert_eq!((best.as_str(), score), ("h5f7", Score::Mate(1)));
+    let second = second.expect("a second line");
+    assert_ne!(second.best, best);
+    assert!(checked_line(fen, &second.best, &second.pv).is_some());
 }

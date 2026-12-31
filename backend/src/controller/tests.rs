@@ -45,6 +45,7 @@ fn settings(dir: &Dir) -> Settings {
             devfs: dir.0.join("dev"),
         },
         board_wait: Duration::from_secs(60),
+        puzzles_path: dir.0.join("puzzles-none.tsv"),
     }
 }
 
@@ -505,10 +506,12 @@ fn the_state_has_every_field_of_the_schema() {
         "marks",
         "mark",
         "marksView",
+        "puzzleMenu",
+        "puzzles",
     ] {
         assert!(keys.contains(&k), "missing {k}");
     }
-    assert_eq!(keys.len(), 34);
+    assert_eq!(keys.len(), 36);
     assert!(!keys.contains(&"dirty"));
 }
 
@@ -3564,4 +3567,598 @@ fn an_opening_ply_beyond_the_integer_range_is_clamped_to_the_nearest_end() {
     step_to(&mut c, 2);
     cmd(&mut c, json!({"cmd": "openingPly", "ply": 1.5}));
     assert_eq!(ply(&c), 2, "a fraction changes nothing");
+}
+
+// ---- puzzles (`local-puzzles`) ----
+
+const PUZZLE_FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/puzzles/fixture.tsv"
+);
+
+fn start_with_puzzles(dir: &Dir) -> Controller {
+    let mut s = settings(dir);
+    s.puzzles_path = PathBuf::from(PUZZLE_FIXTURE);
+    Controller::new(s)
+}
+
+fn choose(c: &mut Controller, difficulty: &str, theme: &str) {
+    cmd(
+        c,
+        json!({"cmd": "puzzleChoose", "source": "bundled", "difficulty": difficulty, "theme": theme}),
+    );
+}
+
+fn open_puzzle(c: &mut Controller, difficulty: &str, theme: &str) {
+    cmd(c, json!({"cmd": "puzzles"}));
+    choose(c, difficulty, theme);
+    cmd(c, json!({"cmd": "puzzleStart"}));
+    assert_eq!(c.state()["screen"], "localPuzzle", "{}", c.state());
+}
+
+/// The solution of the puzzle on the screen, found from its legal moves: the one that mates, or
+/// failing that the first with the id's stored solution (the tests know the fixture).
+fn solution_of(c: &Controller) -> Vec<String> {
+    c.puzzles.active_solution().unwrap()
+}
+
+/// Every regular file under `dir` (not `puzzles/`): name and bytes.
+fn files_except_puzzles(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut out: Vec<(String, Vec<u8>)> = fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .map(|e| {
+            (
+                e.file_name().to_string_lossy().into_owned(),
+                fs::read(e.path()).unwrap(),
+            )
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn puzzles_opens_from_the_menu_and_reads_the_file_only_then() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    assert!(!c.puzzles.is_loaded(), "nothing is read at start");
+    let s = c.state();
+    assert_eq!(s["screen"], "menu");
+    assert_eq!(s["puzzleMenu"]["available"], true);
+    assert_eq!(s["puzzleMenu"]["progress"], "Not tried yet");
+    cmd(&mut c, json!({"cmd": "puzzles"}));
+    assert!(c.puzzles.is_loaded());
+    let s = c.state();
+    assert_eq!(s["screen"], "puzzles");
+    assert_eq!(s["puzzles"]["source"], "bundled");
+    assert_eq!(s["puzzles"]["difficulty"], "easy");
+    assert_eq!(s["puzzles"]["theme"], "any");
+    assert_eq!(s["puzzles"]["countLine"], "2 puzzles · 0 solved · 0 failed");
+    assert_eq!(s["puzzles"]["canStart"], true);
+}
+
+#[test]
+fn choices_are_kept_in_memory_and_start_shows_a_matching_puzzle() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    cmd(&mut c, json!({"cmd": "puzzles"}));
+    choose(&mut c, "hard", "fork");
+    assert_eq!(
+        c.state()["puzzles"]["countLine"],
+        "1 puzzle · 0 solved · 0 failed"
+    );
+    cmd(&mut c, json!({"cmd": "puzzleStart"}));
+    let s = c.state();
+    assert_eq!(s["screen"], "localPuzzle");
+    assert_eq!(s["puzzle"]["rating"], 1652);
+    assert_eq!(s["puzzle"]["themes"], json!([]));
+    assert_eq!(s["puzzles"], Value::Null);
+    // Back to the choices, which are kept.
+    cmd(&mut c, json!({"cmd": "puzzleBack"}));
+    let s = c.state();
+    assert_eq!(s["screen"], "puzzles");
+    assert_eq!(s["puzzles"]["difficulty"], "hard");
+    assert_eq!(s["puzzles"]["theme"], "fork");
+}
+
+#[test]
+fn a_puzzle_is_solved_by_moves_on_the_screen() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    open_puzzle(&mut c, "easy", "mateIn1");
+    let sol = solution_of(&c);
+    let wrong = c.state()["legalMoves"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m.as_str().unwrap().to_string())
+        .find(|m| *m != sol[0])
+        .unwrap();
+    cmd(
+        &mut c,
+        json!({"cmd": "move", "from": &wrong[0..2], "to": &wrong[2..4]}),
+    );
+    assert_eq!(c.state()["status"], texts::NOT_THE_SOLUTION);
+    cmd(
+        &mut c,
+        json!({"cmd": "move", "from": &sol[0][0..2], "to": &sol[0][2..4]}),
+    );
+    let s = c.state();
+    assert_eq!(s["status"], texts::PUZZLE_SOLVED);
+    assert_eq!(s["puzzle"]["themes"], json!(["Mate in 1"]));
+    assert_eq!(s["legalMoves"], json!([]));
+    assert_eq!(s["puzzle"]["counts"], json!({"solved": 0, "failed": 1}));
+}
+
+#[test]
+fn hints_come_in_two_steps_in_the_state() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    open_puzzle(&mut c, "easy", "mateIn1");
+    let sol = solution_of(&c);
+    cmd(&mut c, json!({"cmd": "puzzleHint"}));
+    let s = c.state();
+    assert_eq!(s["status"], texts::hint_from(&sol[0][0..2]));
+    assert_eq!(
+        s["puzzle"]["hint"],
+        json!({"from": &sol[0][0..2], "to": null})
+    );
+    cmd(&mut c, json!({"cmd": "puzzleHint"}));
+    let s = c.state();
+    assert_eq!(s["status"], texts::hint_move(&sol[0][0..2], &sol[0][2..4]));
+    assert_eq!(
+        s["puzzle"]["hint"],
+        json!({"from": &sol[0][0..2], "to": &sol[0][2..4]})
+    );
+    cmd(&mut c, json!({"cmd": "puzzleRetry"}));
+    assert_eq!(c.state()["puzzle"]["hint"], Value::Null);
+}
+
+#[test]
+fn a_saved_game_is_byte_identical_after_solving_puzzles() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    let before = files_except_puzzles(&dir.0);
+    let role_before = fs::read_to_string(dir.0.join("role")).unwrap();
+    cmd(&mut c, json!({"cmd": "menu"}));
+    for (band, theme) in [("easy", "mateIn1"), ("medium", "endgame"), ("hard", "fork")] {
+        open_puzzle(&mut c, band, theme);
+        let sol = solution_of(&c);
+        cmd(
+            &mut c,
+            json!({"cmd": "move", "from": &sol[0][0..2], "to": &sol[0][2..4]}),
+        );
+        cmd(&mut c, json!({"cmd": "puzzleBack"}));
+    }
+    cmd(&mut c, json!({"cmd": "menu"}));
+    let s = c.state();
+    assert_eq!(s["screen"], "menu");
+    assert_eq!(s["gameInProgress"], true);
+    assert_eq!(moves(&c), ["e4", "e5"]);
+    assert_eq!(files_except_puzzles(&dir.0), before);
+    assert_eq!(fs::read_to_string(dir.0.join("role")).unwrap(), role_before);
+    assert!(dir.0.join("puzzles/progress.json").exists());
+}
+
+#[test]
+fn stockfish_replies_during_a_puzzle_and_the_reply_is_saved() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    assert_eq!(c.state()["engine"], "thinking");
+    cmd(&mut c, json!({"cmd": "menu"}));
+    open_puzzle(&mut c, "easy", "pin");
+    let fen = c.state()["fen"].clone();
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    // The puzzle is unaffected, and the reply is saved.
+    let s = c.state();
+    assert_eq!(s["screen"], "localPuzzle");
+    assert_eq!(s["fen"], fen);
+    assert!(matches!(
+        save::load(&dir.0),
+        Loaded::Restored { game, .. } if game.moves() == vec!["e4", "e5"]
+    ));
+    cmd(&mut c, json!({"cmd": "puzzleBack"}));
+    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "continueGame"}));
+    assert_eq!(c.state()["moves"], json!(["e4", "e5"]));
+}
+
+#[test]
+fn back_leaves_a_puzzle_then_the_choices_then_the_menu() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    let before = files_except_puzzles(&dir.0);
+    open_puzzle(&mut c, "easy", "any");
+    cmd(&mut c, json!({"cmd": "puzzleBack"}));
+    assert_eq!(c.state()["screen"], "puzzles");
+    cmd(&mut c, json!({"cmd": "menu"}));
+    assert_eq!(c.state()["screen"], "menu");
+    assert_eq!(files_except_puzzles(&dir.0), before);
+}
+
+#[test]
+fn closing_mid_puzzle_keeps_the_mark_and_starts_on_the_menu() {
+    let dir = Dir::new();
+    {
+        let mut c = start_with_puzzles(&dir);
+        open_puzzle(&mut c, "easy", "mateIn1");
+        let sol = solution_of(&c);
+        let wrong = c.state()["legalMoves"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m.as_str().unwrap().to_string())
+            .find(|m| *m != sol[0])
+            .unwrap();
+        cmd(
+            &mut c,
+            json!({"cmd": "move", "from": &wrong[0..2], "to": &wrong[2..4]}),
+        );
+        c.shutdown();
+    }
+    let c = start_with_puzzles(&dir);
+    let s = c.state();
+    assert_eq!(s["screen"], "menu");
+    assert_eq!(s["puzzle"], Value::Null);
+    assert_eq!(s["puzzleMenu"]["progress"], "Solved 0 · Failed 1");
+}
+
+#[test]
+fn puzzles_are_not_available_while_a_lichess_game_is_open_and_no_file_is_read() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    c.lichess_lock = true;
+    let engine_before = c.engine.is_some();
+    let s = c.state();
+    assert_eq!(s["puzzleMenu"]["available"], false);
+    assert_eq!(s["puzzleMenu"]["notice"], texts::PUZZLES_NOT_AVAILABLE);
+    cmd(&mut c, json!({"cmd": "puzzles"}));
+    assert_eq!(c.state()["screen"], "menu");
+    assert!(!c.puzzles.is_loaded());
+    assert_eq!(
+        c.engine.is_some(),
+        engine_before,
+        "no engine is started for a puzzle"
+    );
+}
+
+#[test]
+fn hostile_puzzle_commands_are_ignored() {
+    let dir = Dir::new();
+    let mut c = start_with_puzzles(&dir);
+    // Puzzle commands outside their screens.
+    let menu = c.state();
+    for command in [
+        json!({"cmd": "puzzleStart"}),
+        json!({"cmd": "puzzleNext"}),
+        json!({"cmd": "puzzleHint"}),
+        json!({"cmd": "puzzleRetry"}),
+        json!({"cmd": "puzzleBack"}),
+        json!({"cmd": "puzzleChoose", "difficulty": "hard"}),
+    ] {
+        cmd(&mut c, command);
+        assert_eq!(c.state(), menu);
+    }
+    cmd(&mut c, json!({"cmd": "puzzles"}));
+    let before = c.state();
+    // Unknown source, difficulty 9, a theme that is no theme, a number where a name goes: nothing
+    // changes, not even the valid part.
+    for command in [
+        json!({"cmd": "puzzleChoose", "source": "elsewhere"}),
+        json!({"cmd": "puzzleChoose", "difficulty": 9}),
+        json!({"cmd": "puzzleChoose", "difficulty": "hard", "theme": "crushing"}),
+        json!({"cmd": "puzzleChoose", "theme": ["fork"]}),
+        json!({"cmd": "move", "from": "e2", "to": "e4"}),
+        json!({"cmd": "newGame", "colour": "white", "strength": 1800}),
+        json!({"cmd": "continueGame"}),
+        json!({"cmd": "puzzleHint"}),
+        json!({"cmd": "puzzleNext"}),
+    ] {
+        cmd(&mut c, command);
+        assert_eq!(c.state(), before);
+    }
+    // On a puzzle: a move in a screen that is not the puzzle's, and game commands, change nothing.
+    cmd(&mut c, json!({"cmd": "puzzleStart"}));
+    let on_puzzle = c.state();
+    for command in [
+        json!({"cmd": "move", "from": "z9", "to": "e4"}),
+        json!({"cmd": "move", "from": "e2"}),
+        json!({"cmd": "promote", "piece": "q"}),
+        json!({"cmd": "takeBack"}),
+        json!({"cmd": "resign"}),
+        json!({"cmd": "recent"}),
+        json!({"cmd": "puzzleChoose", "difficulty": "hard"}),
+    ] {
+        cmd(&mut c, command);
+        assert_eq!(c.state(), on_puzzle);
+    }
+    assert_eq!(moves(&c), Vec::<String>::new());
+}
+
+#[test]
+fn a_missing_puzzle_file_shows_its_text_and_leaves_the_game_alone() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    cmd(&mut c, json!({"cmd": "puzzles"}));
+    let s = c.state();
+    assert_eq!(s["screen"], "puzzles");
+    assert_eq!(s["puzzles"]["notice"], texts::PUZZLE_FILE_UNREADABLE);
+    assert_eq!(s["puzzles"]["canStart"], false);
+    cmd(&mut c, json!({"cmd": "puzzleStart"}));
+    assert_eq!(c.state()["screen"], "puzzles");
+    cmd(&mut c, json!({"cmd": "menu"}));
+    new_game(&mut c, "white", 1800);
+    assert_eq!(c.state()["screen"], "offline");
+}
+
+// ---- puzzles on the Chessnut Air (`local-puzzles` section 8: recorded reports, a fake device) ----
+
+mod puzzle_board {
+    use super::*;
+    use crate::board::device::{FakeDevice, FakeOpener, FakeState, Step};
+    use crate::board::position::{board_from_placement, encode_leds, encode_report};
+    use std::sync::{Arc, Mutex};
+
+    // The puzzle `spec1` of the fixture: White played Nf3; Black plays b8c6, White replies f1b5,
+    // Black plays a7a6.
+    const P0: &str = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R";
+    const P1: &str = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R";
+    const P2: &str = "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R";
+    const P3: &str = "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R";
+    const WRONG: &str = "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R";
+    const HOLD: Duration = Duration::from_millis(760);
+
+    struct Rig {
+        c: Controller,
+        device: Arc<Mutex<FakeState>>,
+        dir: Dir,
+    }
+
+    impl Rig {
+        /// A saved game with one move played, the board connected showing the puzzle's position,
+        /// and the puzzle open.
+        fn new() -> Rig {
+            let dir = Dir::new();
+            let (device, state) = FakeDevice::new();
+            let mut opener = FakeOpener::new();
+            opener.devices.push_back(device);
+            fs::create_dir_all(&dir.0).unwrap();
+            let mut s = settings(&dir);
+            s.puzzles_path = PathBuf::from(PUZZLE_FIXTURE);
+            let mut c = Controller::with_opener(s, Box::new(opener));
+            new_game(&mut c, "white", 1800);
+            mv(&mut c, "e2", "e4");
+            wait_until(&mut c, |c| c.game().moves().len() == 2);
+            cmd(&mut c, json!({"cmd": "menu"}));
+            cmd(&mut c, json!({"cmd": "connectBoard"}));
+            let mut r = Rig {
+                c,
+                device: state,
+                dir,
+            };
+            r.show(START_ANY, 1);
+            cmd(&mut r.c, json!({"cmd": "puzzles"}));
+            choose(&mut r.c, "easy", "pin");
+            cmd(&mut r.c, json!({"cmd": "puzzleStart"}));
+            assert_eq!(r.c.state()["screen"], "localPuzzle");
+            r.show(P0, 6);
+            r
+        }
+
+        fn show(&mut self, placement: &str, n: usize) {
+            let report = encode_report(&board_from_placement(placement).unwrap()).to_vec();
+            for _ in 0..n {
+                self.device
+                    .lock()
+                    .unwrap()
+                    .reports
+                    .push_back(report.clone());
+                self.c.poll_board();
+            }
+        }
+
+        /// Hold a position for the five reports and the 700 ms.
+        fn play(&mut self, placement: &str) {
+            self.show(placement, 6);
+            std::thread::sleep(HOLD);
+            self.show(placement, 1);
+        }
+
+        fn last_written(&self) -> Vec<u8> {
+            self.device.lock().unwrap().written.last().cloned().unwrap()
+        }
+
+        fn status(&self) -> String {
+            self.c.state()["status"].as_str().unwrap().to_string()
+        }
+    }
+
+    const START_ANY: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+
+    fn leds(squares: &[&str]) -> Vec<u8> {
+        let squares: Vec<shakmaty::Square> = squares.iter().map(|s| s.parse().unwrap()).collect();
+        encode_leds(&squares).to_vec()
+    }
+
+    fn saved_files(dir: &Dir) -> Vec<(String, Vec<u8>)> {
+        files_except_puzzles(&dir.0)
+            .into_iter()
+            .filter(|(name, _)| name != "role")
+            .collect()
+    }
+
+    // Spec scenario "A move on the board"
+    #[test]
+    fn a_correct_board_move_is_judged_after_five_reports_and_700_ms_and_the_reply_is_lit() {
+        let mut r = Rig::new();
+        let opening = r.status();
+        assert_eq!(opening, "White played Nf3. Find the best move for Black.");
+        // Eight reports in a burst are not a settled board.
+        r.show(P1, 8);
+        assert_eq!(r.status(), opening);
+        assert_eq!(r.c.state()["puzzle"]["solved"], false);
+        std::thread::sleep(HOLD);
+        r.show(P1, 1);
+        assert_eq!(r.status(), texts::CORRECT_KEEP_GOING);
+        assert_eq!(r.last_written(), leds(&["f1", "b5"]), "the reply is lit");
+        assert_eq!(
+            r.c.state()["fen"]
+                .as_str()
+                .unwrap()
+                .split(' ')
+                .next()
+                .unwrap(),
+            P2,
+            "the screen shows the position after the reply"
+        );
+        // The reply is made on the board: the lights go out, the next move is read from there.
+        r.show(P2, 6);
+        assert_eq!(r.last_written(), leds(&[]));
+        r.play(P3);
+        assert_eq!(r.status(), texts::PUZZLE_SOLVED);
+        assert_eq!(r.c.state()["puzzle"]["solved"], true);
+        assert_eq!(
+            r.c.state()["puzzle"]["counts"],
+            json!({"solved": 1, "failed": 0})
+        );
+    }
+
+    #[test]
+    fn four_reports_are_not_enough_even_when_they_are_slow() {
+        let mut r = Rig::new();
+        r.show(P1, 4);
+        std::thread::sleep(HOLD);
+        r.show(P1, 0);
+        assert_eq!(r.c.state()["puzzle"]["solved"], false);
+        assert_eq!(
+            r.status(),
+            "White played Nf3. Find the best move for Black."
+        );
+    }
+
+    // Spec scenario "A wrong move on the board"
+    #[test]
+    fn a_wrong_board_move_is_a_mismatch_with_its_text_and_the_screen_still_works() {
+        let mut r = Rig::new();
+        r.play(WRONG);
+        assert_eq!(r.status(), texts::NOT_THE_SOLUTION_ON_BOARD);
+        assert_eq!(
+            r.c.puzzles.progress_counts(),
+            (0, 1),
+            "the mark is f, written at once"
+        );
+        // The puzzle is back at the position before the move.
+        assert_eq!(
+            r.c.state()["fen"]
+                .as_str()
+                .unwrap()
+                .split(' ')
+                .next()
+                .unwrap(),
+            P0
+        );
+        // The pieces are put back: the text goes, the puzzle's own status shows.
+        r.show(P0, 6);
+        assert_eq!(r.status(), texts::NOT_THE_SOLUTION);
+        // A move on the screen is accepted.
+        cmd(&mut r.c, json!({"cmd": "move", "from": "b8", "to": "c6"}));
+        assert_eq!(r.status(), texts::CORRECT_KEEP_GOING);
+    }
+
+    #[test]
+    fn a_wrong_board_move_then_a_screen_move_is_accepted_at_once() {
+        let mut r = Rig::new();
+        r.play(WRONG);
+        cmd(&mut r.c, json!({"cmd": "move", "from": "b8", "to": "c6"}));
+        assert_eq!(r.status(), texts::CORRECT_KEEP_GOING);
+        assert!(!r.c.lights_on, "a screen move lights nothing");
+    }
+
+    // The board never changes the puzzle but through a legal move; a different position is a
+    // mismatch, shown as in a game
+    #[test]
+    fn a_board_that_shows_another_position_is_a_mismatch_and_changes_nothing() {
+        let mut r = Rig::new();
+        let before = r.c.state()["fen"].clone();
+        r.show(START_ANY, 12);
+        let status = r.status();
+        assert!(
+            status.starts_with("Board and game do not match: "),
+            "{status}"
+        );
+        assert_eq!(r.c.state()["fen"], before);
+        assert_eq!(r.c.state()["puzzle"]["solved"], false);
+    }
+
+    // Spec scenario "Hints on the board"
+    #[test]
+    fn a_hint_is_on_the_screen_and_the_lights_are_not_used() {
+        let mut r = Rig::new();
+        let written = r.device.lock().unwrap().written.len();
+        cmd(&mut r.c, json!({"cmd": "puzzleHint"}));
+        assert_eq!(r.status(), "Hint: move the piece on b8.");
+        cmd(&mut r.c, json!({"cmd": "puzzleHint"}));
+        assert_eq!(r.status(), "Hint: b8 to c6.");
+        assert_eq!(r.device.lock().unwrap().written.len(), written);
+    }
+
+    // Spec scenario "The board is unplugged"
+    #[test]
+    fn a_board_unplugged_in_a_puzzle_leaves_the_puzzle_and_the_game_alone() {
+        let mut r = Rig::new();
+        let files = saved_files(&r.dir);
+        r.device.lock().unwrap().fail_next_read = Some(Step::Reap);
+        assert!(r.c.poll_board());
+        assert_eq!(r.c.state()["board"], "disconnected");
+        assert_eq!(fs::read_to_string(r.dir.0.join("role")).unwrap(), "gadget");
+        cmd(&mut r.c, json!({"cmd": "move", "from": "b8", "to": "c6"}));
+        assert_eq!(r.status(), texts::CORRECT_KEEP_GOING);
+        assert_eq!(saved_files(&r.dir), files);
+    }
+
+    // Spec scenario "Back from a puzzle"
+    #[test]
+    fn back_compares_the_board_with_the_saved_game_not_the_puzzle() {
+        let mut r = Rig::new();
+        r.play(P1);
+        let files = saved_files(&r.dir);
+        cmd(&mut r.c, json!({"cmd": "puzzleBack"}));
+        let accepted = r.c.recognizer.as_ref().unwrap().accepted().clone();
+        assert_eq!(&accepted, r.c.game().position().board());
+        assert!(!r.c.recognizer.as_ref().unwrap().is_synced());
+        // The board still shows the puzzle's position: no move is read from it, the game is as it was.
+        r.show(P2, 12);
+        assert_eq!(r.c.game().moves(), ["e4", "e5"]);
+        assert_eq!(saved_files(&r.dir), files);
+        cmd(&mut r.c, json!({"cmd": "menu"}));
+        cmd(&mut r.c, json!({"cmd": "continueGame"}));
+        assert_eq!(r.c.game().moves(), ["e4", "e5"]);
+    }
+
+    // The USB role is never written by a puzzle
+    #[test]
+    fn a_puzzle_never_writes_the_usb_role() {
+        let mut r = Rig::new();
+        let role = fs::read_to_string(r.dir.0.join("role")).unwrap();
+        assert_eq!(role, "host", "the user connected the board");
+        r.play(P1);
+        cmd(&mut r.c, json!({"cmd": "puzzleRetry"}));
+        cmd(&mut r.c, json!({"cmd": "puzzleNext"}));
+        cmd(&mut r.c, json!({"cmd": "puzzleBack"}));
+        cmd(&mut r.c, json!({"cmd": "menu"}));
+        assert_eq!(fs::read_to_string(r.dir.0.join("role")).unwrap(), role);
+        // Without a board the file stays as the start left it.
+        let dir = Dir::new();
+        let mut c = start_with_puzzles(&dir);
+        open_puzzle(&mut c, "easy", "any");
+        cmd(&mut c, json!({"cmd": "puzzleBack"}));
+        assert_eq!(fs::read_to_string(dir.0.join("role")).unwrap(), "gadget");
+    }
 }

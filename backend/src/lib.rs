@@ -8,6 +8,7 @@ pub mod controller;
 pub mod engine;
 pub mod game;
 pub mod openings;
+pub mod puzzle;
 pub mod save;
 pub mod signals;
 pub mod texts;

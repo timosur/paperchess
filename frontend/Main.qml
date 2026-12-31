@@ -21,7 +21,7 @@ Rectangle {
         id: backend
     }
 
-    // The backend names the screen: `menu` (also before the first state), `recent`, `offline`, `review`, `marks`, `openings` or `opening`.
+    // The backend names the screen: `menu` (also before the first state), `recent`, `offline`, `review`, `marks`, `openings`, `opening`, `puzzles` or `localPuzzle`.
     MenuScreen {
         id: menuScreen
 
@@ -54,6 +54,17 @@ Rectangle {
     }
 
     OpeningScreen {
+        anchors.fill: parent
+        backend: backend
+    }
+
+    // After the game screen: tests that look a square up by name find the game's board first.
+    PuzzlesScreen {
+        anchors.fill: parent
+        backend: backend
+    }
+
+    PuzzleScreen {
         anchors.fill: parent
         backend: backend
     }

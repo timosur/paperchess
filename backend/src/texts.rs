@@ -270,5 +270,141 @@ pub fn board_differs(squares: &[String]) -> String {
     )
 }
 
+// ---- puzzles (`local-puzzles`, design decision 12) ----
+
+pub const PUZZLES: &str = "Puzzles";
+pub const NOT_TRIED_YET: &str = "Not tried yet";
+pub const SOURCE: &str = "Source";
+pub const MY_MISTAKES: &str = "My mistakes";
+pub const DIFFICULTY: &str = "Difficulty";
+pub const EASY: &str = "Easy";
+pub const MEDIUM: &str = "Medium";
+pub const HARD: &str = "Hard";
+pub const EXPERT: &str = "Expert";
+pub const THEME: &str = "Theme";
+pub const ANY_THEME: &str = "Any";
+pub const MATE_IN_1: &str = "Mate in 1";
+pub const MATE_IN_2: &str = "Mate in 2";
+pub const FORK: &str = "Fork";
+pub const PIN: &str = "Pin";
+pub const BACK_RANK: &str = "Back rank";
+pub const DISCOVERED_ATTACK: &str = "Discovered attack";
+pub const ENDGAME: &str = "Endgame";
+pub const HANGING_PIECE: &str = "Hanging piece";
+pub const NOT_USED_FOR_MY_MISTAKES: &str = "Not used for My mistakes";
+pub const START: &str = "Start";
+pub const HINT: &str = "Hint";
+pub const TRY_AGAIN: &str = "Try again";
+pub const NEXT_PUZZLE: &str = "Next puzzle";
+pub const FLIP_BOARD: &str = "Flip board";
+pub const BACK: &str = "Back";
+pub const CORRECT_KEEP_GOING: &str = "Correct. Keep going.";
+pub const PUZZLE_SOLVED: &str = "Solved!";
+pub const NOT_THE_SOLUTION: &str = "Not the solution. Try again.";
+/// A wrong puzzle move made on the board: the board shows it until the pieces are back.
+pub const NOT_THE_SOLUTION_ON_BOARD: &str =
+    "Not the solution. Move the pieces back to match, then try again.";
+pub const FROM_YOUR_GAME: &str = "From your game";
+pub const NO_PUZZLES_MATCH: &str = "No puzzles match. Choose another difficulty or theme.";
+pub const NO_MISTAKE_PUZZLES: &str =
+    "No puzzles from your games yet. Analyse a game under Recent games.";
+pub const PUZZLE_FILE_UNREADABLE: &str = "The puzzle file could not be read.";
+pub const PUZZLE_LIST_UNREADABLE: &str = "Your puzzle list could not be read. Started a new one.";
+pub const PROGRESS_UNREADABLE: &str = "Your puzzle progress could not be read. Started again.";
+pub const PROGRESS_NOT_SAVED: &str = "Your progress could not be saved.";
+pub const PUZZLES_NOT_AVAILABLE: &str = "Puzzles are not available while a Lichess game is open.";
+pub const NO_PUZZLES_FROM_GAME: &str = "No puzzles from this game.";
+
+/// The menu's line: `Solved 41 · Failed 7`, or `Not tried yet` when both are 0.
+pub fn puzzle_progress(solved: usize, failed: usize) -> String {
+    if solved == 0 && failed == 0 {
+        NOT_TRIED_YET.to_string()
+    } else {
+        format!("Solved {solved} · Failed {failed}")
+    }
+}
+
+/// The count line of `Puzzles`: `312 puzzles · 41 solved · 7 failed`.
+pub fn puzzle_counts(matching: usize, solved: usize, failed: usize) -> String {
+    crate::puzzle::select::count_line(matching, solved, failed)
+}
+
+/// `White` or `Black`.
+pub fn side_name(white: bool) -> &'static str {
+    if white {
+        "White"
+    } else {
+        "Black"
+    }
+}
+
+/// `White played Nf3. Find the best move for Black.`
+pub fn puzzle_opening(played_white: bool, san: &str) -> String {
+    format!(
+        "{} played {san}. {}",
+        side_name(played_white),
+        find_best_move(!played_white)
+    )
+}
+
+/// `Find the best move for White.`
+pub fn find_best_move(white: bool) -> String {
+    format!("Find the best move for {}.", side_name(white))
+}
+
+/// `Hint: move the piece on e2.`
+pub fn hint_from(square: &str) -> String {
+    format!("Hint: move the piece on {square}.")
+}
+
+/// `Hint: e2 to e4.`
+pub fn hint_move(from: &str, to: &str) -> String {
+    format!("Hint: {from} to {to}.")
+}
+
+/// `Line: e4 e5 Nf3` (the moves of a puzzle from a mistake, after it ends).
+pub fn puzzle_line(sans: &[String]) -> String {
+    format!("Line: {}", sans.join(" "))
+}
+
+/// `Puzzle rating 1544`.
+pub fn puzzle_rating(rating: u16) -> String {
+    format!("Puzzle rating {rating}")
+}
+
+/// `Making puzzles… 3 of 12`.
+pub fn making_puzzles(done: usize, total: usize) -> String {
+    format!("Making puzzles… {done} of {total}")
+}
+
+/// `3 puzzles from this game.`, `1 puzzle from this game.` or `No puzzles from this game.`
+pub fn puzzles_from_game(n: usize) -> String {
+    match n {
+        0 => NO_PUZZLES_FROM_GAME.to_string(),
+        1 => "1 puzzle from this game.".to_string(),
+        n => format!("{n} puzzles from this game."),
+    }
+}
+
+/// `Making puzzles stopped at 3 of 7. Tap Analyse to go on.`
+pub fn making_stopped(done: usize, total: usize) -> String {
+    format!("Making puzzles stopped at {done} of {total}. Tap Analyse to go on.")
+}
+
+/// The label of a theme, for the info line after a puzzle ends.
+pub fn theme_label(theme: crate::puzzle::model::Theme) -> &'static str {
+    use crate::puzzle::model::Theme;
+    match theme {
+        Theme::MateIn1 => MATE_IN_1,
+        Theme::MateIn2 => MATE_IN_2,
+        Theme::Fork => FORK,
+        Theme::Pin => PIN,
+        Theme::BackRankMate => BACK_RANK,
+        Theme::DiscoveredAttack => DISCOVERED_ATTACK,
+        Theme::Endgame => ENDGAME,
+        Theme::HangingPiece => HANGING_PIECE,
+    }
+}
+
 #[cfg(test)]
 mod tests;
