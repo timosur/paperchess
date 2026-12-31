@@ -175,7 +175,7 @@ TestCase {
 
     function test_the_viewer_row_has_recent_games_and_goes_back_to_the_list() {
         const screen = makeScreen(archived(6));
-        compare(labels(H.find(screen, "stepButtons")), ["Recent games", "Start", "Back", "Forward", "End", "Flip board"]);
+        compare(labels(H.find(screen, "stepButtons")), ["Recent games", "Start", "Back", "Forward", "End", "Flip board", "Analyse"]);
         compare(H.find(screen, "statusLine").text, "Checkmate — you win.");
         mouseClick(H.find(screen, "step-leave"));
         compare(screen.backend.commands, [{

@@ -381,7 +381,8 @@ TestCase {
         compare(backend.state.view, {
                 "kind": "archive",
                 "ply": 7,
-                "plies": 7
+                "plies": 7,
+                "mode": "viewer"
             });
         send({
                 "view": {

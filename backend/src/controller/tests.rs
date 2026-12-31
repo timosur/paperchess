@@ -501,10 +501,14 @@ fn the_state_has_every_field_of_the_schema() {
         "opening",
         "recentUnreadable",
         "recent",
+        "analysis",
+        "marks",
+        "mark",
+        "marksView",
     ] {
         assert!(keys.contains(&k), "missing {k}");
     }
-    assert_eq!(keys.len(), 30);
+    assert_eq!(keys.len(), 34);
     assert!(!keys.contains(&"dirty"));
 }
 
@@ -2837,7 +2841,10 @@ fn opening_a_game_shows_its_final_position_and_result() {
     open_game(&mut c, &id);
     let s = c.state();
     assert_eq!(s["screen"], "review");
-    assert_eq!(s["view"], json!({"kind": "archive", "ply": 7, "plies": 7}));
+    assert_eq!(
+        s["view"],
+        json!({"kind": "archive", "mode": "viewer", "ply": 7, "plies": 7})
+    );
     assert_eq!(s["status"], texts::CHECKMATE_USER_WINS);
     assert_eq!(s["notice"], "");
     assert_eq!(s["opponent"], "Stockfish · 1800 · You played White");
@@ -3296,7 +3303,10 @@ fn a_game_resigned_before_its_first_move_shows_the_result_in_the_viewer() {
     open_list(&mut c);
     open_game(&mut c, &entry.id);
     let s = c.state();
-    assert_eq!(s["view"], json!({"kind": "archive", "ply": 0, "plies": 0}));
+    assert_eq!(
+        s["view"],
+        json!({"kind": "archive", "mode": "viewer", "ply": 0, "plies": 0})
+    );
     assert_eq!(s["status"], texts::RESIGNED);
 }
 

@@ -202,6 +202,63 @@ pub fn result_status(s: &crate::archive::Summary) -> Option<&'static str> {
     }
 }
 
+// ---- the analysis of an archived game ----
+
+/// A Lichess game, seek or puzzle is open (or its lock marker exists): no local engine.
+pub const ANALYSIS_LICHESS_OPEN: &str = "Analysis is not available while a Lichess game is open.";
+pub const ANALYSIS_NO_ENGINE: &str = "Stockfish is not available.";
+/// The game's engine is computing its reply.
+pub const ANALYSIS_ENGINE_BUSY: &str = "Stockfish is playing its move. Try again in a moment.";
+/// The engine crashed, hung or gave an unusable answer during an analysis.
+pub const ANALYSIS_FAILED: &str = "Stockfish stopped. Tap Analyse to try again.";
+pub const ANALYSIS_NOT_SAVED: &str = "The analysis could not be saved.";
+pub const NO_MISTAKES: &str = "No mistakes found.";
+
+/// The progress in the notice line: `Analysing… 23 of 81 · about 60 s left`; the time is left out
+/// until `seconds_left` is known.
+pub fn analysing(position: usize, total: usize, seconds_left: Option<u64>) -> String {
+    match seconds_left {
+        Some(s) => format!(
+            "Analysing… {position} of {total} \u{b7} {} left",
+            crate::analysis::marks::time_left_text(s)
+        ),
+        None => format!("Analysing… {position} of {total}"),
+    }
+}
+
+/// After `Stop`, a failure that kept the finished positions, or leaving the viewer.
+pub fn analysis_stopped(done: usize, total: usize) -> String {
+    format!("Analysis stopped at {done} of {total}. Tap Analyse to go on.")
+}
+
+/// The status line at a marked move: `12. Qxf7?? — Blunder`, `12… Qxf7?? — Blunder` for Black.
+pub fn mark_status(number: usize, black: bool, san: &str, symbol: &str, class: &str) -> String {
+    format!(
+        "{} {san}{symbol} \u{2014} {class}",
+        move_label(number, black)
+    )
+}
+
+/// `12.` for White, `12…` for Black.
+pub fn move_label(number: usize, black: bool) -> String {
+    format!("{number}{}", if black { "\u{2026}" } else { "." })
+}
+
+/// The first line of a row of the list: `12. Qxf7??  Blunder`.
+pub fn mark_row_title(number: usize, black: bool, san: &str, symbol: &str, class: &str) -> String {
+    format!("{} {san}{symbol}  {class}", move_label(number, black))
+}
+
+/// The second line of a row: `You had +0.8, now −4.1 · better Nc3`.
+pub fn mark_row_detail(before: &str, after: &str, best_san: &str) -> String {
+    format!("You had {before}, now {after} \u{b7} better {best_san}")
+}
+
+/// The notice line at a marked move.
+pub fn mark_better(best_san: &str, before: &str, after: &str) -> String {
+    format!("Better: {best_san} ({before}). After your move: {after}.")
+}
+
 /// Joins the two messages of the notice line.
 pub const NOTICE_SEPARATOR: &str = "  ·  ";
 

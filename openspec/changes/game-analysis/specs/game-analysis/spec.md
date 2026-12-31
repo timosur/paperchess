@@ -63,13 +63,13 @@ The app SHALL compute the user's win probability before each of the user's moves
 
 #### Scenario: Thresholds
 
-- **WHEN** the user's position is equal (0 cp) and the move leads to about −45, −90 or −130 centipawns for the user
+- **WHEN** the user's position is equal (0 cp) and the move leads to about −60, −120 or −180 centipawns for the user
 - **THEN** the move is an `Inaccuracy`, a `Mistake` or a `Blunder`, in that order, and a loss of 20 centipawns is not marked
 
 #### Scenario: A won position
 
-- **WHEN** the user is at +900 and the move leaves +600
-- **THEN** the move is not marked (the drop is below 5 points)
+- **WHEN** the user is at +900 and the move leaves +700
+- **THEN** the move is not marked (the drop is below 5 points (3.6))
 
 #### Scenario: Walking into a mate
 
@@ -155,7 +155,7 @@ The app SHALL write the result to `analysis/<game id>.json` in the data director
 
 ### Requirement: A result is used only if it matches
 
-A result SHALL be used only if its version, depth, time per position and a digest of the game's start position and moves match. A result that does not match, is damaged or is too large SHALL be ignored, kept once as `<id>.json.damaged`, and SHALL NOT mark any move.
+A result SHALL be used only if its version, depth, time per position and a digest of the game's start position and moves match. A result that does not match SHALL be ignored and replaced by the next analysis; one that is damaged or too large SHALL be ignored and kept once as `<id>.json.damaged`. Neither SHALL mark any move.
 
 #### Scenario: Stale or other settings
 
