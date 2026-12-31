@@ -1,4 +1,4 @@
-//! Offline puzzles (`design.md` of `openspec/changes/local-puzzles`): the model and the
+//! Offline puzzles (`design.md` of `openspec/changes/archive/2026-12-31-local-puzzles`): the model and the
 //! checker shared with `lichess-play`, the strict reader of the bundled file, the build tool's
 //! selection, the progress and the choice.
 //!
