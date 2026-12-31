@@ -795,3 +795,53 @@ fn the_users_side_comes_from_the_game_start_when_the_name_could_not_be_fetched()
     assert_eq!(c.state()["userColour"], "white");
     assert_eq!(legal(&c).len(), 20);
 }
+
+// ---- the moves: an unsent move with the stream up ----
+
+#[test]
+fn a_move_that_failed_three_times_on_a_healthy_stream_is_sent_again_after_the_stream_restarts() {
+    let rig = Rig::new("unsent-up");
+    rig.fake.on_seq(
+        "POST",
+        &move_path("e2e4"),
+        vec![
+            Reply::status(502),
+            Reply::status(502),
+            Reply::status(502),
+            Reply::json("{}"),
+        ],
+    );
+    rig.fake.on_seq(
+        "GET",
+        &stream_path(),
+        vec![
+            Reply::lines(&[]).hold_open(),
+            Reply::stream(vec![Step::Line(full("", 600_000, 600_000).to_string())]).hold_open(),
+        ],
+    );
+    let mut c = started(&rig);
+    tap(&mut c, "e2", "e4");
+    for tries in 1..=3usize {
+        for _ in 0..100 {
+            turn_later(&mut c, Duration::from_secs(10 * tries as u64));
+            std::thread::sleep(Duration::from_millis(10));
+            if rig.moves_sent().len() >= tries {
+                break;
+            }
+        }
+    }
+    // The stream is up all the time; nobody injects a `gameFull`.
+    for _ in 0..200 {
+        turn_later(&mut c, Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(10));
+        if rig.moves_sent().len() == 4 {
+            break;
+        }
+    }
+    assert_eq!(
+        rig.fake.requests_for(&stream_path()).len(),
+        2,
+        "a new stream"
+    );
+    assert_eq!(rig.moves_sent().len(), 4, "the move is sent once more");
+}

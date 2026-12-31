@@ -340,6 +340,16 @@ impl Controller {
         self.net_changed = true;
     }
 
+    /// Close the game stream and open it again after the backoff, for a fresh `gameFull`.
+    fn restart_game_stream(&mut self, now: Instant) {
+        self.play.connected = false;
+        self.net_changed = true;
+        if let Some(net) = self.net.as_mut() {
+            net.stop_stream(StreamKind::Game);
+            net.schedule_retry(StreamKind::Game, now);
+        }
+    }
+
     /// The user's side is not known and the name is not either: ask for the name, and open the
     /// stream again later (not a bad message).
     fn name_unknown(&mut self, now: Instant) {
@@ -348,12 +358,7 @@ impl Controller {
                 self.flow.ask_name(net, token);
             }
         }
-        self.play.connected = false;
-        self.net_changed = true;
-        if let Some(net) = self.net.as_mut() {
-            net.stop_stream(StreamKind::Game);
-            net.schedule_retry(StreamKind::Game, now);
-        }
+        self.restart_game_stream(now);
     }
 
     /// A message that does not fit the game: the stream starts again for a fresh `gameFull`,
@@ -583,6 +588,10 @@ impl Controller {
         } else {
             Stage::Unsent
         };
+        // Nothing asks for a `gameFull` while the stream is up: open it again, with the backoff.
+        if matches!(p.stage, Stage::Unsent) && self.play.connected {
+            self.restart_game_stream(now);
+        }
         self.net_changed = true;
     }
 
