@@ -641,16 +641,12 @@ impl Controller {
         match p.stage {
             Stage::Judging { .. } => self.revert(Notice::Refused),
             Stage::Unsent if full => {
-                if game.user_to_move() {
-                    // Once more.
-                    if let Some(p) = self.play.pending.as_mut() {
-                        p.failures = MOVE_TRIES - 1;
-                        p.stage = Stage::Waiting { at: now };
-                    }
-                    self.send_pending(now);
-                } else {
-                    self.revert(Notice::NotPlayed);
+                // The position is the one before the move, so the user is to move: once more.
+                if let Some(p) = self.play.pending.as_mut() {
+                    p.failures = MOVE_TRIES - 1;
+                    p.stage = Stage::Waiting { at: now };
                 }
+                self.send_pending(now);
             }
             Stage::Sent if full => self.revert(Notice::NotPlayed),
             _ => {}

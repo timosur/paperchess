@@ -493,6 +493,12 @@ fn an_unsent_move_is_dropped_when_the_next_game_full_has_other_moves() {
 
 /// The first try fails on the way and the retry answers `400`.
 fn retried_and_refused(tag: &str) -> (Rig, Controller) {
+    let (rig, c, _) = retried_and_refused_within(tag, 300);
+    (rig, c)
+}
+
+/// The same, with `settle_ms` for the `400` to come in; the instant after it is returned.
+fn retried_and_refused_within(tag: &str, settle_ms: u64) -> (Rig, Controller, Instant) {
     let rig = Rig::new(tag);
     rig.fake.on_seq(
         "POST",
@@ -511,8 +517,9 @@ fn retried_and_refused(tag: &str) -> (Rig, Controller) {
     }
     assert_eq!(rig.moves_sent().len(), 2);
     // Let the `400` come in without moving the clock far.
-    run_for(&mut c, 300);
-    (rig, c)
+    run_for(&mut c, settle_ms);
+    let settled = Instant::now();
+    (rig, c, settled)
 }
 
 #[test]
@@ -955,4 +962,135 @@ fn the_not_played_text_goes_when_a_later_state_changes_the_moves() {
     assert_eq!(status(&c), "Your move was not played.");
     inject_line(&mut c, state_line("d2d4", 600_000, 600_000));
     assert_ne!(status(&c), "Your move was not played.");
+}
+
+// ---- the retry rules, pinned ----
+
+/// Wait until the game stream is open again (after a restart).
+fn until_stream(c: &mut Controller) {
+    until(c, "the stream", |c| {
+        c.net()
+            .is_some_and(|n| n.current_gen(StreamKind::Game).is_some())
+    });
+}
+
+#[test]
+fn an_unsent_move_is_not_sent_again_on_a_game_state_but_on_the_next_game_full() {
+    let rig = Rig::new("unsent-state");
+    rig.fake.on_seq(
+        "POST",
+        &move_path("e2e4"),
+        vec![broken(), broken(), broken(), Reply::json("{}")],
+    );
+    let mut c = started(&rig);
+    tap(&mut c, "e2", "e4");
+    for tries in 1..=3usize {
+        for _ in 0..100 {
+            turn_later(&mut c, Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(10));
+            if rig.moves_sent().len() >= tries {
+                break;
+            }
+        }
+    }
+    until(&mut c, "the status", |c| {
+        status(c) == "Your move was not sent yet. Reconnecting…"
+    });
+    until_stream(&mut c);
+    // A state with the same moves (a draw offer, say) does not send it.
+    inject_line(&mut c, state_line("", 600_000, 600_000));
+    run_for(&mut c, 200);
+    assert_eq!(rig.moves_sent().len(), 3);
+    assert_eq!(c.state()["lichess"]["pending"], true);
+    inject_line(&mut c, full("", 600_000, 600_000));
+    until(&mut c, "the fourth try", |_| rig.moves_sent().len() == 4);
+}
+
+#[test]
+fn a_sent_move_stays_pending_on_a_state_without_it_and_is_taken_back_on_a_game_full() {
+    let rig = Rig::new("sent-state");
+    rig.fake
+        .on("POST", &move_path("e2e4"), Reply::json(r#"{"ok":true}"#));
+    let mut c = started(&rig);
+    tap(&mut c, "e2", "e4");
+    until(&mut c, "the move request", |_| rig.moves_sent().len() == 1);
+    run_for(&mut c, 200);
+    let mut line = state_line("", 600_000, 600_000);
+    line["wdraw"] = json!(true);
+    inject_line(&mut c, line);
+    assert_eq!(c.state()["lichess"]["pending"], true);
+    inject_line(&mut c, full("", 600_000, 600_000));
+    assert_eq!(c.state()["lichess"]["pending"], false);
+    assert_eq!(status(&c), "Your move was not played.");
+}
+
+#[test]
+fn a_429_does_not_count_as_a_failed_try() {
+    let rig = Rig::new("429-not-failed");
+    rig.fake.on_seq(
+        "POST",
+        &move_path("e2e4"),
+        vec![
+            Reply::too_many(1),
+            Reply::too_many(1),
+            Reply::too_many(1),
+            Reply::json("{}"),
+        ],
+    );
+    let mut c = started(&rig);
+    tap(&mut c, "e2", "e4");
+    for _ in 0..300 {
+        turn_later(&mut c, Duration::from_secs(120));
+        std::thread::sleep(Duration::from_millis(10));
+        if rig.moves_sent().len() == 4 {
+            break;
+        }
+    }
+    assert_eq!(
+        rig.moves_sent().len(),
+        4,
+        "a fourth request after three 429"
+    );
+    run_for(&mut c, 200);
+    assert_ne!(status(&c), "Your move was not sent yet. Reconnecting…");
+    assert_eq!(c.state()["lichess"]["pending"], true);
+}
+
+#[test]
+fn a_game_state_takes_the_slept_time_out_of_the_later_clock_readings() {
+    let rig = Rig::new("slept-state");
+    let mut c = running(&rig, 183_000);
+    let wall = now_ms() + 20_000;
+    c.poll_game(Instant::now(), wall);
+    assert_eq!(clocks(&c).1, "2 min", "163 s");
+    inject_line(&mut c, state_line("e2e4 e7e5", 183_000, 600_000));
+    assert_eq!(clocks(&c).1, "3 min", "the sleep is not taken off again");
+}
+
+#[test]
+fn a_state_with_fewer_moves_than_before_the_pending_move_takes_it_back() {
+    let rig = Rig::new("takeback");
+    rig.fake
+        .on("POST", &move_path("g1f3"), Reply::json(r#"{"ok":true}"#));
+    let mut c = running(&rig, 600_000);
+    tap(&mut c, "g1", "f3");
+    until(&mut c, "the move request", |_| rig.moves_sent().len() == 1);
+    run_for(&mut c, 200);
+    inject_line(&mut c, state_line("e2e4", 600_000, 600_000));
+    assert_eq!(c.state()["lichess"]["pending"], false);
+    assert_eq!(status(&c), "Your move was not played.");
+}
+
+#[test]
+fn the_judgement_after_a_400_waits_three_seconds() {
+    let (_rig, mut c, settled) = retried_and_refused_within("judge-wait", 100);
+    let at = |c: &mut Controller, d: Duration| {
+        let later = (settled + d).saturating_duration_since(Instant::now());
+        turn_later(c, later);
+    };
+    at(&mut c, Duration::from_millis(2800));
+    assert_eq!(c.state()["lichess"]["pending"], true, "2.8 s: not yet");
+    at(&mut c, Duration::from_millis(3100));
+    assert_eq!(c.state()["lichess"]["pending"], false, "3.1 s: judged");
+    assert_eq!(status(&c), "Lichess did not accept your move.");
 }
