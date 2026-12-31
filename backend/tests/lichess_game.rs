@@ -76,7 +76,7 @@ impl Rig {
             Reply::stream(vec![
                 Step::Pause(Duration::from_millis(300)),
                 Step::Line(
-                    json!({"type":"gameStart","game":{"gameId":GAME_ID,"id":GAME_ID,
+                    json!({"type":"gameStart","game":{"gameId":GAME_ID,"id":GAME_ID,"color":"white",
                     "source":"lobby","hasMoved":false,"speed":"rapid","rated":false,
                     "status":{"id":20,"name":"started"},"variant":{"key":"standard"}}})
                     .to_string(),
@@ -920,4 +920,23 @@ fn a_game_full_that_does_not_fit_the_wire_restarts_the_stream_and_says_so() {
     until(&mut c, "a new stream", |_| {
         rig.fake.requests_for(&stream_path()).len() >= 2
     });
+}
+
+#[test]
+fn a_401_to_another_request_during_a_live_game_shows_the_sign_in_again_state() {
+    let rig = Rig::new("late-401");
+    // The name request of the menu answers late, when the game is already on.
+    rig.fake.on(
+        "GET",
+        "/api/account",
+        Reply::status(401).delay_head(Duration::from_millis(2500)),
+    );
+    let mut c = started(&rig);
+    assert_eq!(status(&c), "Your move.");
+    until(&mut c, "the token text", |c| {
+        status(c) == "Your Lichess sign-in is no longer valid."
+    });
+    assert!(legal(&c).is_empty());
+    assert!(rig.marker().is_some(), "the game's marker stays");
+    assert_eq!(c.state()["screen"], "game");
 }

@@ -375,6 +375,10 @@ impl Controller {
     /// seek was sent or accepted. Otherwise a game may exist, and its marker stays until the user
     /// signs in again or out.
     pub(super) fn seek_unauthorized(&mut self) {
+        if self.play_active() {
+            // A game is on the screen: it shows the state, whatever request was rejected.
+            return self.play_unauthorized_applied();
+        }
         self.stop_all_streams();
         match self.seek.step {
             Step::Opening(_) | Step::Waiting { opened: false, .. } => {

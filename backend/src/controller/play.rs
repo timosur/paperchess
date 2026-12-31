@@ -425,6 +425,11 @@ impl Controller {
     fn play_unauthorized(&mut self) {
         let reaction = self.flow.token_rejected();
         self.net_changed |= reaction.changed;
+        self.play_unauthorized_applied();
+    }
+
+    /// The token was rejected (the flow knows): the game stops.
+    pub(super) fn play_unauthorized_applied(&mut self) {
         self.stop_all_streams();
         self.play.unauthorized = true;
         self.play.connected = false;

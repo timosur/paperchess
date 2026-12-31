@@ -1302,7 +1302,7 @@ impl Controller {
                         }
                     }
                     if reaction.unauthorized {
-                        if self.screen == Screen::Seek {
+                        if self.screen == Screen::Seek || self.play_active() {
                             self.seek_unauthorized();
                         } else {
                             self.stop_all_streams();
