@@ -24,7 +24,7 @@ impl Drop for Tmp {
 fn a_missing_file_is_an_empty_progress() {
     let t = Tmp::new("missing");
     assert_eq!(Progress::load(&t.file()).unwrap(), Progress::default());
-    assert!(!t.0.join("progress.damaged").exists());
+    assert!(!t.0.join("progress.json.damaged").exists());
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn a_damaged_progress_file_is_renamed_once_and_progress_starts_again() {
         let t = Tmp::new(&format!("dmg{i}"));
         std::fs::write(t.file(), bad).unwrap();
         assert_eq!(Progress::load(&t.file()), Err(LoadError::Damaged), "{bad}");
-        assert!(t.0.join("progress.damaged").exists());
+        assert!(t.0.join("progress.json.damaged").exists());
         assert!(!t.file().exists());
         // the next load is a fresh start, not a second error
         assert_eq!(Progress::load(&t.file()).unwrap(), Progress::default());
