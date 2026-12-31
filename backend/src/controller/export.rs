@@ -281,7 +281,15 @@ impl Controller {
             Status::InsufficientMaterial => (Outcome::Draw, Some("Insufficient material")),
             Status::MoveLimit => (Outcome::Draw, Some("Move limit")),
         };
-        let (year, month, day, ..) = files::utc(now);
+        // A finished game has the date it ended on, from its archive entry; a game in progress
+        // and a clock that was never set give the date of the export.
+        let ended_at = self
+            .recent
+            .games
+            .iter()
+            .find(|e| g.status() != Status::Playing && e.id == g.id())
+            .map_or(0, |e| e.ended_at);
+        let (year, month, day, ..) = files::utc(game_time(ended_at, now));
         let start = g.start_fen();
         let ucis = g.uci_moves();
         Doc {
@@ -378,13 +386,7 @@ fn archive_doc(r: &Review, now: SystemTime) -> Doc {
         Reason::Resigned => Some("Resignation"),
         Reason::Left => None,
     };
-    // The date of the game; a clock that was never set gives the date of the export.
-    let when = if e.ended_at >= texts::FIRST_PLAUSIBLE_TIME {
-        SystemTime::UNIX_EPOCH + Duration::from_secs(e.ended_at)
-    } else {
-        now
-    };
-    let (year, month, day, ..) = files::utc(when);
+    let (year, month, day, ..) = files::utc(game_time(e.ended_at, now));
     let ply = r.ply.min(r.positions.len().saturating_sub(1));
     Doc {
         game: GameData {
@@ -430,5 +432,14 @@ fn failed(kind: &'static str, text: String) -> ExportResult {
         path: String::new(),
         text,
         hint: "",
+    }
+}
+
+/// The time a game ended, or `now` when its clock was never set (or it has not ended).
+fn game_time(ended_at: u64, now: SystemTime) -> SystemTime {
+    if ended_at >= texts::FIRST_PLAUSIBLE_TIME {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(ended_at)
+    } else {
+        now
     }
 }

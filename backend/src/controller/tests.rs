@@ -4590,6 +4590,23 @@ mod puzzle_board {
             assert_eq!(c.game().moves()[..3], ["e4", "e5", "Nf3"]);
         }
 
+        // A finished game keeps the date it ended on, not the date of the export.
+        #[test]
+        fn a_finished_game_is_dated_by_its_end() {
+            let dir = Dir::new();
+            let mut c = start(&dir);
+            c.game = mate_game(Color::White);
+            mv(&mut c, "a1", "a8");
+            let id = c.game.id().to_string();
+            let entry = c.recent.games.iter_mut().find(|g| g.id == id).unwrap();
+            entry.ended_at = 1_800_000_000; // 2027-01-15
+            open(&mut c);
+            export(&mut c, "gamePgn");
+            let path = c.state()["export"]["path"].as_str().unwrap().to_string();
+            let pgn = fs::read_to_string(path).unwrap();
+            assert!(pgn.contains("[Date \"2027.01.15\"]"), "{pgn}");
+        }
+
         #[test]
         fn a_game_that_ended_is_exported_with_its_result() {
             let dir = Dir::new();
