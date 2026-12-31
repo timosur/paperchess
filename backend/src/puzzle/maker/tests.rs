@@ -115,7 +115,7 @@ fn at_most_twelve_positions_are_searched_the_largest_drops_first() {
         file.positions.push(scored(cp, "a2a3"));
     }
     let list = candidates(&entry, &file);
-    assert_eq!(list.len(), MAX_POSITIONS);
+    assert_eq!(list.len(), 12);
     let drops: Vec<f64> = list.iter().map(|w| w.drop).collect();
     assert!(drops.windows(2).all(|p| p[0] >= p[1]), "{drops:?}");
     assert!(list[0].ply > list[MAX_POSITIONS - 1].ply);
@@ -148,8 +148,8 @@ fn an_only_move_becomes_a_puzzle_with_its_line() {
 #[test]
 fn two_good_moves_make_no_puzzle() {
     let w = wanted();
-    // About 80 % and 74 %.
-    let (first, second) = (Score::Cp(840), Score::Cp(640));
+    // About 80 % and 74 % (376 and 284 cp).
+    let (first, second) = (Score::Cp(376), Score::Cp(284));
     assert!(win_percent(first) - win_percent(second) < MIN_GAP);
     assert_eq!(
         decide(
@@ -315,4 +315,16 @@ fn the_step_goes_through_its_positions_and_stops_on_request() {
     let mut file = analysis(&entry, 30);
     file.positions[3] = scored(-30, "g8f6");
     assert_eq!(Maker::new(&entry, &file).state(), MakerState::Done);
+}
+
+#[test]
+fn the_gap_has_to_be_fifteen_points() {
+    let w = wanted();
+    let made = |second: i32| {
+        let best = pv(&["d2d4"]);
+        let second = Some(Score::Cp(second));
+        decide(&w, "00ab00ab00ab00ab", "d2d4", Score::Cp(0), &best, second).is_some()
+    };
+    assert!(!made(-160));
+    assert!(made(-173));
 }

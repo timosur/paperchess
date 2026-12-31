@@ -294,3 +294,24 @@ fn the_count_line_shows_matching_solved_and_failed() {
     assert_eq!(count_line(1, 0, 0), "1 puzzle · 0 solved · 0 failed");
     assert_eq!(count_line(0, 0, 0), "0 puzzles · 0 solved · 0 failed");
 }
+
+#[test]
+fn with_forty_matching_none_of_the_last_twenty_is_shown_whatever_their_marks() {
+    let ids: Vec<&'static str> = (0..40)
+        .map(|i| &*Box::leak(format!("q{i}").into_boxed_str()))
+        .collect();
+    let cands: Vec<Candidate> = ids.iter().map(|id| c(id, 1200, FORK)).collect();
+    let marks = |id: &str| match id[1..].parse::<usize>().unwrap() {
+        0..=2 => None,
+        3..=7 => Some(Mark::Failed),
+        _ => Some(Mark::Solved),
+    };
+    let (d, t) = (Difficulty::Medium, ThemeChoice::Any);
+    let mut recent = vec![];
+    let mut shown: Vec<&str> = Vec::new();
+    for _ in 0..100 {
+        let id = pick(&cands, d, t, &marks, &mut recent).unwrap();
+        assert!(!shown.iter().rev().take(20).any(|s| *s == id), "{id}");
+        shown.push(id);
+    }
+}

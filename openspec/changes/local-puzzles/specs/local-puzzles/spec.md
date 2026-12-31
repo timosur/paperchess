@@ -8,7 +8,7 @@ Chess puzzles that work fully offline: a bundled set from the Lichess puzzle dat
 
 ### Requirement: A set of puzzles ships in the package and is valid
 
-The package SHALL contain `puzzles/bundled.tsv` with 2,500 to 3,500 puzzles from the Lichess puzzle database (CC0), at most 600 KB, in rating buckets of 200 points from 400 to 2599 with at least 100 puzzles each. Every puzzle SHALL be valid: a legal FEN, legal solution moves in turn, an even number of moves, a rating of 0–4000, a safe id and only the listed themes; no FEN occurs twice.
+The package SHALL contain `puzzles/bundled.tsv` with 2,500 to 3,500 puzzles from the Lichess puzzle database (CC0), at most 600 KB, in ten rating buckets of 200 points from 600 to 2599 with at least 100 puzzles each. Every puzzle SHALL be valid: a legal FEN, legal solution moves in turn, an even number of moves, a rating of 0–4000, a safe id and only the listed themes; no FEN occurs twice.
 
 #### Scenario: Every committed puzzle is valid
 
@@ -31,12 +31,12 @@ The app SHALL read the bundled file lazily at the first need, accept at most 2 M
 
 #### Scenario: A damaged line
 
-- **WHEN** one line of the file has four fields instead of five
+- **WHEN** one line of the file has four fields instead of five, a rating of `99999` or a move `e2e9`
 - **THEN** that puzzle is never offered, the others work, and no message is shown
 
 #### Scenario: A hostile file
 
-- **WHEN** the file is 10 MB, or has a line of 1 MB, a byte above 127, a rating of `99999`, a move `e2e9`, or no header
+- **WHEN** the file is 10 MB, or has a line of 1 MB, a byte above 127, or no header
 - **THEN** the source is unavailable, `The puzzle file could not be read.` is shown on the `Puzzles` screen, `Start` is inactive for it, and the app keeps working
 
 #### Scenario: The file is missing

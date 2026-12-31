@@ -404,7 +404,7 @@ fn a_damaged_progress_file_is_renamed_once_and_the_notice_shows() {
     );
     assert_eq!(p.screen_state()["solved"], 0);
     assert!(!path.exists());
-    assert!(path.with_extension("damaged").exists());
+    assert!(path.with_file_name("progress.json.damaged").exists());
 }
 
 #[test]
@@ -416,4 +416,95 @@ fn flip_turns_the_board_and_the_marks_only_come_from_the_first_attempt() {
     assert_eq!(field(&p, "orientation"), "black");
     p.flip();
     assert_eq!(field(&p, "orientation"), "white");
+}
+
+fn wrong_move(p: &Puzzles) -> String {
+    let sol = p.active.as_ref().unwrap().solution[0].clone();
+    field(p, "legalMoves")
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m.as_str().unwrap().to_string())
+        .find(|m| *m != sol)
+        .unwrap()
+}
+
+#[test]
+fn try_again_after_solving_keeps_the_solved_mark() {
+    let d = Dir::new("zzsolved");
+    let mut p = puzzles(&d.0);
+    choose(&mut p, "easy", "mateIn1");
+    assert!(p.start());
+    let id = p.active.as_ref().unwrap().id.clone();
+    let sol = p.active.as_ref().unwrap().solution[0].clone();
+    p.play(&sol);
+    assert_eq!(mark_on_disk(&d.0, &id), Some(Mark::Solved));
+    p.retry();
+    let w = wrong_move(&p);
+    p.play(&w);
+    assert_eq!(mark_on_disk(&d.0, &id), Some(Mark::Solved));
+}
+
+#[test]
+fn next_puzzle_does_not_repeat_the_only_untried_one() {
+    let d = Dir::new("zznext");
+    let mut p = puzzles(&d.0);
+    choose(&mut p, "medium", "any");
+    p.ensure_loaded();
+    let ids: Vec<String> = p
+        .bundled()
+        .unwrap()
+        .rows
+        .iter()
+        .filter(|r| Difficulty::Medium.contains(r.rating))
+        .map(|r| r.id.clone())
+        .collect();
+    for id in &ids[1..] {
+        p.progress.set("bundled", id, Mark::Solved);
+    }
+    assert!(p.start());
+    let first = p.active.as_ref().unwrap().id.clone();
+    assert!(p.start());
+    assert_ne!(p.active.as_ref().unwrap().id, first, "{} match", ids.len());
+}
+
+#[test]
+fn a_change_of_source_keeps_the_last_shown_in_order() {
+    let d = Dir::new("zigzag");
+    let mut p = puzzles(&d.0);
+    p.recent = (0..RECENT).map(|i| format!("b{i}")).collect();
+    let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    assert!(p.add_mine(MinePuzzle {
+        id: mine::puzzle_id(start, "e2e4"),
+        fen: start.into(),
+        best: "e2e4".into(),
+        played: "a2a3".into(),
+        last_san: None,
+        line: vec!["e2e4".into()],
+        game_id: "00ab00ab00ab00ab".into(),
+        ply: 0,
+    }));
+    assert!(p.set_source("mine"));
+    assert!(p.start());
+    assert_eq!(p.recent.len(), RECENT);
+    assert_eq!(p.recent[0], mine::puzzle_id(start, "e2e4"));
+    assert_eq!(
+        p.recent[1], "b0",
+        "the newest bundled one is still remembered"
+    );
+}
+
+#[test]
+fn a_failed_save_does_not_hide_the_next_status() {
+    let d = Dir::new("zzsave");
+    // A plain file where the folder should be: the write fails, also as root.
+    std::fs::write(d.0.join("puzzles"), "x").unwrap();
+    let mut p = puzzles(&d.0);
+    choose(&mut p, "easy", "mateIn1");
+    assert!(p.start());
+    let w = wrong_move(&p);
+    p.play(&w);
+    assert_eq!(status(&p), "Your progress could not be saved.");
+    assert!(p.start());
+    assert!(status(&p).contains("Find the best move"), "{}", status(&p));
 }

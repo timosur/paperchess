@@ -542,8 +542,13 @@ impl Controller {
             return;
         };
         self.puzzles.mark_mine_processed(&maker.game_id, &maker.fnv);
-        self.puzzles.save_mine();
-        self.analysis.made_note = Some(texts::puzzles_from_game(maker.made()));
+        let saved = self.puzzles.save_mine();
+        let mut note = texts::puzzles_from_game(maker.made());
+        if !saved {
+            note.push_str(texts::NOTICE_SEPARATOR);
+            note.push_str(texts::PUZZLES_NOT_SAVED);
+        }
+        self.analysis.made_note = Some(note);
         self.analysis.kill();
         self.refresh_review();
     }

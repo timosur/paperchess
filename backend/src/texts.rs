@@ -312,6 +312,7 @@ pub const PUZZLE_FILE_UNREADABLE: &str = "The puzzle file could not be read.";
 pub const PUZZLE_LIST_UNREADABLE: &str = "Your puzzle list could not be read. Started a new one.";
 pub const PROGRESS_UNREADABLE: &str = "Your puzzle progress could not be read. Started again.";
 pub const PROGRESS_NOT_SAVED: &str = "Your progress could not be saved.";
+pub const PUZZLES_NOT_SAVED: &str = "Your puzzles could not be saved.";
 pub const PUZZLES_NOT_AVAILABLE: &str = "Puzzles are not available while a Lichess game is open.";
 pub const NO_PUZZLES_FROM_GAME: &str = "No puzzles from this game.";
 
