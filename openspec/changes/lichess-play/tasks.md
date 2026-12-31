@@ -192,7 +192,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
 
 ## 6. The game over the Board API: resign, draw, resume, failures, screen
 
-- [ ] 6.1 Resign, abort (shown while < 2 plies), draw offer/accept/decline, takeback proposals ignored, `opponentGone`,
+- [x] 6.1 Resign, abort (shown while < 2 plies), draw offer/accept/decline, takeback proposals ignored, `opponentGone`,
   the end of the game (marker deleted, `Done`). Tests: `lichess-game: Resign`, `The user offers a draw`, `The user declines
   a draw`, `Takeback proposals are ignored`, `Lichess refuses an abort`, `Abort early`, `The opponent offers a draw`, `A move
   lapses the offer`, `The opponent left`, `Done`.

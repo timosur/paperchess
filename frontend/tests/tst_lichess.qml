@@ -409,6 +409,40 @@ TestCase {
         verify(code.made > made);
     }
 
+    // game-screen: the resign, abort and draw fields of a hostile state are cleaned
+    function test_the_game_buttons_fields_of_a_hostile_state_are_cleaned() {
+        const backend = createTemporaryObject(backendComponent, testCase);
+        const loader = backend.children[0];
+        loader.messageReceived(2, JSON.stringify({
+                "screen": "lichessMenu",
+                "lichess": {
+                    "info": "i".repeat(5000),
+                    "canAbort": "yes",
+                    "canResign": 1,
+                    "canOfferDraw": null,
+                    "drawOffered": {},
+                    "opponentOffersDraw": "true",
+                    "opponentGone": [],
+                    "canDone": 0
+                }
+            }));
+        const l = backend.state.lichess;
+        verify(l.info.length <= 300);
+        for (const key of ["canAbort", "canResign", "canOfferDraw", "drawOffered", "opponentOffersDraw", "opponentGone", "canDone"])
+            compare(l[key], false, key);
+        loader.messageReceived(2, JSON.stringify({
+                "screen": "lichessMenu",
+                "lichess": {
+                    "info": "Bob offers a draw.",
+                    "opponentOffersDraw": true,
+                    "canAbort": true
+                }
+            }));
+        compare(backend.state.lichess.info, "Bob offers a draw.");
+        compare(backend.state.lichess.opponentOffersDraw, true);
+        compare(backend.state.lichess.canAbort, true);
+    }
+
     // game-screen: Hostile state (State.js, through Backend.qml; the screens must not fail on it)
     function test_a_hostile_lichess_object_is_cleaned() {
         const backend = createTemporaryObject(backendComponent, testCase);

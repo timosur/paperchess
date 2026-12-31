@@ -184,7 +184,7 @@ function opening(v) {
 
 // The `lichess` object of the Lichess screens. Both shapes are always complete: the menu's
 // `account`, `name`, `text` and `status`, and the sign-in's `phase`, `qr`, `wifi`, `hint` and
-// `retry`. Unknown values become the safest ones: signed out, and a failed sign-in (which offers
+// `retry`; a game's `info` and its resign, abort, draw and done flags. Unknown values become the safest ones: signed out, and a failed sign-in (which offers
 // `Cancel` and `Try again`, both harmless).
 function lichess(v) {
     if (!isObject(v))
@@ -204,7 +204,15 @@ function lichess(v) {
         "label": optionalText(v.label),
         "rated": v.rated === true,
         "back": v.back === true,
-        "signInAgain": v.signInAgain === true
+        "signInAgain": v.signInAgain === true,
+        "info": text(v.info),
+        "canAbort": v.canAbort === true,
+        "canResign": v.canResign === true,
+        "canOfferDraw": v.canOfferDraw === true,
+        "drawOffered": v.drawOffered === true,
+        "opponentOffersDraw": v.opponentOffersDraw === true,
+        "opponentGone": v.opponentGone === true,
+        "canDone": v.canDone === true
     };
 }
 
