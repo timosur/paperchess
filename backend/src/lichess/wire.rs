@@ -11,7 +11,7 @@ use shakmaty::{CastlingMode, Chess, Color};
 pub const MAX_PLIES: usize = 1000;
 /// Clock values are clamped to 24 hours.
 pub const MAX_CLOCK_MS: u64 = 24 * 60 * 60 * 1000;
-/// `account/playing?nb=50` lists at most this many games; more entries are not read.
+/// `account/playing?nb=50` lists at most this many games; a longer list is cut to this many.
 pub const MAX_PLAYING: usize = 50;
 /// What a name that does not pass is called.
 pub const OPPONENT: &str = "Opponent";
@@ -508,11 +508,10 @@ impl RawPlaying {
 
 /// Does the text parse as a legal position?
 pub fn legal_fen(text: &str) -> bool {
-    use shakmaty::Position;
     text.parse::<Fen>()
         .ok()
         .and_then(|f| f.into_position::<Chess>(CastlingMode::Standard).ok())
-        .is_some_and(|p| p.legal_moves().len() <= 256)
+        .is_some()
 }
 
 /// A `gameStart` line of the event stream. `Ok(None)` for another type of line.

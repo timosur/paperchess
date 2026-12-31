@@ -1,6 +1,6 @@
 //! The seek through the controller against the fake Lichess (`lichess-seek` and the seek
 //! scenarios of `lichess-network`, task 4.3 of `lichess-play`). Time that matters (20 minutes,
-//! 5 s, sleep) is passed to `pollseek`; nothing waits longer than about a second.
+//! 5 s, sleep) is passed to `poll_seek`; nothing waits longer than about a second.
 
 #[path = "support/fake_lichess.rs"]
 mod fake_lichess;

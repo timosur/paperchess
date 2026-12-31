@@ -55,9 +55,10 @@ fn replay(list: &[String]) -> Option<(Chess, Vec<Move>)> {
 /// The legal move that `text` names. Lichess writes a castling move as the king's two squares
 /// (`e1g1`) or as king takes rook (`e1h1`); both name the same move.
 pub fn find_move(pos: &Chess, text: &str) -> Option<Move> {
+    let wanted: UciMove = text.parse().ok()?;
     pos.legal_moves().into_iter().find(|m| {
-        UciMove::from_move(*m, CastlingMode::Standard).to_string() == text
-            || UciMove::from_move(*m, CastlingMode::Chess960).to_string() == text
+        UciMove::from_move(*m, CastlingMode::Standard) == wanted
+            || UciMove::from_move(*m, CastlingMode::Chess960) == wanted
     })
 }
 
@@ -268,6 +269,7 @@ pub fn result_text(
         Status::OutOfTime if decided => texts::time_is_up(user_won, name),
         Status::OutOfTime => texts::DRAW.to_string(),
         Status::Timeout if decided => texts::left_the_game(user_won, name),
+        Status::Timeout => texts::DRAW.to_string(),
         Status::Aborted => texts::ABORTED.to_string(),
         Status::NoStart => texts::ABORTED_NO_START.to_string(),
         Status::InsufficientMaterialClaim => texts::INSUFFICIENT_MATERIAL.to_string(),

@@ -549,8 +549,96 @@ fn the_left_notice_stays_through_a_game_state_until_the_opponent_is_back() {
     assert!(game.opponent_gone.is_some());
     game.apply_state(&state_of("e2e4"), Instant::now())
         .expect("the user's own move");
-    assert!(game.opponent_gone.is_some(), "a gameState does not clear it");
+    assert!(
+        game.opponent_gone.is_some(),
+        "a gameState does not clear it"
+    );
     let back = wire::opponent_gone(r#"{"type":"opponentGone","gone":false}"#).expect("back");
     game.apply_opponent_gone(back);
     assert!(game.opponent_gone.is_none());
+}
+
+/// lichess-game: Every status maps to a text (`timeout` without a winner is a draw)
+#[test]
+fn a_timeout_without_a_winner_is_a_draw() {
+    assert_eq!(
+        result_text(Status::Timeout, None, Color::White, "Bob").as_deref(),
+        Some("Draw.")
+    );
+    assert_eq!(
+        result_text(Status::OutOfTime, None, Color::White, "Bob").as_deref(),
+        Some("Draw.")
+    );
+}
+
+/// lichess-game: Every status maps to a text (the end of a game as Lichess sends it)
+#[test]
+fn the_end_of_a_game_is_read_from_the_json_line() {
+    let mut game = game_of(&full_with("f2f3 e7e5 g2g4 d8h4", |_| {})).expect("game");
+    let mate = json!({"type":"gameState","moves":"f2f3 e7e5 g2g4 d8h4","wtime":1000,"btime":2000,
+        "winc":0,"binc":0,"status":"mate","winner":"black","wdraw":true,"bdraw":true})
+    .to_string();
+    game.apply_state(&wire::game_state(&mate).expect("state"), Instant::now())
+        .expect("update");
+    assert!(game.is_over());
+    assert_eq!(game.status, Status::Mate);
+    assert_eq!(game.winner, Some(Color::Black));
+    assert_eq!((game.wdraw, game.bdraw), (true, true));
+    assert_eq!(game.status_line(), "Checkmate — Bob wins.");
+    // a draw offer and the creation time come from the JSON too
+    let game = game_of(&full_with("", |v| {
+        v["state"]["wdraw"] = json!(true);
+        v["createdAt"] = json!(1796185037532u64);
+    }))
+    .expect("game");
+    assert_eq!((game.wdraw, game.bdraw), (true, false));
+    assert_eq!(game.created_at, Some(1_796_185_037_532));
+}
+
+/// lichess-network: Illegal moves in a game (a refused update changes nothing at all)
+#[test]
+fn a_refused_update_leaves_status_winner_draw_flags_and_clocks_alone() {
+    let mut game = game_of(&full_with("e2e4", |v| {
+        v["state"]["wdraw"] = json!(true);
+    }))
+    .expect("game");
+    let clocks = (game.clocks.wtime, game.clocks.btime, game.clocks.winc);
+    let bad = json!({"type":"gameState","moves":"e2e4 e2e4","wtime":1,"btime":2,"winc":3,
+        "binc":4,"status":"mate","winner":"white","wdraw":false,"bdraw":true})
+    .to_string();
+    let state = wire::game_state(&bad).expect("a valid line with an illegal move");
+    assert!(game.apply_state(&state, Instant::now()).is_err());
+    assert_eq!(game.status, Status::Started);
+    assert_eq!(game.winner, None);
+    assert_eq!((game.wdraw, game.bdraw), (true, false));
+    assert_eq!(
+        (game.clocks.wtime, game.clocks.btime, game.clocks.winc),
+        clocks
+    );
+    assert_eq!(game.plies(), 1);
+}
+
+/// lichess-network: Hostile names (the limits are exact)
+#[test]
+fn a_name_of_thirty_characters_is_kept_and_one_of_thirty_one_is_not() {
+    for (name, shown) in [
+        ("x".repeat(30), "x".repeat(30)),
+        ("x".repeat(31), "Opponent".to_string()),
+        ("xy".to_string(), "xy".to_string()),
+    ] {
+        let full =
+            wire::game_full(&full_with("", |v| v["black"]["name"] = json!(name))).expect("full");
+        assert_eq!(full.black.name, shown);
+    }
+}
+
+/// lichess-network: Illegal moves in a game (the cap on the number of plies is exact)
+#[test]
+fn a_thousand_plies_are_read_and_a_thousand_and_one_are_not() {
+    let moves = |n: usize| vec!["e2e4"; n].join(" ");
+    assert!(wire::game_state(&state_line(&moves(1000))).is_ok());
+    assert_eq!(
+        wire::game_state(&state_line(&moves(1001))),
+        Err(WireError::Invalid)
+    );
 }
