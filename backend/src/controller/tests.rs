@@ -4188,4 +4188,15 @@ mod puzzle_board {
         r.play(P1);
         assert_eq!(r.status(), texts::CORRECT_KEEP_GOING);
     }
+
+    #[test]
+    fn unplugging_the_board_clears_the_text_of_a_wrong_board_move() {
+        let mut r = Rig::new();
+        r.play(WRONG);
+        assert_eq!(r.status(), texts::NOT_THE_SOLUTION_ON_BOARD);
+        r.device.lock().unwrap().fail_next_read = Some(Step::Reap);
+        assert!(r.c.poll_board());
+        assert_eq!(r.c.state()["board"], "disconnected");
+        assert_ne!(r.status(), texts::NOT_THE_SOLUTION_ON_BOARD);
+    }
 }
