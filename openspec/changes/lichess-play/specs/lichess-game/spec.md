@@ -164,6 +164,11 @@ An opponent's offer (`wdraw` or `bdraw` for the other colour) SHALL show `<name>
 - **WHEN** the abort request answers `400`
 - **THEN** the status is `Lichess did not accept that. Try Resign.` and the game goes on
 
+#### Scenario: A resign or an abort gets no answer
+
+- **WHEN** the resign or abort request fails with `5xx` or on the network
+- **THEN** the status is `Lichess did not answer. Try again.` and the game goes on
+
 #### Scenario: Abort early
 
 - **WHEN** only one ply was played
@@ -277,6 +282,11 @@ A `game` marker SHALL lock offline play and the engine until the server confirms
 - **WHEN** the app starts with a `seeking` marker whose lock time is over 25 minutes, with no network
 - **THEN** one `account/playing` request fails, the marker is deleted, the start menu is shown with `The seek ended when the app closed.`, and the engine may run
 
+#### Scenario: The marker cannot be written
+
+- **WHEN** a seek starts and `lichess.json` cannot be written
+- **THEN** no lock is set, the Lichess menu stays and the notice reads `The game could not be started: the tablet could not save its state.`
+
 #### Scenario: The first state does not wait for the check
 
 - **WHEN** the app starts with a `game` marker and the `account/playing` check takes 5 s
@@ -291,6 +301,16 @@ A `game` marker SHALL lock offline play and the engine until the server confirms
 
 - **WHEN** the lock time of a 10+5 game reaches 80 minutes and `account/playing` still lists the game
 - **THEN** the lock stays, the engine does not run, the game is resumed from `gameFull`, the check repeats after 10 minutes, and the marker is deleted only when the server ends the game
+
+#### Scenario: A full list at the cap
+
+- **WHEN** `account/playing?nb=50` lists 50 other games and not the marker's game, and the lock time has reached the 6 h cap of `lock_limit` (6 h 10 min)
+- **THEN** the lock is released and the marker is deleted; before the cap the same answer keeps the lock, because the game may lie beyond the list
+
+#### Scenario: `seekBack` is refused for a seek restored at start
+
+- **WHEN** the app starts with a `seeking` marker, the seek screen is shown and the user sends `seekBack`
+- **THEN** nothing changes: the marker stays and the engine stays off, until the 25-minute lock ends or `account/playing` decides
 
 #### Scenario: The deadline with no network
 

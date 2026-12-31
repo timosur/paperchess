@@ -398,7 +398,8 @@ TestCase {
                 "moves": ["e4", "e5"]
             }));
         const b = H.find(m, "menu-openings");
-        for (const n of ["menuTitle", "menu-continue", "menu-recent", "menuHeadingPlayOn", "menu-screen", "menu-board", "menuNotice", "menuHeadingNewGame", "choice-white", "choice-black", "choice-random", "level-1320", "level-Max", "strengthNote", "menu-start"]) {
+        verify(H.find(m, "menu-lichess").visible && b.visible, "both buttons are shown");
+        for (const n of ["menuTitle", "menu-continue", "menu-recent", "menuHeadingPlayOn", "menu-screen", "menu-board", "menuNotice", "menuHeadingNewGame", "choice-white", "choice-black", "choice-random", "level-1320", "level-Max", "strengthNote", "menu-start", "menu-lichess"]) {
             const it = H.find(m, n);
             verify(it !== null, n);
             verify(!overlap(it, b), n + " overlaps the Openings button");

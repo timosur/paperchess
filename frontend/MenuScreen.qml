@@ -14,8 +14,18 @@ Rectangle {
     // The last state message, or null before the first one: then the buttons do nothing.
     readonly property var gameState: backend && backend.state ? backend.state : null
     readonly property bool ready: gameState !== null
-    // The menu is shown for the screen `menu` and before the first state.
-    readonly property bool open: gameState === null || gameState.screen === "menu"
+    // The menu is shown for every screen that is not another one, and before the first state:
+    // a screen name nobody knows is the start menu too.
+    readonly property bool open: gameState === null || [
+        "offline",
+        "recent",
+        "review",
+        "lichessMenu",
+        "signIn",
+        "seek",
+        "openings",
+        "opening"
+    ].indexOf(gameState.screen) < 0
     readonly property bool gameOver: ready && gameState.gameOver === true
     readonly property bool inProgress: ready && gameState.gameInProgress === true
     readonly property bool hasGame: inProgress || gameOver
@@ -269,9 +279,9 @@ Rectangle {
     ScreenButton {
         objectName: "menu-openings"
         x: 72
-        y: 1490
+        y: 1476
         width: 1260
-        height: 140
+        height: 120
         active: menu.ready
         label: Texts.menuOpenings
         onClicked: menu.send({
@@ -282,13 +292,27 @@ Rectangle {
     ScreenButton {
         objectName: "menu-puzzles"
         x: 72
-        y: 1640
+        y: 1606
         width: 1260
-        height: 130
+        height: 120
         active: menu.ready && menu.puzzlesAvailable
         label: Texts.menuPuzzles + "\n" + (menu.puzzlesAvailable ? (menu.puzzleMenu && menu.puzzleMenu.progress ? menu.puzzleMenu.progress : Texts.notTriedYet) : menu.puzzleMenu.notice)
         onClicked: menu.send({
                 "cmd": "puzzles"
+            })
+    }
+
+    // Opens the Lichess menu, also while a game is in progress (it stays saved as it is).
+    ScreenButton {
+        objectName: "menu-lichess"
+        x: 72
+        y: 1736
+        width: 1260
+        height: 120
+        active: menu.ready
+        label: Texts.menuPlayOnLichess
+        onClicked: menu.send({
+                "cmd": "lichess"
             })
     }
 

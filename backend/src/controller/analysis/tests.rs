@@ -1,10 +1,12 @@
 //! The analysis at controller level: a fake engine answers from a table the tests write next to
 //! its log (`tests/fake_analysis_engine.sh`), so every position has a known score and best move.
 
+use super::super::lock::wall_now;
 use super::super::{fen_of, Controller, Settings};
 use crate::archive::{self, Entry};
 use crate::board::device::UsbPaths;
 use crate::game::Game;
+use crate::lichess::marker::Marker;
 use serde_json::{json, Value};
 use shakmaty::uci::UciMove;
 use shakmaty::{Chess, Color, Position as _};
@@ -97,6 +99,9 @@ fn settings(dir: &Dir) -> Settings {
         },
         board_wait: Duration::from_secs(60),
         puzzles_path: dir.0.join("puzzles-none.tsv"),
+        lichess_url: crate::lichess::DEFAULT_URL.to_string(),
+        lichess: crate::lichess::LichessTimings::default(),
+        sign_in: Default::default(),
     }
 }
 
@@ -408,7 +413,8 @@ fn leaving_the_viewer_stops_the_analysis_and_no_engine_remains() {
             format!("Analysis stopped at {done} of 7. Tap Analyse to go on.")
         );
         // Why it cannot go on matters more than where it stopped.
-        c.lichess_lock = true;
+        c.begin_lock(Marker::seeking(10, 0, false, wall_now()))
+            .unwrap();
         assert_eq!(
             c.state()["notice"],
             "Analysis is not available while a Lichess game is open."
@@ -542,7 +548,8 @@ fn no_engine_starts_while_a_lichess_game_is_open() {
     let entry = archive_game(&dir, Color::White, &ucis(&GAME6));
     write_answers(&dir, &entry, &[]);
     let mut c = open(&dir, &entry);
-    c.lichess_lock = true;
+    c.begin_lock(Marker::seeking(10, 0, false, wall_now()))
+        .unwrap();
     let s = c.state();
     assert_eq!(s["analysis"]["canStart"], false);
     assert_eq!(
@@ -557,6 +564,44 @@ fn no_engine_starts_while_a_lichess_game_is_open() {
 }
 
 #[test]
+fn no_analysis_starts_in_a_game_either() {
+    let dir = Dir::new();
+    let entry = archive_game(&dir, Color::White, &ucis(&GAME6));
+    write_answers(&dir, &entry, &[]);
+    let mut c = open(&dir, &entry);
+    c.begin_lock(Marker::game("abcd1234", 10, 0, false, wall_now()))
+        .unwrap();
+    assert_eq!(c.state()["analysis"]["canStart"], false);
+    cmd(&mut c, json!({"cmd": "analyse"}));
+    c.poll_engine();
+    assert_eq!(c.state()["analysis"]["state"], "none");
+    assert!(dir.pids().is_empty(), "no engine process");
+}
+
+#[test]
+fn a_running_analysis_is_stopped_when_a_seek_starts() {
+    let dir = Dir::new();
+    let entry = archive_game(&dir, Color::White, &ucis(&GAME6));
+    write_answers(&dir, &entry, &[]);
+    std::fs::write(dir.side("delay"), "0.1").unwrap();
+    let mut c = open(&dir, &entry);
+    cmd(&mut c, json!({"cmd": "analyse"}));
+    pump(&mut c, |c| {
+        c.state()["analysis"]["done"].as_u64().unwrap() >= 2
+    });
+    assert!(c.begin_seek_mode());
+    assert_eq!(an_state(&c), "stopped");
+    assert_eq!(dir.alive(), 0, "the engine is gone at once");
+    assert!(!c.analysis.owns_engine());
+    let gos = dir.gos();
+    for _ in 0..10 {
+        c.poll_engine();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(dir.gos(), gos);
+}
+
+#[test]
 fn a_lichess_game_that_starts_during_an_analysis_stops_it_and_its_engine() {
     let dir = Dir::new();
     let entry = archive_game(&dir, Color::White, &ucis(&GAME6));
@@ -567,7 +612,8 @@ fn a_lichess_game_that_starts_during_an_analysis_stops_it_and_its_engine() {
     pump(&mut c, |c| {
         c.state()["analysis"]["done"].as_u64().unwrap() >= 2
     });
-    c.lichess_lock = true;
+    c.begin_lock(Marker::seeking(10, 0, false, wall_now()))
+        .unwrap();
     c.poll_engine();
     assert_eq!(an_state(&c), "stopped");
     assert_eq!(dir.alive(), 0, "the engine is gone");
@@ -1528,7 +1574,7 @@ fn no_puzzle_is_made_while_a_lichess_game_is_open() {
     // Make the result complete but not processed again.
     c.puzzles.forget_processed();
     let gos = dir.gos();
-    c.lichess_lock = true;
+    c.screen = crate::controller::Screen::Seek;
     let a = c.state()["analysis"].clone();
     assert_eq!(a["state"], "done", "the step is closed");
     assert_eq!(a["canStart"], false);
@@ -1538,7 +1584,7 @@ fn no_puzzle_is_made_while_a_lichess_game_is_open() {
     assert_eq!(dir.gos(), gos);
     assert!(wait_gone_all(&dir), "no engine process");
     // Opened again, the step is there.
-    c.lichess_lock = false;
+    c.screen = crate::controller::Screen::Review;
     assert_eq!(c.state()["analysis"]["state"], "partial");
 }
 
@@ -1550,7 +1596,7 @@ fn a_lichess_game_that_opens_during_the_step_stops_it_and_ends_the_engine() {
     let mut c = open(&dir, &entry);
     cmd(&mut c, json!({"cmd": "analyse"}));
     pump(&mut c, |c| c.analysis.making.is_some());
-    c.lichess_lock = true;
+    c.screen = crate::controller::Screen::Seek;
     pump(&mut c, |c| an_state(c) == "stopped");
     assert!(wait_gone_all(&dir));
 }
