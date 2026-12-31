@@ -192,6 +192,43 @@ source is, and the credit for the piece pictures and for the opening catalogue),
   The 25-run case in `test-entry.sh` is best-effort: it cannot reliably hit that window. The
   guarantee is the order of `trap` and start, which the code review checks.
 
+## The Lichess dependencies (`lichess-play`, 9.1)
+
+Playing on Lichess added a TLS client and a few small crates to the backend. All come from crates.io and are linked
+statically; there is no OpenSSL.
+
+- **What is linked.** `ureq` 3 (HTTP) with `rustls` 0.23 (TLS), `rustls-webpki`, `rustls-pki-types`, `ring` 0.17 (the crypto
+  primitives, also used for the sign-in's SHA-256 and random numbers), `webpki-roots` (the root certificates), `untrusted`,
+  `subtle`, `zeroize`, `qrcodegen` (the QR code of the sign-in screen), `shakmaty` (chess rules) and a dozen small helpers;
+  33 crates in all for `armv7-unknown-linux-gnueabihf` (the list is `cargo tree --target armv7-unknown-linux-gnueabihf -e
+  normal,no-proc-macro`). Build-time crates (`syn`, `quote`, `proc-macro2`, `unicode-ident`, `serde_derive`) are not in the
+  binary and have no notice.
+- **Licences.** All are GPL-3.0-compatible: MIT, Apache-2.0, ISC, BSD-3-Clause, Unlicense, CDLA-Permissive-2.0
+  (`webpki-roots`, data) and GPL-3.0-or-later (`shakmaty`); `ring` is Apache-2.0 AND ISC and its files hold no OpenSSL or SSLeay
+  text. `package.sh` writes a row per crate into `THIRD_PARTY.md` and every licence file into `licenses/rust-crates.txt`
+  (`scripts/crate-licenses.sh`). `package-test.sh` reads the tree with `cargo tree` and **fails when a crate has no row or no
+  licence text**, both for what `make check` would generate (`--sources`) and for each built package; the check was shown to
+  fail by removing one crate's text.
+- **TLS roots.** The app trusts the bundled Mozilla roots of `webpki-roots` (version 1.0.12), not the tablet's. The tablet's
+  clock must be right for a certificate to be valid (M0 found it right). The roots age with the crate: a new release of the
+  app is needed when Mozilla's list changes.
+- **Size.** The static backend built like the package (release, `crt-static`, sandbox cross toolchain) is 3.5 MB for armv7
+  and 4.1 MB for aarch64. The sandbox's glibc is newer than the release image's, so the numbers are a guide.
+- **The probe (M0).** `make probe` builds `backend/examples/lichess_probe.rs` like the package. It was run on a reMarkable 2
+  (armv7) over Wi-Fi on 2026-12-30: the clock was right, TLS to `lichess.org` worked with the bundled roots, libc name
+  resolution worked in the static binary, and a phone reached the tablet's listener (`docs/lichess-probe.md`). Task 2.1 (an own
+  resolver) was therefore dropped. **aarch64 is untested**: no Paper Pro was available.
+- **The `getaddrinfo` linker warning.** Because the own resolver was dropped, the static build still links glibc's
+  `getaddrinfo`, and the linker says so (both targets, `cargo build --release` with `crt-static`):
+  `Using 'getaddrinfo' in statically linked applications requires at runtime the shared libraries from the glibc version used
+  for linking`. It is shown here, not hidden. On the reMarkable 2 the probe resolved names fine despite it, because the tablet
+  has the glibc shared libraries a static binary loads for name lookup. Whether the same holds on the other tablets, and with
+  the binary built in the release image, is Manual check 11.1. `make package` must be built in the release image
+  `ghcr.io/toltec-dev/rust:v4.0` for a release; the sandbox build only proves that the code compiles for the tablet.
+- **`make package` in the sandbox.** Not run: its inputs are not cached (`build/cache/` holds neither the Stockfish source
+  nor the network, and it needs the cross C++ compilers and network access to download them). The two backend builds above
+  were run by hand with the same flags as `package.sh`.
+
 ## Before publishing a package to others (e.g. Vellum)
 
 A personal install needs none of this. Before the package goes to anyone else:

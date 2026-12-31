@@ -239,7 +239,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
 
 ## 9. Packaging
 
-- [ ] 9.1 `THIRD_PARTY.md` and `licenses/` gain the notices of every new crate (the list from `cargo tree --target
+- [x] 9.1 `THIRD_PARTY.md` and `licenses/` gain the notices of every new crate (the list from `cargo tree --target
   armv7-unknown-linux-gnueabihf -e normal`); extend `scripts/package-test.sh` so it fails when a crate of the tree is missing from
   the notices; check the package build log has no `getaddrinfo` linker warning when the own resolver is used; update
   `docs/packaging.md` (size, dependencies, TLS roots, the probe result). `make check` and `make package` (when its inputs are cached)
