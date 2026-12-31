@@ -3,7 +3,7 @@
 The analysis of an archived game is `analysis/<id>.json` in the data directory
 (`/home/root/.local/share/paperchess/` on the tablet), next to `games/`, with the same `<id>`
 (16 hex characters) as the game. The decisions behind it are in
-`openspec/changes/game-analysis/design.md` (decisions 2, 3, 8 and 10).
+`openspec/changes/archive/2026-12-31-game-analysis/design.md` (decisions 2, 3, 8 and 10).
 
 ```json
 {"version":1,"id":"9f2c41d07ab3e655","plies":62,"movesFnv":"00f1a8c3d2e45b17",

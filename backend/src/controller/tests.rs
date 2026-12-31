@@ -4589,7 +4589,7 @@ mod export_screen {
             // Black at the bottom: the first file letter under the board is h.
             assert!(page.contains("(h) Tj"), "{kind}");
             assert!(page.find("(h) Tj") < page.find("(a) Tj"), "{kind}");
-            // e5 seen from Black: column 3, row 4; x = 102 + 450 + 3, y = 1652 - 1050 + 3.
+            // e7 seen from Black: column 3, row 6; x = 102 + 450 + 3, y = 1652 - 1050 + 3.
             assert!(
                 page.contains("% last move\n6 w\n555 605 144 144 re\n"),
                 "{kind}"
