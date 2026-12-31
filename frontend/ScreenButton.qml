@@ -25,6 +25,9 @@ Rectangle {
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         font.pixelSize: 34
+        // A long word in a narrow button gets smaller, never wider than the button.
+        fontSizeMode: Text.Fit
+        minimumPixelSize: 26
         color: root.chosen ? "white" : (root.active ? "black" : "#707070")
     }
 

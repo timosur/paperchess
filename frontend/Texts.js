@@ -163,3 +163,15 @@ var marksEarlier = "Earlier";
 var marksLater = "Later";
 var marksTitle = "Mistakes";
 var marksEmpty = "No mistakes found.";
+
+// Export (pdf-export section 4). The result texts come from the backend.
+var menuExport = "Export";
+var exportTitle = "Export";
+var exportGamePdf = "Game as PDF";
+var exportGamePgn = "Game as PGN";
+var exportPositionPdf = "Position as PDF";
+var exportWorking = "Working…";
+var exportBack = "Back";
+var gameOverExport = "Export";
+var exportPuzzlePdf = "Puzzle as PDF";
+var buttonExport = "Export";

@@ -312,6 +312,24 @@ function puzzle(v) {
     };
 }
 
+// The export screen (pdf-export section 4): the subject line and the result area; null when it is
+// not an object. `kind` is one of the export commands or empty (no result yet).
+var EXPORT_KINDS = ["", "gamePdf", "gamePgn", "positionPdf", "puzzlePdf"];
+
+function exportView(v) {
+    if (!isObject(v))
+        return null;
+    return {
+        "subject": oneOf(v.subject, ["game", "archive", "puzzle"], "game"),
+        "line": text(v.line),
+        "kind": oneOf(v.kind, EXPORT_KINDS, ""),
+        "ok": v.ok === true,
+        "path": text(v.path),
+        "text": text(v.text),
+        "hint": v.hint === undefined ? "" : (typeof v.hint === "string" ? v.hint.substring(0, 600) : "")
+    };
+}
+
 // `value` is whatever JSON.parse gave; the result is null when it is not an object at all.
 function sanitize(value) {
     if (!isObject(value))
@@ -323,7 +341,8 @@ function sanitize(value) {
     var shownPuzzle = puzzle(value.puzzle);
     var shownOpening = opening(value.opening);
     var shownMarks = marksView(value.marksView);
-    var screen = oneOf(value.screen, ["menu", "offline", "recent", "review", "marks", "openings", "opening", "puzzles", "localPuzzle"], "menu");
+    var shownExport = exportView(value.export);
+    var screen = oneOf(value.screen, ["menu", "offline", "recent", "review", "marks", "openings", "opening", "puzzles", "localPuzzle", "export"], "menu");
     // A screen that has nothing to show falls back to the menu.
     if (screen === "recent" && shownList === null)
         screen = "menu";
@@ -332,6 +351,8 @@ function sanitize(value) {
     if (screen === "localPuzzle" && shownPuzzle === null)
         screen = "menu";
     if (screen === "review" && (shownView === null || shownView.kind !== "archive"))
+        screen = "menu";
+    if (screen === "export" && shownExport === null)
         screen = "menu";
     if (screen === "opening" && shownOpening === null)
         screen = "menu";
@@ -373,6 +394,8 @@ function sanitize(value) {
         "marks": marksOf(value.marks),
         "mark": mark(value.mark),
         "marksView": shownMarks,
+        "export": shownExport,
+        "exportAvailable": value.exportAvailable === true,
         "promotionCorrection": correction(value.promotionCorrection)
     };
 }

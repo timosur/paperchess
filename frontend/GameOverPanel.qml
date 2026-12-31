@@ -11,6 +11,10 @@ Item {
     signal rematch
     signal lookAtBoard
     signal menu
+    signal exportGame
+
+    // The export is offered (not while a Lichess game is open).
+    property bool exportAvailable: true
 
     visible: false
 
@@ -49,7 +53,7 @@ Item {
 
             ScreenButton {
                 objectName: "gameOverRematch"
-                width: 300
+                width: 220
                 height: 140
                 label: Texts.gameOverRematch
                 onClicked: root.rematch()
@@ -57,15 +61,24 @@ Item {
 
             ScreenButton {
                 objectName: "gameOverLook"
-                width: 300
+                width: 220
                 height: 140
                 label: Texts.gameOverLook
                 onClicked: root.lookAtBoard()
             }
 
             ScreenButton {
+                objectName: "gameOverExport"
+                visible: root.exportAvailable
+                width: 220
+                height: 140
+                label: Texts.gameOverExport
+                onClicked: root.exportGame()
+            }
+
+            ScreenButton {
                 objectName: "gameOverMenu"
-                width: 300
+                width: 220
                 height: 140
                 label: Texts.buttonMenu
                 onClicked: root.menu()
