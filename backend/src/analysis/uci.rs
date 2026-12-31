@@ -69,10 +69,16 @@ fn number(token: Option<&str>) -> Option<i64> {
     t.parse().ok()
 }
 
-/// Read one `info` line (without its line break). `None` for anything that is not an exact,
-/// well-formed line with a depth and a score: not ASCII, too long, `info string`, an unknown or
-/// duplicated key, a missing or bad value, a bound, `multipv` other than 1, a bad move.
+/// Read one `info` line of a one-line search ([`parse_info_lines`] with 1 line).
 pub fn parse_info(line: &[u8]) -> Option<Info> {
+    parse_info_lines(line, 1).map(|(_, info)| info)
+}
+
+/// Read one `info` line (without its line break) of a search of `lines` lines (1 or 2): the line
+/// number (`multipv`, 1 when the line has none) and the line. `None` for anything/ that is not an exact,
+/// well-formed line with a depth and a score: not ASCII, too long, `info string`, an unknown or
+/// duplicated key, a missing or bad value, a bound, a `multipv` that is not 1 to `lines`, a bad move.
+pub fn parse_info_lines(line: &[u8], lines: u8) -> Option<(u8, Info)> {
     let mut line = line;
     while let [rest @ .., b'\r' | b'\n'] = line {
         line = rest;
@@ -86,7 +92,7 @@ pub fn parse_info(line: &[u8]) -> Option<Info> {
         return None;
     }
     let (mut depth, mut score, mut pv) = (None, None, None);
-    let mut multipv = false;
+    let mut multipv = None;
     let mut skipped = [false; NUMERIC.len() + 1];
     while let Some(key) = tokens.next() {
         match key {
@@ -99,10 +105,11 @@ pub fn parse_info(line: &[u8]) -> Option<Info> {
                 depth = Some(d as u32);
             }
             "multipv" => {
-                if multipv || number(tokens.next())? != 1 {
+                let n = number(tokens.next())?;
+                if multipv.is_some() || n < 1 || n > i64::from(lines) {
                     return None;
                 }
-                multipv = true;
+                multipv = Some(n as u8);
             }
             "score" => {
                 if score.is_some() {
@@ -161,11 +168,14 @@ pub fn parse_info(line: &[u8]) -> Option<Info> {
         }
     }
     let pv = pv.unwrap_or_default();
-    Some(Info {
-        depth: depth?,
-        score: score?,
-        pv,
-    })
+    Some((
+        multipv.unwrap_or(1),
+        Info {
+            depth: depth?,
+            score: score?,
+            pv,
+        },
+    ))
 }
 
 /// The answer to a search of `fen` as far as it can be trusted: `best` must be a legal move in the
@@ -204,25 +214,42 @@ pub fn checked_line(fen: &str, best: &str, pv: &[String]) -> Option<Vec<String>>
     Some(line)
 }
 
-/// Keeps the line to use: the last accepted one with the greatest depth.
+/// Keeps the lines to use: for each line number the last accepted one with the greatest depth.
 #[derive(Debug, Default)]
 pub struct Collector {
-    best: Option<Info>,
+    best: [Option<Info>; 2],
 }
 
 impl Collector {
-    /// Look at one line; a line that is not accepted changes nothing.
+    /// Look at one line of a one-line search; a line that is not accepted changes nothing.
     pub fn offer(&mut self, line: &[u8]) {
-        if let Some(info) = parse_info(line) {
-            if self.best.as_ref().is_none_or(|b| info.depth >= b.depth) {
-                self.best = Some(info);
+        self.offer_lines(line, 1);
+    }
+
+    /// Look at one line of a search of `lines` lines (1 or 2).
+    pub fn offer_lines(&mut self, line: &[u8], lines: u8) {
+        if let Some((n, info)) = parse_info_lines(line, lines.clamp(1, 2)) {
+            let slot = &mut self.best[usize::from(n) - 1];
+            if slot.as_ref().is_none_or(|b| info.depth >= b.depth) {
+                *slot = Some(info);
             }
         }
     }
 
     /// The chosen line, or `None` when no line was accepted (the position fails).
     pub fn finish(self) -> Option<Info> {
-        self.best
+        self.finish_lines().0
+    }
+
+    /// The first line and the second: the second only when the first exists and the second was
+    /// found at the same depth (a line of another depth is not comparable).
+    pub fn finish_lines(self) -> (Option<Info>, Option<Info>) {
+        let [first, second] = self.best;
+        let second = match (&first, second) {
+            (Some(a), Some(b)) if a.depth == b.depth => Some(b),
+            _ => None,
+        };
+        (first, second)
     }
 }
 

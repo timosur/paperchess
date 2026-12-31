@@ -46,7 +46,7 @@ Every section leaves `make check` passing (no warning). Names in backticks after
 
 ## 9. Engine: two lines (after `game-analysis` is merged)
 
-- [ ] 9.1 `engine.rs`/`analysis/uci.rs`: `Engine::analyse(token, fen, lines)`, `setoption MultiPV 2` before and `1` after, the reader keeps the last accepted `info` per `multipv`; `multipv 2` is accepted only in a two-line search. Tests with recorded real output (fixture from `/usr/games/stockfish`, skipped with a message when missing) and hostile lines (`multipv 3`, `multipv 2` in a one-line search, `lowerbound` on line 2, line 2 missing), crash and hang as `game-analysis` does.
+- [x] 9.1 `engine.rs`/`analysis/uci.rs`: `Engine::analyse(token, fen, lines)`, `setoption MultiPV 2` before and `1` after, the reader keeps the last accepted `info` per `multipv`; `multipv 2` is accepted only in a two-line search. Tests with recorded real output (fixture from `/usr/games/stockfish`, skipped with a message when missing) and hostile lines (`multipv 3`, `multipv 2` in a one-line search, `lowerbound` on line 2, line 2 missing), crash and hang as `game-analysis` does.
 
 ## 10. Puzzles from mistakes
 
