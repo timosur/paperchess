@@ -8,7 +8,7 @@ Chess puzzles that work fully offline: a bundled set from the Lichess puzzle dat
 
 ### Requirement: A set of puzzles ships in the package and is valid
 
-The package SHALL contain `puzzles/bundled.tsv` with 2,500 to 3,500 puzzles from the Lichess puzzle database (CC0), at most 600 KB, in rating buckets of 200 points from 400 to 2599 with at least 100 puzzles each. Every puzzle SHALL be valid: a legal FEN, legal solution moves in turn, an even number of moves, a rating of 0–4000, a safe id and only the listed themes; no FEN occurs twice.
+The package SHALL contain `puzzles/bundled.tsv` with 2,500 to 3,500 puzzles from the Lichess puzzle database (CC0), at most 600 KB, in ten rating buckets of 200 points from 600 to 2599 with at least 100 puzzles each. Every puzzle SHALL be valid: a legal FEN, legal solution moves in turn, an even number of moves, a rating of 0–4000, a safe id and only the listed themes; no FEN occurs twice.
 
 #### Scenario: Every committed puzzle is valid
 
