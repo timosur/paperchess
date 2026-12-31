@@ -127,6 +127,39 @@ function openingRows(v) {
     return out;
 }
 
+var QR_SIZE = 33;
+var QR_ROW = /^[01]{33}$/;
+
+// The matrix is all or nothing: 33 rows of 33 `0`/`1`, else no code is drawn.
+function qr(v) {
+    if (!Array.isArray(v) || v.length !== QR_SIZE)
+        return [];
+    for (var i = 0; i < QR_SIZE; i++) {
+        if (typeof v[i] !== "string" || !QR_ROW.test(v[i]))
+            return [];
+    }
+    return v.slice(0, QR_SIZE);
+}
+
+function optionalText(v) {
+    return typeof v === "string" ? v.substring(0, MAX_TEXT) : null;
+}
+
+var CONTROL_KEY = /^[0-9]{1,3}\+[0-9]{1,3}$/;
+
+// The five time controls of the seek screen: at most five objects with a key and a label.
+function controls(v) {
+    var out = [];
+    if (!Array.isArray(v))
+        return out;
+    for (var i = 0; i < v.length && out.length < 5; i++) {
+        var c = v[i];
+        if (isObject(c) && typeof c.key === "string" && CONTROL_KEY.test(c.key) && typeof c.label === "string" && c.label.length > 0)
+            out.push({ "key": c.key, "label": c.label.substring(0, 40) });
+    }
+    return out;
+}
+
 // The opening on the detail screen: null when it is not a whole one (the screen then falls back).
 function opening(v) {
     if (!isObject(v) || typeof v.id !== "string" || !OPENING_ID.test(v.id) || typeof v.eco !== "string" || !ECO.test(v.eco))
@@ -254,6 +287,40 @@ function marksView(v) {
     };
 }
 
+// The `lichess` object of the Lichess screens. Both shapes are always complete: the menu's
+// `account`, `name`, `text` and `status`, and the sign-in's `phase`, `qr`, `wifi`, `hint` and
+// `retry`; a game's `info` and its resign, abort, draw and done flags. Unknown values become the safest ones: signed out, and a failed sign-in (which offers
+// `Cancel` and `Try again`, both harmless).
+function lichess(v) {
+    if (!isObject(v))
+        return null;
+    var phase = oneOf(v.phase, ["waiting", "reached", "signingIn", "failed", "choose", "locked"], "failed");
+    return {
+        "account": oneOf(v.account, ["out", "in", "expired"], "out"),
+        "name": optionalText(v.name),
+        "text": text(v.text),
+        "status": text(v.status),
+        "phase": phase,
+        "qr": qr(v.qr),
+        "wifi": optionalText(v.wifi),
+        "hint": text(v.hint),
+        "retry": v.retry === true || phase === "failed",
+        "controls": controls(v.controls),
+        "label": optionalText(v.label),
+        "rated": v.rated === true,
+        "back": v.back === true,
+        "signInAgain": v.signInAgain === true,
+        "info": text(v.info),
+        "canAbort": v.canAbort === true,
+        "canResign": v.canResign === true,
+        "canOfferDraw": v.canOfferDraw === true,
+        "drawOffered": v.drawOffered === true,
+        "opponentOffersDraw": v.opponentOffersDraw === true,
+        "opponentGone": v.opponentGone === true,
+        "canDone": v.canDone === true
+    };
+}
+
 // `value` is whatever JSON.parse gave; the result is null when it is not an object at all.
 function sanitize(value) {
     if (!isObject(value))
@@ -263,7 +330,7 @@ function sanitize(value) {
     var shownView = view(value.view);
     var shownOpening = opening(value.opening);
     var shownMarks = marksView(value.marksView);
-    var screen = oneOf(value.screen, ["menu", "offline", "recent", "review", "marks", "openings", "opening"], "menu");
+    var screen = oneOf(value.screen, ["menu", "offline", "recent", "review", "marks", "openings", "opening", "lichessMenu", "signIn", "seek"], "menu");
     // A screen that has nothing to show falls back to the menu.
     if (screen === "recent" && shownList === null)
         screen = "menu";
@@ -306,6 +373,7 @@ function sanitize(value) {
         "marks": marksOf(value.marks),
         "mark": mark(value.mark),
         "marksView": shownMarks,
-        "promotionCorrection": correction(value.promotionCorrection)
+        "promotionCorrection": correction(value.promotionCorrection),
+        "lichess": lichess(value.lichess)
     };
 }

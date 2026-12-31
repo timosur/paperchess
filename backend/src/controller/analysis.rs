@@ -131,16 +131,8 @@ impl Blocker {
 
 impl Controller {
     /// No local engine while a Lichess game, seek or puzzle is open or a lock marker exists.
-    /// `lichess-play` is not merged yet: until it is, nothing opens one outside the tests.
     fn lichess_open(&self) -> bool {
-        #[cfg(test)]
-        {
-            self.lichess_lock
-        }
-        #[cfg(not(test))]
-        {
-            false
-        }
+        self.lichess_mode()
     }
 
     /// The engine may run for an analysis (asked before the start and before every `go`).
