@@ -127,9 +127,16 @@ impl Controller {
         }
         self.screen = self.export.from.take().unwrap_or(Screen::Menu);
         self.export.result = None;
-        if self.screen == Screen::Offline {
+        if matches!(self.screen, Screen::Offline | Screen::LocalPuzzle) {
             self.reanchor_board();
         }
+    }
+
+    /// A connected board is compared with the puzzle: it is on the screen, or the export that
+    /// was opened from it is.
+    pub(super) fn board_on_puzzle(&self) -> bool {
+        self.screen == Screen::LocalPuzzle
+            || (self.screen == Screen::Export && self.export.from == Some(Screen::LocalPuzzle))
     }
 
     /// `export {kind}`: build the file, write it, and put the outcome in the result area.

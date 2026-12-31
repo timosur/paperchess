@@ -1032,9 +1032,17 @@ impl Controller {
     }
 
     fn reanchor_board(&mut self) {
+        let board = if self.board_on_puzzle() {
+            match self.puzzles.solver_position() {
+                Some((pos, _)) => pos.board().clone(),
+                None => return,
+            }
+        } else {
+            self.game.position().board().clone()
+        };
         if let Some(r) = self.recognizer.as_mut() {
             if !r.awaiting_engine_move() {
-                r.reanchor(self.game.position().board().clone());
+                r.reanchor(board);
             }
         }
     }
@@ -1117,7 +1125,7 @@ impl Controller {
         }
         let positions = self.board.take_positions();
         if self.board.phase() == Phase::Connected && self.recognizer.is_none() {
-            self.recognizer = if self.screen == Screen::LocalPuzzle {
+            self.recognizer = if self.board_on_puzzle() {
                 self.puzzle_recognizer()
             } else {
                 Some(Recognizer::new(self.game.position().board().clone()))
@@ -1254,7 +1262,7 @@ impl Controller {
     fn follow_with_board(&mut self, cause: Cause) {
         // In a puzzle the recognizer and the lights belong to the puzzle; `puzzle_board_leave`
         // compares the board with the game again.
-        if self.screen == Screen::LocalPuzzle {
+        if self.board_on_puzzle() {
             return;
         }
         let over = self.game.status() != Status::Playing;
