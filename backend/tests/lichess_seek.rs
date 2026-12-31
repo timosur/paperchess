@@ -1084,7 +1084,7 @@ fn a_late_401_on_an_abort_keeps_the_marker_of_the_game_that_started_since() {
         "GET",
         EVENTS,
         Reply::stream(vec![
-            Step::Pause(Duration::from_millis(400)),
+            Step::AfterClose(SEEK.to_string()),
             Step::Line(game_start("late0001", "lobby", false)),
             Step::Pause(Duration::from_millis(1200)),
             Step::Line(game_start(GAME_ID, "lobby", false)),

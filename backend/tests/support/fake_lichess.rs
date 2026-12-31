@@ -32,6 +32,9 @@ pub enum Step {
     Chunk(Vec<u8>),
     /// Wait. A client that closes meanwhile ends the stream.
     Pause(Duration),
+    /// Wait until the client has closed its (first) connection for this path, up to 10 s: a
+    /// trigger that does not depend on how long the test takes.
+    AfterClose(String),
     /// Send these bytes (the start of a line), then drop the connection without ending the body.
     DropMidLine(String),
 }
@@ -484,6 +487,20 @@ fn write_reply(stream: &mut TcpStream, reply: &Reply, st: &State, id: u64) -> st
                     Step::DropMidLine(partial) => {
                         chunk(stream, partial.as_bytes())?;
                         return Ok(());
+                    }
+                    Step::AfterClose(path) => {
+                        let end = Instant::now() + Duration::from_secs(10);
+                        while Instant::now() < end && !st.stop.load(Ordering::Relaxed) {
+                            let closed = st
+                                .log
+                                .lock()
+                                .expect("log")
+                                .iter()
+                                .any(|r| r.path == *path && r.closed_by_client.is_some());
+                            if closed || pause(stream, Duration::from_millis(5), st, id) {
+                                break;
+                            }
+                        }
                     }
                     Step::Pause(d) => {
                         if pause(stream, *d, st, id) {
