@@ -1725,3 +1725,18 @@ fn puzzles_from_mistakes_open_no_network_connection() {
         }
     }
 }
+
+#[test]
+fn a_puzzle_list_that_cannot_be_written_is_said_in_the_notice() {
+    let dir = Dir::new();
+    let entry = blundered(&dir, &[2], &[(2, "-300", None)]);
+    // A plain file where the folder of the list should be: no write can succeed, also as root.
+    std::fs::write(dir.0.join("puzzles"), b"in the way").unwrap();
+    let mut c = open(&dir, &entry);
+    analyse_fully(&mut c);
+    assert_eq!(
+        c.state()["notice"],
+        "1 puzzle from this game.  ·  Your puzzles could not be saved."
+    );
+    assert_eq!(mine_ids(&c).len(), 1, "the puzzle is in memory");
+}

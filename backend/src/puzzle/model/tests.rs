@@ -130,13 +130,11 @@ fn strict_move_shape_accepts_only_uci() {
         assert!(parse_move_strict(good).is_some(), "{good}");
     }
     for bad in [
-        "", "e2", "e2e9", "e0e4", "E2E4", "e2e4x", "e7e8k", "e2e4qq", "e2 e4", "é2e4",
+        "", "e2", "e2e9", "e0e4", "E2E4", "i2e4", "e2i4", "e2e4x", "e7e8k", "e2e4qq", "e2 e4",
+        "é2e4",
     ] {
         assert!(parse_move_strict(bad).is_none(), "{bad}");
     }
-    assert!(parse_square("e4").is_some());
-    assert!(parse_square("e9").is_none());
-    assert!(parse_square("E4").is_none());
 }
 
 #[test]

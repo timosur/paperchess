@@ -900,7 +900,7 @@ mod params {
                 r.feed_at(
                     reading(AFTER_E4),
                     Some(&pos),
-                    later + Duration::from_millis(i * 200)
+                    later + Duration::from_millis(i * 250)
                 ),
                 None
             );
@@ -908,7 +908,7 @@ mod params {
         let found = r.feed_at(
             reading(AFTER_E4),
             Some(&pos),
-            later + Duration::from_millis(800),
+            later + Duration::from_millis(1000),
         );
         assert_eq!(found.map(|m| m.uci), Some("e2e4".to_string()));
     }
