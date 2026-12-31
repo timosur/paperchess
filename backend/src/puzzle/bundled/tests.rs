@@ -155,3 +155,11 @@ fn every_committed_puzzle_is_valid_and_the_file_is_small() {
     }
     assert!(buckets.iter().all(|n| *n >= 100), "{buckets:?}");
 }
+
+#[test]
+fn a_damaged_line_near_the_top_is_skipped_too() {
+    let mut rows = vec!["a\tb\tc\td"];
+    rows.extend(vec![GOOD_ROW; 400]);
+    let b = Bundled::from_bytes(&file(&rows));
+    assert_eq!(b.map(|b| b.rows.len()), Ok(400));
+}
