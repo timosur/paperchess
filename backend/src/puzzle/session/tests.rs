@@ -417,3 +417,30 @@ fn flip_turns_the_board_and_the_marks_only_come_from_the_first_attempt() {
     p.flip();
     assert_eq!(field(&p, "orientation"), "white");
 }
+
+fn wrong_move(p: &Puzzles) -> String {
+    let sol = p.active.as_ref().unwrap().solution[0].clone();
+    field(p, "legalMoves")
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m.as_str().unwrap().to_string())
+        .find(|m| *m != sol)
+        .unwrap()
+}
+
+#[test]
+fn try_again_after_solving_keeps_the_solved_mark() {
+    let d = Dir::new("zzsolved");
+    let mut p = puzzles(&d.0);
+    choose(&mut p, "easy", "mateIn1");
+    assert!(p.start());
+    let id = p.active.as_ref().unwrap().id.clone();
+    let sol = p.active.as_ref().unwrap().solution[0].clone();
+    p.play(&sol);
+    assert_eq!(mark_on_disk(&d.0, &id), Some(Mark::Solved));
+    p.retry();
+    let w = wrong_move(&p);
+    p.play(&w);
+    assert_eq!(mark_on_disk(&d.0, &id), Some(Mark::Solved));
+}
