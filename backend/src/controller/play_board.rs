@@ -31,9 +31,10 @@ impl Controller {
             }
         }
         // While the stream is down nothing is sent: the board counts as differing from the game
-        // until it shows the game's position again (design 13).
+        // until it shows the game's position (design 13). The board is anchored again when the
+        // stream goes down and when it comes back, so what was shown meanwhile is no move.
         let down = !self.play.is_connected();
-        if down && !self.lichess_down && self.lichess_board.is_some() {
+        if down != self.lichess_down && self.lichess_board.is_some() {
             let target = self.play_target();
             if let (Some(r), Some(target)) = (self.recognizer.as_mut(), target) {
                 if !r.awaiting_engine_move() {

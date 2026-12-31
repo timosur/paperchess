@@ -901,3 +901,53 @@ fn after_the_game_the_board_is_compared_with_the_offline_game_with_the_offline_p
     show_slowly(&mut c, &dev, pos(E4).board(), 3, 0);
     assert_eq!(c.state()["moves"], json!(["e4"]));
 }
+
+// ---- a board move made during an outage is no move (review F4) ----
+
+/// lichess-board: The stream is down (the board shows the game's position first, then a move)
+#[test]
+fn a_move_shown_during_an_outage_is_not_sent_when_the_stream_returns() {
+    let rig = Rig::new("outage-move");
+    rig.fake
+        .on("POST", &move_path("e2e4"), Reply::json(r#"{"ok":true}"#));
+    let (mut c, dev) = game_with_board(&rig, "");
+    inject(&c, StreamEvent::Closed);
+    drop(c.poll_net());
+    c.poll_board();
+    // The board shows the game's position for a while (it is in step), then the move.
+    show_slowly(&mut c, &dev, pos("").board(), 10, 0);
+    let after = pos(E4).board().clone();
+    settle(&mut c, &dev, &after);
+    assert!(rig.moves_sent().is_empty());
+    inject_line(&mut c, full(""));
+    show_slowly(&mut c, &dev, &after, 12, GAP);
+    run_for(&mut c, 200);
+    assert!(rig.moves_sent().is_empty(), "nothing is sent for it");
+    assert_eq!(c.state()["boardWait"], "mismatch");
+    // It counts as differing until it shows the game's position.
+    show_slowly(&mut c, &dev, pos("").board(), 10, 0);
+    assert_eq!(c.state()["boardWait"], "none");
+}
+
+/// lichess-board: The stream is down (the opponent's lit move is completed during the outage)
+#[test]
+fn a_move_after_the_opponents_lit_move_made_during_an_outage_is_not_sent() {
+    let rig = Rig::new("outage-lit");
+    rig.fake
+        .on("POST", &move_path("d2d4"), Reply::json(r#"{"ok":true}"#));
+    let (mut c, dev) = game_with_board(&rig, BEFORE_REPLY);
+    inject_line(&mut c, state_line(AFTER_REPLY));
+    assert_eq!(status(&c), texts::MAKE_OPPONENT_MOVE);
+    inject(&c, StreamEvent::Closed);
+    drop(c.poll_net());
+    c.poll_board();
+    // Bob's move is made on the board, and then the user's own next move.
+    show_slowly(&mut c, &dev, pos(AFTER_REPLY).board(), 10, 0);
+    let own = pos(&format!("{AFTER_REPLY} d2d4")).board().clone();
+    settle(&mut c, &dev, &own);
+    inject_line(&mut c, full(AFTER_REPLY));
+    show_slowly(&mut c, &dev, &own, 12, GAP);
+    run_for(&mut c, 200);
+    assert!(rig.moves_sent().is_empty());
+    assert_eq!(c.state()["boardWait"], "mismatch");
+}
