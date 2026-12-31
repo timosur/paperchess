@@ -4426,9 +4426,27 @@ mod export_screen {
         let first_bytes = fs::read(&first).unwrap();
         export(&mut c, "positionPdf");
         let second = c.state()["export"]["path"].as_str().unwrap().to_string();
-        assert_ne!(first, second);
-        assert!(second.ends_with("-2.pdf") || second != first);
         assert_eq!(fs::read(&first).unwrap(), first_bytes);
+        let stem = first.strip_suffix(".pdf").unwrap();
+        // The minute may have turned between the two exports: then the names differ by their
+        // time, and the counter is not needed.
+        if second == format!("{stem}-2.pdf") {
+            return;
+        }
+        let time = |p: &str| {
+            p.rsplit('/')
+                .next()
+                .unwrap()
+                .splitn(5, '-')
+                .take(4)
+                .collect::<Vec<_>>()
+                .join("-")
+        };
+        assert_ne!(
+            time(&first),
+            time(&second),
+            "the same minute, so the name must end in -2: {second}"
+        );
     }
 
     // Spec scenario "The folder is full"
