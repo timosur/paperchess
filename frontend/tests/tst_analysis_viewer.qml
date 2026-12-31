@@ -194,6 +194,29 @@ TestCase {
         compare(b.label, "Analyse");
     }
 
+    function test_a_complete_result_with_open_puzzles_still_opens_the_marks() {
+        const screen = makeScreen(archived(3, H.analysis({
+                "state": "stopped",
+                "done": 7,
+                "total": 7,
+                "marks": 2
+            })));
+        const row = button(screen, "stepButtons");
+        compare(labels(row), ["Recent games", "Start", "Back", "Forward", "End", "Flip board", "Mistakes", "Analyse"]);
+        let right = row.x;
+        for (const b of row.children) {
+            compare(row.x + b.x, right, b.objectName);
+            right += b.width;
+            verify(b.width >= 120, b.objectName);
+            verify(!b.children.find(c => c.hasOwnProperty("truncated")).truncated, b.objectName + " is cut off");
+        }
+        verify(right <= 1404);
+        mouseClick(button(screen, "step-mistakes"));
+        compare(screen.backend.commands, [{
+                    "cmd": "marksList"
+                }]);
+    }
+
     function test_the_look_at_the_running_game_has_no_analysis_button() {
         const screen = makeScreen(H.state({
                 "screen": "offline",
@@ -207,7 +230,7 @@ TestCase {
                 "legalMoves": []
             }));
         verify(!button(screen, "step-analysis").visible);
-        compare(button(screen, "stepButtons").children.length, 7);
+        verify(!button(screen, "step-mistakes").visible);
         compare(button(screen, "step-start").width, 1404 / 6);
     }
 
@@ -437,6 +460,8 @@ TestCase {
             let right = row.x;
             let n = 0;
             for (const b of row.children) {
+                if (!b.visible)
+                    continue;
                 compare(b.width, 200, b.objectName);
                 compare(b.height, 150, b.objectName);
                 compare(row.x + b.x, right, b.objectName);
