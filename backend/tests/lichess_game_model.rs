@@ -538,3 +538,19 @@ fn a_full_playing_list_with_one_bad_id_still_counts_fifty_entries() {
     let list = wire::account_playing(body.as_bytes()).expect("list");
     assert_eq!((list.games.len(), list.entries), (50, 50));
 }
+
+/// lichess-game: The opponent left (only `opponentGone` and a new `gameFull` change the notice)
+#[test]
+fn the_left_notice_stays_through_a_game_state_until_the_opponent_is_back() {
+    let mut game = game_of(&full_with("", |_| {})).expect("game");
+    let gone = wire::opponent_gone(r#"{"type":"opponentGone","gone":true,"claimWinInSeconds":20}"#)
+        .expect("gone");
+    game.apply_opponent_gone(gone);
+    assert!(game.opponent_gone.is_some());
+    game.apply_state(&state_of("e2e4"), Instant::now())
+        .expect("the user's own move");
+    assert!(game.opponent_gone.is_some(), "a gameState does not clear it");
+    let back = wire::opponent_gone(r#"{"type":"opponentGone","gone":false}"#).expect("back");
+    game.apply_opponent_gone(back);
+    assert!(game.opponent_gone.is_none());
+}

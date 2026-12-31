@@ -136,8 +136,6 @@ impl LiveGame {
         self.winner = state.winner;
         self.wdraw = state.wdraw;
         self.bdraw = state.bdraw;
-        // The opponent moved or the game went on: the notice about them is old.
-        self.opponent_gone = None;
         Ok(())
     }
 
