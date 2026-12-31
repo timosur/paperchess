@@ -371,9 +371,13 @@ fn by_status(status: u16, retry_after: Option<u64>) -> Answer {
 }
 
 impl Controller {
-    /// The game stream is open and the game runs: a failed deadline check does not end the lock.
+    /// The game stream is open (a Game stream is running and has shown the game) and the game runs: a failed deadline check does not end the lock.
     pub(super) fn game_stream_runs(&self) -> bool {
         self.play.stream_runs()
+            && self
+                .net
+                .as_ref()
+                .is_some_and(|n| n.current_gen(StreamKind::Game).is_some())
     }
 
     // ---- starting ----

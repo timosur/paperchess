@@ -46,12 +46,12 @@ use crate::usb_role::UsbRole;
 use play::BoardTarget;
 
 mod analysis;
+mod export;
 mod lock;
 mod play;
 mod play_board;
 mod resume;
 mod seek;
-mod export;
 #[cfg(test)]
 mod tests;
 

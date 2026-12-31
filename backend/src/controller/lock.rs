@@ -379,6 +379,21 @@ impl Controller {
                 Ok(_) => lock.resume = Resume::Idle,
             }
         }
+        // The token is dead (the account flow knows) and a game is on the screen: it shows it and offers `Sign in again`;
+        // the lock and the marker stay.
+        if !resume
+            && phase == Phase::Game
+            && self.play_active()
+            && matches!(list, Err(Failure::Unauthorized))
+        {
+            self.play_unauthorized_applied();
+            // Not asked again at once (there is no token): the lock ends at the next check if no
+            // new sign-in came.
+            if let Some(lock) = self.lock.as_mut() {
+                lock.recheck = Some(Instant::now() + RECHECK);
+            }
+            return;
+        }
         match phase {
             Phase::Game => {
                 let colour = list.as_ref().ok().and_then(|l| {

@@ -989,6 +989,28 @@ fn a_deadline_check_with_no_answer_keeps_the_lock_while_the_game_stream_is_open(
     c.shutdown();
 }
 
+#[test]
+fn a_401_on_the_deadline_check_with_the_game_stream_open_offers_sign_in_again() {
+    let rig = Rig::new("deadline-401");
+    let mut c = running_with(&rig, 5 * 60, Reply::status(401));
+    c.poll_lock(
+        Instant::now() + Duration::from_secs(81 * 60),
+        now_ms() + 81 * 60 * 1000,
+    );
+    until(&mut c, "the check", |_| rig.requests(PLAYING) == 2);
+    until(&mut c, "the sign-in offer", |c| {
+        c.state()["lichess"]["signInAgain"] == true
+    });
+    let s = c.state();
+    assert_eq!(s["screen"], "game");
+    assert_eq!(s["lichess"]["connected"], false);
+    assert!(rig.marker().is_some(), "the marker stays");
+    assert!(c.lichess_mode());
+    assert!(!c.engine_running());
+    assert!(!rig.pidfile().exists(), "the engine is not started");
+    c.shutdown();
+}
+
 // ---- `Sign in again` stays offered after `Cancel` (review F6, and F3 for a candidate) ----
 
 #[test]
