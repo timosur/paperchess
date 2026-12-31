@@ -578,8 +578,11 @@ output for a fixed text and checks the finder patterns; `Manual:` M3 scans the r
     running**. The deadline check is one `GET /api/account/playing?nb=50` (5 s timeout) made when the limit
     is reached (while running, at the limit; at start, after the first state message; see the next point). If it lists the stored
     game, or the game stream answers `started`/`created`, the lock **stays**, the game is resumed as
-    usual, and the check repeats every 10 minutes. If there is no token, no network, a `401`, any
-    other error, or the game is not listed, the lock is released: the marker is deleted and the
+    usual, and the check repeats every 10 minutes. If the check cannot be made (no network, any other error)
+    or does not list the game, but the **game stream is open and shows a game that is not over**, the lock
+    stays as well and the check repeats (the engine rule: a running game is never released from under
+    the user). If there is no token, no network and no open stream, a `401`, any
+    other error with the stream down, or the game is not listed and the stream is down, the lock is released: the marker is deleted and the
     engine and the offline game are free again. For a `seeking` marker the same check adopts a game
     that matches the seek (decision 9 adoption rules) and otherwise drops the marker.
     A full list (`nb=50` returns 50 games) that does not contain the game proves nothing, since the game may lie beyond it: such an `Unconfirmed` answer keeps a `game` lock only until the lock's observed time reaches the 6 h cap of `lock_limit` (6 h 10 min); after that the lock is released. A `Listed` answer keeps the lock as before.

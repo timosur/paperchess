@@ -314,8 +314,13 @@ A `game` marker SHALL lock offline play and the engine until the server confirms
 
 #### Scenario: The deadline with no network
 
-- **WHEN** the lock time of a 10+5 game reaches 80 minutes and the check cannot connect, or answers an error
+- **WHEN** the lock time of a 10+5 game reaches 80 minutes, the check cannot connect or answers an error, and the game stream is down
 - **THEN** the lock is released, the marker is deleted and the game screen shows `This Lichess game must have ended by now. Open lichess.org to see the result.` with `Done`, which leads to the start menu
+
+#### Scenario: The deadline check fails while the game stream is open
+
+- **WHEN** the lock time of a 10+5 game reaches 80 minutes, the check cannot connect or answers an error, and the game stream is open and shows a game that is not over
+- **THEN** the lock stays, the marker stays, the engine does not run, and the check is made again after 10 minutes
 
 #### Scenario: No network inside the lock
 

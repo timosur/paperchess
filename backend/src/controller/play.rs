@@ -238,6 +238,11 @@ impl Play {
         self.adopt_retry = Some(now + crate::lichess::seek::RETRY_WRITE);
     }
 
+    /// The game stream is open and shows a game that is not over.
+    pub(super) fn stream_runs(&self) -> bool {
+        self.active && self.connected && self.game.as_ref().is_some_and(|g| !g.is_over())
+    }
+
     /// A move of the user waits for the server.
     pub(super) fn has_pending(&self) -> bool {
         self.pending.is_some()
@@ -366,6 +371,11 @@ fn by_status(status: u16, retry_after: Option<u64>) -> Answer {
 }
 
 impl Controller {
+    /// The game stream is open and the game runs: a failed deadline check does not end the lock.
+    pub(super) fn game_stream_runs(&self) -> bool {
+        self.play.stream_runs()
+    }
+
     // ---- starting ----
 
     /// A game was matched: its stream opens and the screen is the game's.

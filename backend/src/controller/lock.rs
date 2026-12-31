@@ -394,6 +394,13 @@ impl Controller {
                     // A restart that got an answer: the game may have ended while the app was
                     // closed. Its stream tells (the result, `404`, or a game that runs).
                     Outcome::Released if resume => self.resume_game(&id, None),
+                    // The check did not confirm the game, but its stream is open and the game runs: the
+                    // lock stays and the check is made again (design 9).
+                    Outcome::Released if self.game_stream_runs() => {
+                        if let Some(lock) = self.lock.as_mut() {
+                            lock.recheck = Some(Instant::now() + RECHECK);
+                        }
+                    }
                     Outcome::Released => self.release_lock(),
                 }
             }

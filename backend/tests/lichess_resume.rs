@@ -17,6 +17,7 @@ use paperchess::controller::{Controller, Settings};
 use paperchess::lichess::client::Token;
 use paperchess::lichess::flow::SignInSettings;
 use paperchess::lichess::marker::{self, Loaded, Marker, Phase};
+use paperchess::lichess::net::{NetEvent, StreamEvent, StreamKind};
 use paperchess::lichess::token;
 use paperchess::texts;
 use serde_json::{json, Value};
@@ -729,10 +730,26 @@ fn the_lock_stays_while_the_game_is_still_listed() {
     c.shutdown();
 }
 
+/// The game stream of the game on the screen ends, and Lichess answers `503` to the next ones.
+fn stream_goes_down(rig: &Rig, c: &mut Controller) {
+    rig.fake.on("GET", &stream_path(), Reply::status(503));
+    let net = c.net().expect("a network handle");
+    let gen = net.current_gen(StreamKind::Game).expect("a game stream");
+    net.inject_for_test(NetEvent::Stream {
+        kind: StreamKind::Game,
+        gen,
+        event: StreamEvent::Closed,
+    });
+    until(c, "the stream is down", |c| {
+        c.state()["lichess"]["connected"] == false
+    });
+}
+
 #[test]
-fn the_deadline_with_no_network() {
+fn the_deadline_with_no_network_and_the_stream_down() {
     let rig = Rig::new("deadline-nonet");
     let mut c = running_with(&rig, 5 * 60, Reply::status(503));
+    stream_goes_down(&rig, &mut c);
     c.poll_lock(
         Instant::now() + Duration::from_secs(81 * 60),
         now_ms() + 81 * 60 * 1000,
@@ -924,5 +941,23 @@ fn a_failed_game_marker_write_is_tried_again_and_ends_in_the_game() {
     fs::remove_dir(&path).expect("remove the folder");
     until(&mut c, "the game", shows_the_game);
     assert_eq!(rig.marker().expect("marker").phase, Phase::Game);
+    c.shutdown();
+}
+
+#[test]
+fn a_failed_deadline_check_keeps_the_lock_while_the_game_stream_is_open() {
+    let rig = Rig::new("deadline-open");
+    let mut c = running_with(&rig, 5 * 60, Reply::status(503));
+    c.poll_lock(
+        Instant::now() + Duration::from_secs(81 * 60),
+        now_ms() + 81 * 60 * 1000,
+    );
+    until(&mut c, "the check", |_| rig.requests(PLAYING) == 2);
+    run_for(&mut c, 400);
+    assert!(c.lichess_mode(), "the lock stays");
+    assert!(rig.marker().is_some(), "the marker stays");
+    assert_eq!(c.state()["lichess"]["canDone"], false);
+    assert!(!c.engine_running());
+    assert!(!rig.pidfile().exists(), "the engine is not started");
     c.shutdown();
 }
