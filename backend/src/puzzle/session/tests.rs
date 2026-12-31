@@ -444,3 +444,52 @@ fn try_again_after_solving_keeps_the_solved_mark() {
     p.play(&w);
     assert_eq!(mark_on_disk(&d.0, &id), Some(Mark::Solved));
 }
+
+#[test]
+fn next_puzzle_does_not_repeat_the_only_untried_one() {
+    let d = Dir::new("zznext");
+    let mut p = puzzles(&d.0);
+    choose(&mut p, "medium", "any");
+    p.ensure_loaded();
+    let ids: Vec<String> = p
+        .bundled()
+        .unwrap()
+        .rows
+        .iter()
+        .filter(|r| Difficulty::Medium.contains(r.rating))
+        .map(|r| r.id.clone())
+        .collect();
+    for id in &ids[1..] {
+        p.progress.set("bundled", id, Mark::Solved);
+    }
+    assert!(p.start());
+    let first = p.active.as_ref().unwrap().id.clone();
+    assert!(p.start());
+    assert_ne!(p.active.as_ref().unwrap().id, first, "{} match", ids.len());
+}
+
+#[test]
+fn a_change_of_source_keeps_the_last_shown_in_order() {
+    let d = Dir::new("zigzag");
+    let mut p = puzzles(&d.0);
+    p.recent = (0..RECENT).map(|i| format!("b{i}")).collect();
+    let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    assert!(p.add_mine(MinePuzzle {
+        id: mine::puzzle_id(start, "e2e4"),
+        fen: start.into(),
+        best: "e2e4".into(),
+        played: "a2a3".into(),
+        last_san: None,
+        line: vec!["e2e4".into()],
+        game_id: "00ab00ab00ab00ab".into(),
+        ply: 0,
+    }));
+    assert!(p.set_source("mine"));
+    assert!(p.start());
+    assert_eq!(p.recent.len(), RECENT);
+    assert_eq!(p.recent[0], mine::puzzle_id(start, "e2e4"));
+    assert_eq!(
+        p.recent[1], "b0",
+        "the newest bundled one is still remembered"
+    );
+}
