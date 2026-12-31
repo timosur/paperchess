@@ -854,7 +854,8 @@ fn the_first_state_does_not_wait_for_the_resume_check() {
     let started = Instant::now();
     let mut c = rig.start();
     let s = c.state();
-    assert!(started.elapsed() < Duration::from_millis(200));
+    // The check answers after 1 s: the first state must not wait for it.
+    assert!(started.elapsed() < Duration::from_millis(800));
     assert_eq!(s["screen"], "game");
     assert_eq!(s["status"], texts::RESUMING);
     no_engine(&rig, &c);

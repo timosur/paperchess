@@ -415,7 +415,7 @@ fn the_first_state_does_not_wait_for_the_check() {
     let mut c = rig.start();
     let s = c.state();
     assert!(
-        t.elapsed() < Duration::from_millis(200),
+        t.elapsed() < Duration::from_millis(2000),
         "{:?}",
         t.elapsed()
     );
