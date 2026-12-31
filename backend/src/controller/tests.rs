@@ -4419,34 +4419,19 @@ mod puzzle_board {
             let mut c = start(&dir);
             c.game = long_game();
             open(&mut c);
-            export(&mut c, "positionPdf");
+            // The second PDF of the same game takes the time of the first, so a minute that turns
+            // between the two changes nothing.
+            export(&mut c, "gamePdf");
             let first = c.state()["export"]["path"].as_str().unwrap().to_string();
             let first_bytes = fs::read(&first).unwrap();
-            export(&mut c, "positionPdf");
+            export(&mut c, "gamePdf");
             let second = c.state()["export"]["path"].as_str().unwrap().to_string();
-            assert_eq!(fs::read(&first).unwrap(), first_bytes);
-            let stem = first.strip_suffix(".pdf").unwrap();
-            // The minute may have turned between the two exports: then the names differ by their
-            // time, and the counter is not needed.
-            if second == format!("{stem}-2.pdf") {
-                return;
-            }
-            let time = |p: &str| {
-                p.rsplit('/')
-                    .next()
-                    .unwrap()
-                    .splitn(5, '-')
-                    .take(4)
-                    .collect::<Vec<_>>()
-                    .join("-")
-            };
-            assert_ne!(
-                time(&first),
-                time(&second),
-                "the same minute, so the name must end in -2: {second}"
+            assert_eq!(
+                second,
+                format!("{}-2.pdf", first.strip_suffix(".pdf").unwrap())
             );
+            assert_eq!(fs::read(&first).unwrap(), first_bytes);
         }
-
         // Spec scenario "The folder is full"
         #[test]
         fn a_full_folder_shows_its_text_and_writes_nothing() {
