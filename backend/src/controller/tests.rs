@@ -4161,4 +4161,31 @@ mod puzzle_board {
         cmd(&mut c, json!({"cmd": "puzzleBack"}));
         assert_eq!(fs::read_to_string(dir.0.join("role")).unwrap(), "gadget");
     }
+
+    #[test]
+    fn the_games_reply_does_not_disturb_the_puzzle_board() {
+        let mut r = Rig::new();
+        cmd(&mut r.c, json!({"cmd": "puzzleBack"}));
+        cmd(&mut r.c, json!({"cmd": "menu"}));
+        cmd(&mut r.c, json!({"cmd": "continueGame"}));
+        cmd(&mut r.c, json!({"cmd": "takeBack"}));
+        mv(&mut r.c, "e2", "e4");
+        cmd(&mut r.c, json!({"cmd": "menu"}));
+        cmd(&mut r.c, json!({"cmd": "puzzles"}));
+        choose(&mut r.c, "easy", "pin");
+        cmd(&mut r.c, json!({"cmd": "puzzleStart"}));
+        r.show(P0, 6);
+        let opening = r.status();
+        let written = r.device.lock().unwrap().written.len();
+        wait_until(&mut r.c, |c| c.game().moves().len() == 2);
+        assert_eq!(
+            r.device.lock().unwrap().written.len(),
+            written,
+            "nothing is lit"
+        );
+        r.show(P0, 12);
+        assert_eq!(r.status(), opening);
+        r.play(P1);
+        assert_eq!(r.status(), texts::CORRECT_KEEP_GOING);
+    }
 }

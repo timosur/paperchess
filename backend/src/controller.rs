@@ -1234,6 +1234,11 @@ impl Controller {
     /// shows another position is a mismatch until the pieces are moved (a move made by touch
     /// never changes the board). The engine's move is lit and waits to be made.
     fn follow_with_board(&mut self, cause: Cause) {
+        // In a puzzle the recognizer and the lights belong to the puzzle; `puzzle_board_leave`
+        // compares the board with the game again.
+        if self.screen == Screen::LocalPuzzle {
+            return;
+        }
         let over = self.game.status() != Status::Playing;
         let Some(mut recognizer) = self.recognizer.take() else {
             return;
