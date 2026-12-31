@@ -6,7 +6,7 @@ Lichess** of task 1.3 (a `TcpListener` on `127.0.0.1` with scripted HTTP/NDJSON 
 fixtures, a fake DNS server, the fake board device and the fake engine. Each task names the spec
 scenarios it covers (`capability: scenario`); every scenario is named in the section that makes its
 test possible. What only the tablet, the real Lichess, a phone or a board can show is a `Manual:`
-check: M0 in section 0 (a gate before any sign-in code) and M1–M9 in section 11. The sections build
+check: M0 in section 0 (a gate before any sign-in code) and M1–M8 in section 11. The sections build
 on the merged offline MVP and the built change `start-menu`, and on both being archived first, in that
 order (their specs are the base of the added requirements here). Task numbers are referred to from `design.md`.
 
@@ -261,6 +261,9 @@ Each is done on the tablet, with the real Lichess, a phone or a board. None is r
   listener (the packaged static build, not only the probe).
   On the tablet over Wi-Fi a stream opens over TLS and stays open while idle (the `Slice` timeout).
 - [ ] 11.2 Manual: M2 — name resolution in the packaged static backend on the tablet (libc: task 2.1 was dropped after M0).
+  Before a release, rerun `make probe` built in `ghcr.io/toltec-dev/rust:v4.0` (glibc before 2.34, which loads `libnss_dns.so.2` at
+  run time) on a reMarkable 2 and on one aarch64 tablet. If name resolution fails there, the fallback is the dropped own resolver (2.1) or
+  a toolchain with glibc 2.34 or newer.
 - [ ] 11.3 Manual: M3 — a real sign-in from a phone on the same Wi-Fi: the QR code scans from the
   e-ink screen, Lichess accepts the `http://<IP>:<port>/callback` redirect and shows the insecure-connection warning, the token
   arrives, `Signed in as <name>` is right. A phone on another network: the hint appears after 60 s. Sign out and check on

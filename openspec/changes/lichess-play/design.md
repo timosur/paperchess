@@ -372,7 +372,7 @@ Facts from the sources:
 4. The short URL is served by the tablet: **`GET /s/<nonce>` answers `302` to the long Lichess
    authorize URL**:
    `https://lichess.org/oauth?response_type=code&client_id=paperchess&redirect_uri=<urlenc
-   http://IP:PORT/callback>&code_challenge_method=S256&code_challenge=<challenge>&scope=board%3Aplay%20puzzle%3Aread&state=<state>`.
+   http://IP:PORT/callback>&code_challenge_method=S256&code_challenge=<challenge>&scope=board%3Aplay&state=<state>`.
    The long URL would make a QR code of about 65×65 modules, hard to scan from e-ink; the
    short one is **exactly 33×33**: version 4, error correction M (62 bytes of capacity; the longest
    possible text is 53 bytes). The encoder is called with `minversion = maxversion = 4`, so the size is
