@@ -203,7 +203,7 @@ impl Puzzles {
     /// The marks of the whole progress, `(solved, failed)`, bundled and mine together (the menu).
     pub fn menu_counts(&self) -> (usize, usize) {
         let (bs, bf) = self.progress.counts("bundled");
-        let (ms, mf) = self.progress.counts("mine");
+        let (ms, mf) = self.counts_of(Source::Mine);
         (bs + ms, bf + mf)
     }
 
