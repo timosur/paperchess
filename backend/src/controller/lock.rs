@@ -101,13 +101,15 @@ fn classify(result: &Result<Reply, NetError>, game_id: Option<&str>) -> Outcome 
     let Some(games) = body.as_ref().and_then(|v| v.get("nowPlaying")?.as_array()) else {
         return Outcome::Released;
     };
+    let full = crate::lichess::wire::account_playing(&reply.body)
+        .is_ok_and(|list| list.entries >= PLAYING_MAX);
     let listed = game_id.is_some()
         && games
             .iter()
             .any(|g| g.get("gameId").and_then(Value::as_str) == game_id);
     if listed {
         Outcome::Listed
-    } else if games.len() >= PLAYING_MAX {
+    } else if full {
         Outcome::Unconfirmed
     } else {
         Outcome::Released

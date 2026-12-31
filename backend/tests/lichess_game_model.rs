@@ -369,7 +369,7 @@ fn the_playing_list_is_validated() {
         {"gameId":"abcdefgh","fen":"8/8/8/8/8/8/8/8 w - - 0 1","opponent":{"username":"<i>","rating":-5}}
     ]})
     .to_string();
-    let games = wire::account_playing(body.as_bytes()).expect("list");
+    let games = wire::account_playing(body.as_bytes()).expect("list").games;
     assert_eq!(games.len(), 2, "the entry with a bad id is skipped");
     let g = games.first().expect("first");
     assert_eq!(
@@ -390,7 +390,10 @@ fn the_playing_list_is_validated() {
         .collect();
     let body = json!({"nowPlaying": many}).to_string();
     assert_eq!(
-        wire::account_playing(body.as_bytes()).expect("list").len(),
+        wire::account_playing(body.as_bytes())
+            .expect("list")
+            .games
+            .len(),
         50
     );
 }
@@ -494,4 +497,44 @@ fn a_message_without_moves_status_or_clocks_is_invalid_and_leaves_the_game() {
     assert_eq!(game.fen(), fen);
     assert_eq!(game.plies(), 2);
     let _ = &mut game;
+}
+
+/// lichess-network: Hostile lines (one badly typed entry of the playing list)
+#[test]
+fn one_bad_entry_of_the_playing_list_does_not_discard_the_others() {
+    let body = json!({"nowPlaying":[
+        {"gameId":"iCy8DD3K","opponent":{"username":"Bob","rating":1500.5}},
+        {"gameId":"abcdefgh","rated":"yes"},
+        "not an object",
+        {"gameId":"hgfedcba"}
+    ]})
+    .to_string();
+    let list = wire::account_playing(body.as_bytes()).expect("list");
+    let ids: Vec<&str> = list.games.iter().map(|g| g.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["hgfedcba"],
+        "the entries that cannot be read are left out"
+    );
+    assert_eq!(list.entries, 4, "but they are counted");
+}
+
+/// lichess-game: A full list at the cap (skipped entries still count)
+#[test]
+fn a_full_playing_list_with_one_bad_id_still_counts_fifty_entries() {
+    let mut many: Vec<Value> = (0..50)
+        .map(|i| json!({"gameId": format!("game{i:04}")}))
+        .collect();
+    many[7] = json!({"gameId": "../../x"});
+    let body = json!({"nowPlaying": many}).to_string();
+    let list = wire::account_playing(body.as_bytes()).expect("list");
+    assert_eq!(list.games.len(), 49);
+    assert_eq!(list.entries, 50);
+    // more than the cap: the count stops at the cap and only the first 50 are read
+    let more: Vec<Value> = (0..60)
+        .map(|i| json!({"gameId": format!("game{i:04}")}))
+        .collect();
+    let body = json!({"nowPlaying": more}).to_string();
+    let list = wire::account_playing(body.as_bytes()).expect("list");
+    assert_eq!((list.games.len(), list.entries), (50, 50));
 }

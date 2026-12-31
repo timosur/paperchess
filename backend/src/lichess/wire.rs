@@ -534,19 +534,34 @@ pub fn game_start(line: &str) -> Result<Option<PlayingGame>, WireError> {
         .ok_or(WireError::Invalid)
 }
 
-/// The body of `GET /api/account/playing`: the valid entries of `nowPlaying`, at most
-/// [`MAX_PLAYING`]. An entry without a valid id is skipped.
-pub fn account_playing(body: &[u8]) -> Result<Vec<PlayingGame>, WireError> {
+/// The entries of `GET /api/account/playing`: the valid games, and how many entries the list had
+/// (counted up to [`MAX_PLAYING`]), so that a full list is recognised although entries are skipped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayingList {
+    pub games: Vec<PlayingGame>,
+    pub entries: usize,
+}
+
+/// The body of `GET /api/account/playing`. Each entry of `nowPlaying` is read on its own: one that
+/// cannot be read (a bad id, a field of the wrong type) is skipped and does not spoil the others.
+/// At most [`MAX_PLAYING`] entries are read.
+pub fn account_playing(body: &[u8]) -> Result<PlayingList, WireError> {
     #[derive(Deserialize)]
     struct List {
         #[serde(rename = "nowPlaying")]
-        now_playing: Option<Vec<RawPlaying>>,
+        now_playing: Option<Vec<serde_json::Value>>,
     }
     let list: List = serde_json::from_slice(body).map_err(|_| WireError::Malformed)?;
-    let games = list.now_playing.ok_or(WireError::Invalid)?;
-    Ok(games
+    let entries = list.now_playing.ok_or(WireError::Invalid)?;
+    let count = entries.len().min(MAX_PLAYING);
+    let games = entries
         .into_iter()
         .take(MAX_PLAYING)
+        .filter_map(|v| serde_json::from_value::<RawPlaying>(v).ok())
         .filter_map(RawPlaying::clean)
-        .collect())
+        .collect();
+    Ok(PlayingList {
+        games,
+        entries: count,
+    })
 }
