@@ -22,7 +22,7 @@ Rectangle {
     }
 
     // The backend names the screen: `menu` (also before the first state), `recent`, `offline`, `review`,
-    // `marks`, `openings`, `opening`, `puzzles`, `localPuzzle`, `lichessMenu`, `signIn`, `seek` or `game`.
+    // `marks`, `openings`, `opening`, `puzzles`, `localPuzzle`, `lichessMenu`, `signIn`, `seek`, `game` or `export`.
     readonly property string screen: backend.state ? backend.state.screen : "menu"
     MenuScreen {
         id: menuScreen
@@ -71,6 +71,12 @@ Rectangle {
     }
 
     OpeningScreen {
+        anchors.fill: parent
+        backend: backend
+    }
+
+    // The export of the game or its position, from the menu or the game-over panel.
+    ExportScreen {
         anchors.fill: parent
         backend: backend
     }

@@ -205,6 +205,8 @@ TestCase {
         compare(labels(row), ["Recent games", "Start", "Back", "Forward", "End", "Flip board", "Mistakes", "Analyse"]);
         let right = row.x;
         for (const b of row.children) {
+            if (!b.visible)
+                continue;
             compare(row.x + b.x, right, b.objectName);
             right += b.width;
             verify(b.width >= 120, b.objectName);

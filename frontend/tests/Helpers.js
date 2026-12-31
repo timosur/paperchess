@@ -41,7 +41,9 @@ function state(overrides) {
         "mark": null,
         "marksView": null,
         "promotionCorrection": null,
-        "lichess": null
+        "lichess": null,
+        "export": null,
+        "exportAvailable": false
     };
     for (var k in overrides)
         s[k] = overrides[k];

@@ -6,6 +6,7 @@ pub mod archive;
 pub mod board;
 pub mod controller;
 pub mod engine;
+pub mod export;
 pub mod game;
 pub mod lichess;
 pub mod openings;

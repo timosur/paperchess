@@ -63,6 +63,37 @@ impl ReviewAnalysis {
     }
 }
 
+impl ReviewAnalysis {
+    /// The marked moves as the export's mistake pages take them, with what each cost. Empty
+    /// without a good result for the game.
+    pub(super) fn mistake_pages(&self) -> Vec<crate::export::MistakePage> {
+        let Some(file) = self.file.as_ref() else {
+            return Vec::new();
+        };
+        self.marks
+            .iter()
+            .filter_map(|m| {
+                let before = file.positions.get(m.ply)?.score()?;
+                let after = file.positions.get(m.ply + 1)?.score()?;
+                Some(crate::export::MistakePage {
+                    number: m.number,
+                    black: m.black,
+                    class: marks::class_name(m.class).to_string(),
+                    symbol: m.class.symbol().to_string(),
+                    san: m.san.clone(),
+                    best_san: m.best_san.clone(),
+                    eval_before: m.eval_before.clone(),
+                    eval_after: m.eval_after.clone(),
+                    played_uci: m.played_uci.clone(),
+                    best_uci: m.best_uci.clone(),
+                    fen: m.fen.clone(),
+                    drop: crate::analysis::score::drop(before, after),
+                })
+            })
+            .collect()
+    }
+}
+
 /// The engine of an analysis and the run that uses it. Both belong to the viewer's game.
 #[derive(Default)]
 pub(super) struct Session {

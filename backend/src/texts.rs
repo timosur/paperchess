@@ -581,3 +581,59 @@ pub fn has_left(name: &str) -> String {
 pub fn waiting_for(name: &str) -> String {
     format!("Waiting for {name}…")
 }
+
+// ---- export (change `pdf-export`) ----
+
+/// The subject line of the export screen: `Game against Stockfish · 1800 · Move 14`.
+pub fn export_subject(strength: &str, plies: usize) -> String {
+    format!(
+        "Game against Stockfish · {strength} · Move {}",
+        plies / 2 + 1
+    )
+}
+
+/// The title of a position document: `Position after move 14` (the full move of the last ply),
+/// or `Start position` before the first move.
+pub fn export_position_title(plies: usize) -> String {
+    if plies == 0 {
+        START_POSITION.to_string()
+    } else {
+        format!("Position after move {}", plies.div_ceil(2))
+    }
+}
+
+/// The result area after a saved file.
+pub fn export_saved(path: &str) -> String {
+    format!("Saved: {path}")
+}
+
+/// How to read the file on the tablet, shown after the first export of a session.
+pub const EXPORT_HINT: &str = "To read it on the tablet: turn on the USB web interface in Settings, connect the cable, open http://10.11.99.1 on a computer and drop the file there.\nOr copy it from the folder above with a computer.";
+/// The file could not be written (a read-only folder, a full disk).
+pub const EXPORT_WRITE_FAILED: &str = "The file could not be written.";
+/// A saved game that cannot be drawn or written out (a move that is not legal in the list).
+pub const EXPORT_CANNOT: &str = "This game cannot be exported.";
+
+/// The result line of an archived game that was left before its end.
+pub const EXPORT_NOT_FINISHED: &str = "Not finished";
+
+/// Where a bundled puzzle comes from, on its document.
+pub fn lichess_puzzle(id: &str) -> String {
+    format!("Lichess puzzle {id}")
+}
+
+/// The subject line of the export screen for an archived game: `Game against Stockfish · 1800 ·
+/// Move 14`, and the move the viewer is on when it is not the end.
+pub fn export_subject_archived(strength: &str, plies: usize, shown: usize) -> String {
+    if shown >= plies {
+        export_subject(strength, plies)
+    } else {
+        format!(
+            "Archived game against Stockfish · {strength} · Move {} of {plies}",
+            shown.max(1)
+        )
+    }
+}
+
+/// The subject line of the export screen for a puzzle.
+pub const EXPORT_SUBJECT_PUZZLE: &str = "The puzzle on the screen";
