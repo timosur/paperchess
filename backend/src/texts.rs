@@ -442,6 +442,9 @@ pub const EXPORT_WRITE_FAILED: &str = "The file could not be written.";
 /// A saved game that cannot be drawn or written out (a move that is not legal in the list).
 pub const EXPORT_CANNOT: &str = "This game cannot be exported.";
 
+/// The result line of an archived game that was left before its end.
+pub const EXPORT_NOT_FINISHED: &str = "Not finished";
+
 /// Where a bundled puzzle comes from, on its document.
 pub fn lichess_puzzle(id: &str) -> String {
     format!("Lichess puzzle {id}")

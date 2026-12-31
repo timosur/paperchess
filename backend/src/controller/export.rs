@@ -399,7 +399,9 @@ fn archive_doc(r: &Review, now: SystemTime) -> Doc {
             },
             black: if user_white { engine } else { you },
             date: (year, month, day),
-            status_text: texts::result_status(&e.summary()).unwrap_or("").to_string(),
+            status_text: texts::result_status(&e.summary())
+                .unwrap_or(texts::EXPORT_NOT_FINISHED)
+                .to_string(),
             bottom: r.orientation,
         },
         id: e.id.clone(),

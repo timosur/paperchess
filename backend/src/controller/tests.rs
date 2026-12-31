@@ -4860,7 +4860,11 @@ mod puzzle_board {
             cmd(&mut c, json!({"cmd": "exportOpen"}));
             cmd(&mut c, json!({"cmd": "export", "kind": "gamePdf"}));
             let path = PathBuf::from(c.state()["export"]["path"].as_str().unwrap());
-            assert_eq!(page_strings(&path).len(), 1);
+            let pages = page_strings(&path);
+            assert_eq!(pages.len(), 1);
+            // A game that was left is not in progress any more.
+            assert!(pages[0].contains(&"Not finished".to_string()), "{pages:?}");
+            assert!(!pages[0].contains(&"Game in progress".to_string()));
             assert_eq!(export_files(&dir).len(), 1);
         }
 

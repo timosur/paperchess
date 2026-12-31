@@ -96,7 +96,7 @@ pub fn game_pages(game: &GameData) -> Result<Vec<Page>, Error> {
         last_move,
         arrows: &[],
     });
-    let result = if game.outcome == super::Outcome::InProgress {
+    let result = if game.status_text.is_empty() {
         "Game in progress"
     } else {
         &game.status_text
