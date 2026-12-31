@@ -4500,6 +4500,96 @@ mod puzzle_board {
             assert_eq!(c.state()["screen"], "menu");
         }
 
+        fn pgn_of(c: &mut Controller) -> String {
+            export(c, "gamePgn");
+            fs::read_to_string(c.state()["export"]["path"].as_str().unwrap()).unwrap()
+        }
+
+        #[test]
+        fn a_resigned_game_is_a_loss_of_the_user_from_the_menu_and_from_the_archive() {
+            for (user, result) in [(Color::White, "0-1"), (Color::Black, "1-0")] {
+                let dir = Dir::new();
+                let mut c = start(&dir);
+                let moves = ["e2e4".to_string(), "e7e5".to_string()];
+                c.game = Game::from_uci_moves(user, 1800, user, &moves).unwrap();
+                c.game.resign().unwrap();
+                c.changed();
+                let id = c.game.id().to_string();
+                open(&mut c);
+                let live = pgn_of(&mut c);
+                cmd(&mut c, json!({"cmd": "exportBack"}));
+                cmd(&mut c, json!({"cmd": "recent"}));
+                cmd(&mut c, json!({"cmd": "openGame", "id": id}));
+                open(&mut c);
+                assert_eq!(c.state()["export"]["subject"], "archive");
+                let archived = pgn_of(&mut c);
+                for pgn in [live, archived] {
+                    assert!(pgn.contains(&format!("[Result \"{result}\"]")), "{pgn}");
+                    assert!(pgn.contains("[Termination \"Resignation\"]"), "{pgn}");
+                    let you = if user == Color::White {
+                        "White"
+                    } else {
+                        "Black"
+                    };
+                    assert!(pgn.contains(&format!("[{you} \"You\"]")), "{pgn}");
+                }
+            }
+        }
+
+        #[test]
+        fn the_pdf_shows_the_board_as_the_user_sees_it_with_the_last_move() {
+            let dir = Dir::new();
+            let mut c = start(&dir);
+            let moves = ["e2e4".to_string(), "e7e5".to_string()];
+            c.game = Game::from_uci_moves(Color::Black, 1800, Color::Black, &moves).unwrap();
+            open(&mut c);
+            for kind in ["gamePdf", "positionPdf"] {
+                export(&mut c, kind);
+                let bytes = fs::read(c.state()["export"]["path"].as_str().unwrap()).unwrap();
+                let checked = crate::export::check::check(&bytes).unwrap();
+                let page = String::from_utf8_lossy(&checked.page_contents[0]).into_owned();
+                // Black at the bottom: the first file letter under the board is h.
+                assert!(page.contains("(h) Tj"), "{kind}");
+                assert!(page.find("(h) Tj") < page.find("(a) Tj"), "{kind}");
+                // e5 seen from Black: column 3, row 4; x = 102 + 450 + 3, y = 1652 - 1050 + 3.
+                assert!(
+                    page.contains("% last move\n6 w\n555 605 144 144 re\n"),
+                    "{kind}"
+                );
+            }
+        }
+
+        // Spec scenario "The engine and the board", when no engine move waits on the board.
+        #[test]
+        fn a_board_moved_during_the_export_has_to_match_the_game_first() {
+            let dir = Dir::new();
+            let (device, state) = FakeDevice::new();
+            let mut opener = FakeOpener::new();
+            opener.devices.push_back(device);
+            let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
+            new_game(&mut c, "white", 1800);
+            mv(&mut c, "e2", "e4");
+            wait_until(&mut c, |c| c.game().moves().len() == 2);
+            cmd(&mut c, json!({"cmd": "connectBoard"}));
+            let show = |c: &mut Controller, placement: &str| {
+                let report = encode_report(&board_from_placement(placement).unwrap()).to_vec();
+                for _ in 0..6 {
+                    state.lock().unwrap().reports.push_back(report.clone());
+                    c.poll_board();
+                }
+            };
+            const NOW: &str = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR";
+            show(&mut c, NOW);
+            open(&mut c);
+            show(&mut c, AFTER_E4_NF3);
+            cmd(&mut c, json!({"cmd": "exportBack"}));
+            show(&mut c, AFTER_E4_NF3);
+            assert_eq!(c.game().moves(), ["e4", "e5"], "not a move yet");
+            show(&mut c, NOW);
+            show(&mut c, AFTER_E4_NF3);
+            assert_eq!(c.game().moves()[..3], ["e4", "e5", "Nf3"]);
+        }
+
         #[test]
         fn a_game_that_ended_is_exported_with_its_result() {
             let dir = Dir::new();
