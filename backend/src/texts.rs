@@ -506,6 +506,21 @@ pub const MOVE_REFUSED: &str = "Lichess did not accept your move.";
 /// The same, with a board connected that still shows the move.
 pub const MOVE_REFUSED_BOARD: &str =
     "Lichess did not accept your move. Move the pieces back to match.";
+/// A pawn rests on the last rank in a Lichess game.
+pub const PROMOTION_PROMPT: &str =
+    "Promotion: put the new piece on the board, or pick it on the screen.";
+/// The opponent's move is lit and waits to be made on the board.
+pub const MAKE_OPPONENT_MOVE: &str = "Make your opponent's move on the board";
+const YOUR_CLOCK_RUNNING: &str = " Your clock is running.";
+
+/// The mismatch text on the user's turn in a Lichess game, when their clock runs.
+pub fn board_differs_clock(squares: &[String]) -> String {
+    format!(
+        "{BOARD_DIFFERS_BEFORE}{}.{YOUR_CLOCK_RUNNING}{}",
+        squares.join(", "),
+        BOARD_DIFFERS_AFTER.trim_start_matches('.')
+    )
+}
 /// The running clock reached zero and the server has not ended the game.
 pub const TIME_UP_WAITING: &str = "Time is up — waiting for Lichess.";
 

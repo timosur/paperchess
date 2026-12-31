@@ -219,7 +219,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
 
 ## 7. The board in Lichess games
 
-- [ ] 7.1 `Recognizer::new(accepted, Params)` with `Params { stable, min_ms, promotion }`; offline keeps `(3, 0,
+- [x] 7.1 `Recognizer::new(accepted, Params)` with `Params { stable, min_ms, promotion }`; offline keeps `(3, 0,
   QueenByDefault)`; a `promotion needed` result; the position comes from `board_target()`. Tests: `chessnut-air: Offline
   behaviour is unchanged` (all existing recognition tests pass unmodified), `Stricter in a game`, `Reports in a burst`, `A pawn
   on the last rank`.

@@ -525,6 +525,20 @@ fn the_game_move_texts() {
     assert_eq!(TIME_UP_WAITING, "Time is up — waiting for Lichess.");
 }
 
+/// lichess-board: the texts of the board in a game.
+#[test]
+fn the_lichess_board_texts() {
+    assert_eq!(
+        PROMOTION_PROMPT,
+        "Promotion: put the new piece on the board, or pick it on the screen."
+    );
+    assert_eq!(MAKE_OPPONENT_MOVE, "Make your opponent's move on the board");
+    assert_eq!(
+        board_differs_clock(&["e4".to_string(), "d5".to_string()]),
+        "Board and game do not match: e4, d5. Your clock is running. Move the pieces to match, or play on the screen."
+    );
+}
+
 /// lichess-game: the texts of the lock at start.
 #[test]
 fn the_lock_texts() {
