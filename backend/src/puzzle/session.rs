@@ -337,6 +337,7 @@ impl Puzzles {
     /// Choose a puzzle with the choices and show it. `false` when nothing matches (the screen
     /// stays; `notice` says why). A puzzle that fails full validation is skipped for good.
     pub fn start(&mut self) -> bool {
+        self.save_failed = false;
         self.ensure_loaded();
         if self.choices.source == Source::Mine {
             return self.start_mine();
@@ -524,6 +525,7 @@ impl Puzzles {
     /// A move of the user, in UCI. A wrong move changes nothing but the mark and the status.
     /// `None` when there is no puzzle, it is complete, or the string is no legal move.
     pub fn play(&mut self, uci: &str) -> Option<Outcome> {
+        self.save_failed = false;
         let a = self.active.as_mut()?;
         if a.done {
             return None;
@@ -589,6 +591,7 @@ impl Puzzles {
 
     /// `Try again`: from the start position, the same attempt (the mark is not repaired).
     pub fn retry(&mut self) {
+        self.save_failed = false;
         if let Some(a) = self.active.as_mut() {
             a.solver.restart();
             a.attempt = a.attempt.restart();
@@ -601,6 +604,7 @@ impl Puzzles {
 
     /// `Hint`: the first tap marks the square, the second shows the move and fails the attempt.
     pub fn hint(&mut self) {
+        self.save_failed = false;
         let Some(a) = self.active.as_mut() else {
             return;
         };

@@ -493,3 +493,18 @@ fn a_change_of_source_keeps_the_last_shown_in_order() {
         "the newest bundled one is still remembered"
     );
 }
+
+#[test]
+fn a_failed_save_does_not_hide_the_next_status() {
+    let d = Dir::new("zzsave");
+    // A plain file where the folder should be: the write fails, also as root.
+    std::fs::write(d.0.join("puzzles"), "x").unwrap();
+    let mut p = puzzles(&d.0);
+    choose(&mut p, "easy", "mateIn1");
+    assert!(p.start());
+    let w = wrong_move(&p);
+    p.play(&w);
+    assert_eq!(status(&p), "Your progress could not be saved.");
+    assert!(p.start());
+    assert!(status(&p).contains("Find the best move"), "{}", status(&p));
+}
