@@ -1795,6 +1795,22 @@ impl Rig {
         self.dir.join("engine.pid")
     }
 
+    /// The engine process is gone: no pid file, or its process is not in /proc. A killed process
+    /// cannot remove its pid file, so a stale one is deleted here (a new engine writes it again).
+    fn engine_dead(&self) -> bool {
+        let Some(pid) = fs::read_to_string(self.pidfile())
+            .ok()
+            .and_then(|t| t.trim().parse::<i32>().ok())
+        else {
+            return !self.pidfile().exists();
+        };
+        if std::path::Path::new(&format!("/proc/{pid}")).exists() {
+            return false;
+        }
+        let _ = fs::remove_file(self.pidfile());
+        true
+    }
+
     /// How often the fake engine was told `go`.
     fn gos(&self) -> usize {
         fs::read_to_string(self.dir.join("engine.log"))
@@ -1807,7 +1823,7 @@ impl Rig {
     /// The engine is off: no process of the controller, no pid file, and no `go` after `gos`.
     fn engine_is_off(&self, c: &Controller, gos: usize) {
         assert!(!c.engine_running(), "the controller holds no engine");
-        assert!(!self.pidfile().exists(), "no engine process runs");
+        assert!(self.engine_dead(), "no engine process runs");
         assert_eq!(self.gos(), gos, "the engine was not asked");
     }
 }
@@ -2111,7 +2127,7 @@ fn the_engine_stays_off_through_a_dropped_stream_a_restart_and_a_401_until_done(
         !rig.fake.requests_for(&stream_path()).is_empty()
     });
     run_for(&mut c, 150);
-    until(&mut c, "the engine to be gone", |_| !rig.pidfile().exists());
+    until(&mut c, "the engine to be gone", |_| rig.engine_dead());
     let gos = rig.gos();
     inject_line(&mut c, full("", 600_000, 600_000));
     rig.engine_is_off(&c, gos);
@@ -2242,7 +2258,7 @@ fn a_puzzle_command_during_a_game_starts_no_engine_and_changes_nothing() {
     });
     run_for(&mut c, 150);
     inject_line(&mut c, full("", 600_000, 600_000));
-    until(&mut c, "the engine to be gone", |_| !rig.pidfile().exists());
+    until(&mut c, "the engine to be gone", |_| rig.engine_dead());
     let before = c.state();
     for command in [
         json!({"cmd":"puzzles"}),
