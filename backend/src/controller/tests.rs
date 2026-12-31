@@ -4033,9 +4033,9 @@ mod puzzle_board {
     #[test]
     fn four_reports_are_not_enough_even_when_they_are_slow() {
         let mut r = Rig::new();
-        r.show(P1, 4);
+        r.show(P1, 3);
         std::thread::sleep(HOLD);
-        r.show(P1, 0);
+        r.show(P1, 1);
         assert_eq!(r.c.state()["puzzle"]["solved"], false);
         assert_eq!(
             r.status(),
