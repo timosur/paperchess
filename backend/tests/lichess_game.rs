@@ -1223,6 +1223,132 @@ fn a_game_without_a_known_side_is_not_given_up_while_the_name_is_missing_and_pla
         "/api/account",
         Reply::json(r#"{"username":"tester"}"#),
     );
-    feed_new_streams(&mut c, 1_500, &|| vec![full("", 600_000, 600_000)]);
-    until(&mut c, "the user to move", |c| status(c) == "Your move.");
+    for _ in 0..16 {
+        if status(&c) == "Your move." {
+            break;
+        }
+        feed_new_streams(&mut c, 500, &|| vec![full("", 600_000, 600_000)]);
+    }
+    assert_eq!(status(&c), "Your move.");
+}
+
+// ---- the user's side, the name, a silent stream ----
+
+/// A rig whose `gameStart` says no side and whose name request fails.
+fn rig_without_side(tag: &str) -> Rig {
+    let rig = Rig::new(tag);
+    rig.fake.on("GET", "/api/account", Reply::status(503));
+    rig.fake.on(
+        "GET",
+        EVENTS,
+        Reply::stream(vec![
+            Step::Pause(Duration::from_millis(300)),
+            Step::Line(
+                json!({"type":"gameStart","game":{"gameId":GAME_ID,"id":GAME_ID,
+                "source":"lobby","hasMoved":false,"speed":"rapid","rated":false,
+                "status":{"id":20,"name":"started"},"variant":{"key":"standard"}}})
+                .to_string(),
+            ),
+        ])
+        .hold_open(),
+    );
+    rig
+}
+
+#[test]
+fn the_name_decides_the_side_when_the_game_start_says_the_other() {
+    let rig = Rig::new("side-contradicts");
+    rig.fake.on(
+        "GET",
+        EVENTS,
+        Reply::stream(vec![
+            Step::Pause(Duration::from_millis(300)),
+            Step::Line(
+                json!({"type":"gameStart","game":{"gameId":GAME_ID,"id":GAME_ID,"color":"black",
+                "source":"lobby","hasMoved":false,"speed":"rapid","rated":false,
+                "status":{"id":20,"name":"started"},"variant":{"key":"standard"}}})
+                .to_string(),
+            ),
+        ])
+        .hold_open(),
+    );
+    // The name is fetched when the menu opens; the game is read after it.
+    let c = started(&rig);
+    assert_eq!(c.state()["userColour"], "white");
+    assert_eq!(status(&c), "Your move.");
+}
+
+#[test]
+fn a_game_whose_side_and_name_are_unknown_says_that_it_is_reconnecting() {
+    let rig = rig_without_side("name-status");
+    let mut c = in_game(&rig);
+    let mut stranger = full("", 600_000, 600_000);
+    stranger["white"]["name"] = json!("someone");
+    stranger["black"]["name"] = json!("else");
+    inject_line(&mut c, stranger);
+    assert_eq!(status(&c), "No connection to Lichess. Reconnecting…");
+}
+
+#[test]
+fn a_stream_that_opens_and_sends_no_game_full_is_started_again_after_fifteen_seconds() {
+    let rig = Rig::new("silent");
+    let mut c = in_game(&rig);
+    assert_eq!(rig.fake.requests_for(&stream_path()).len(), 1);
+    turn_later(&mut c, Duration::from_secs(10));
+    assert_eq!(rig.fake.requests_for(&stream_path()).len(), 1);
+    assert_ne!(status(&c), "No connection to Lichess. Reconnecting…");
+    turn_later(&mut c, Duration::from_secs(16));
+    assert_eq!(status(&c), "No connection to Lichess. Reconnecting…");
+    // The backoff holds the new request back until its time.
+    for _ in 0..20 {
+        turn_later(&mut c, Duration::from_secs(40));
+        std::thread::sleep(Duration::from_millis(10));
+        if rig.fake.requests_for(&stream_path()).len() >= 2 {
+            break;
+        }
+    }
+    assert_eq!(rig.fake.requests_for(&stream_path()).len(), 2);
+}
+
+// ---- messages of the wrong shape ----
+
+#[test]
+fn a_game_state_that_does_not_fit_the_wire_restarts_the_stream_like_a_bad_message() {
+    let rig = Rig::new("bad-state-wire");
+    let mut c = started(&rig);
+    let mut line = state_line("", 600_000, 600_000);
+    line["wtime"] = json!("soon");
+    inject_line(&mut c, line);
+    assert_eq!(status(&c), "No connection to Lichess. Reconnecting…");
+    assert!(legal(&c).is_empty());
+    until(&mut c, "a new stream", |_| {
+        rig.fake.requests_for(&stream_path()).len() >= 2
+    });
+}
+
+#[test]
+fn a_game_full_with_other_moves_takes_the_refusal_notice_away() {
+    let rig = Rig::new("notice-full");
+    rig.fake.on("POST", &move_path("e2e4"), Reply::status(400));
+    let mut c = started(&rig);
+    tap(&mut c, "e2", "e4");
+    until(&mut c, "the refusal", |c| {
+        status(c) == "Lichess did not accept your move."
+    });
+    inject_line(&mut c, full("d2d4 d7d5", 600_000, 600_000));
+    assert_eq!(status(&c), "Your move.");
+}
+
+#[test]
+fn a_game_full_of_another_game_is_not_taken_and_restarts_the_stream() {
+    let rig = Rig::new("other-id");
+    let mut c = started(&rig);
+    let mut other = full("d2d4 d7d5", 600_000, 600_000);
+    other["id"] = json!("zzzzzzzz");
+    inject_line(&mut c, other);
+    assert_eq!(status(&c), "No connection to Lichess. Reconnecting…");
+    assert!(fen_board(&c).starts_with("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"));
+    until(&mut c, "a new stream", |_| {
+        rig.fake.requests_for(&stream_path()).len() >= 2
+    });
 }

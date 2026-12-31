@@ -32,6 +32,8 @@ const MOVE_TRIES: u32 = 3;
 const QUEUE_RETRY: Duration = Duration::from_millis(50);
 /// Messages that do not fit the game, in a row, before the game is given up as unreadable.
 const BAD_LIMIT: u32 = 3;
+/// An open game stream that has sent no `gameFull` after this long is started again.
+pub(super) const FULL_WAIT: Duration = Duration::from_secs(15);
 /// At most this many move requests are tracked at once (one is ever pending; late answers of
 /// dropped ones are swallowed).
 const REQUESTS_MAX: usize = 8;
@@ -80,6 +82,8 @@ pub(super) struct Play {
     connected: bool,
     /// The stream failed at least once since the game opened.
     failed_once: bool,
+    /// When the stream opened and no `gameFull` has come since.
+    opened_at: Option<Instant>,
     bad: u32,
     pending: Option<Pending>,
     notice: Option<Notice>,
@@ -104,6 +108,7 @@ impl Play {
             error: None,
             connected: false,
             failed_once: false,
+            opened_at: None,
             bad: 0,
             pending: None,
             notice: None,
@@ -257,6 +262,7 @@ impl Controller {
         match event {
             StreamEvent::Opened => {
                 // `connected` waits for the `gameFull`: this only tells the backoff.
+                self.play.opened_at = Some(now);
                 if let Some(net) = self.net.as_mut() {
                     net.backoff(StreamKind::Game).connected(now);
                 }
@@ -292,10 +298,13 @@ impl Controller {
         if full.id != self.play.id {
             return self.bad_message(now);
         }
+        // The name decides when it finds exactly one of the players; the `gameStart`'s side is the
+        // hint for when it does not.
         let known = self
-            .play
-            .user
-            .or_else(|| self.flow.name().and_then(|n| full.colour_of(n)));
+            .flow
+            .name()
+            .and_then(|n| full.colour_of(n))
+            .or(self.play.user);
         let Some(user) = known else {
             if self.flow.name().is_none() {
                 // The name is not known (yet): that is not the game's fault. Ask again and
@@ -313,6 +322,7 @@ impl Controller {
                 self.play.error = None;
                 self.play.game = Some(game);
                 self.play.connected = true;
+                self.play.opened_at = None;
                 self.play.slept_base = self.play.slept();
                 self.resolve_pending(true, now);
                 self.refresh_clocks(now);
@@ -348,6 +358,8 @@ impl Controller {
     /// Close the game stream and open it again after the backoff, for a fresh `gameFull`.
     fn restart_game_stream(&mut self, now: Instant) {
         self.play.connected = false;
+        self.play.failed_once = true;
+        self.play.opened_at = None;
         self.net_changed = true;
         if let Some(net) = self.net.as_mut() {
             net.stop_stream(StreamKind::Game);
@@ -380,12 +392,14 @@ impl Controller {
             net.stop_stream(StreamKind::Game);
             net.schedule_retry(StreamKind::Game, now);
         }
+        self.play.opened_at = None;
         self.play.connected = false;
         self.play.failed_once = true;
     }
 
     /// No more attempts: the text is on the screen.
     fn give_up_stream(&mut self) {
+        self.play.opened_at = None;
         self.play.connected = false;
         self.play.pending = None;
         if let Some(net) = self.net.as_mut() {
@@ -397,6 +411,7 @@ impl Controller {
 
     /// The game stream closed or failed.
     fn game_down(&mut self, error: Option<NetError>, now: Instant) {
+        self.play.opened_at = None;
         self.play.connected = false;
         self.play.failed_once = true;
         self.net_changed = true;
@@ -430,6 +445,7 @@ impl Controller {
 
     /// The token was rejected (the flow knows): the game stops.
     pub(super) fn play_unauthorized_applied(&mut self) {
+        self.play.opened_at = None;
         self.stop_all_streams();
         self.play.unauthorized = true;
         self.play.connected = false;
@@ -687,6 +703,15 @@ impl Controller {
         if judged {
             self.revert(Notice::Refused);
         }
+        if self
+            .play
+            .opened_at
+            .is_some_and(|at| mono.saturating_duration_since(at) >= FULL_WAIT)
+        {
+            // The stream is open and says nothing: it is started again, with the backoff.
+            self.restart_game_stream(mono);
+            changed = true;
+        }
         self.send_pending(mono);
         self.reconnect_game(mono);
         changed |= self.refresh_clocks(mono);
@@ -734,7 +759,11 @@ impl Controller {
             }
             _ => None,
         };
-        [self.play.clock_next(now), from_pending]
+        let from_open = self
+            .play
+            .opened_at
+            .map(|at| (at + FULL_WAIT).saturating_duration_since(now));
+        [self.play.clock_next(now), from_pending, from_open]
             .into_iter()
             .flatten()
             .min()
