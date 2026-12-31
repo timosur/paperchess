@@ -406,6 +406,12 @@ fn leaving_the_viewer_stops_the_analysis_and_no_engine_remains() {
             c.state()["notice"],
             format!("Analysis stopped at {done} of 7. Tap Analyse to go on.")
         );
+        // Why it cannot go on matters more than where it stopped.
+        c.lichess_lock = true;
+        assert_eq!(
+            c.state()["notice"],
+            "Analysis is not available while a Lichess game is open."
+        );
     }
 }
 
