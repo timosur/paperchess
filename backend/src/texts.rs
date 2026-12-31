@@ -213,5 +213,136 @@ pub fn board_differs(squares: &[String]) -> String {
     )
 }
 
+// ---- Lichess: the network ----
+
+/// Any failure to reach Lichess (no connection, a redirect, a refused request).
+pub const LICHESS_UNREACHABLE: &str = "Could not reach Lichess.";
+/// The TLS handshake failed because the tablet's date is outside the certificate's dates.
+pub const LICHESS_CLOCK_WRONG: &str =
+    "The tablet's date or time looks wrong. Lichess cannot be reached.";
+
+// ---- Lichess: sign-in ----
+
+pub const SIGNIN_WAITING: &str = "Waiting for you…";
+pub const SIGNIN_LOG_IN: &str = "Log in on Lichess, then tap Authorize.";
+pub const SIGNING_IN: &str = "Signing in…";
+pub const SIGNIN_DENIED: &str = "Sign-in was cancelled on Lichess.";
+pub const SIGNIN_REFUSED: &str = "Lichess refused the sign-in. Start again.";
+pub const SIGNIN_TIMED_OUT: &str = "Sign-in timed out. Start again.";
+pub const SIGNIN_NO_ADDRESS: &str =
+    "The tablet has no network address. Connect it to Wi-Fi and try again.";
+pub const SIGNIN_COULD_NOT_START: &str = "Sign-in could not start on this tablet.";
+pub const SIGNIN_NOTHING_REACHED: &str =
+    "Nothing has reached the tablet yet. Your phone must be on the same Wi-Fi as the tablet.";
+pub const SIGNIN_UNREACHABLE: &str = "Could not reach Lichess. Check the Wi-Fi and try again.";
+pub const SIGNED_IN: &str = "Signed in.";
+
+pub const SIGNED_OUT: &str = "Signed out.";
+pub const SIGNED_OUT_NOT_REVOKED: &str = "Signed out on this tablet. Lichess could not be reached to revoke the token: revoke it at lichess.org/account/oauth/token.";
+pub const COULD_NOT_SIGN_OUT: &str = "Could not sign out. Try again.";
+pub const TOKEN_INVALID: &str = "Your Lichess sign-in is no longer valid.";
+pub const LICHESS_MENU_SIGNED_OUT: &str =
+    "Sign in to play on Lichess. Offline play does not need an account.";
+pub const NO_CONNECTION: &str = "No connection to Lichess.";
+
+/// `Signed in as Alice`
+pub fn signed_in_as(name: &str) -> String {
+    format!("Signed in as {name}")
+}
+
+/// The status of a game screen opened by a marker at start.
+pub const RESUMING: &str = "Resuming your Lichess game…";
+/// The notice while a marker locks offline play (minutes left, rounded up to 10).
+pub fn offline_locked(minutes: u64) -> String {
+    format!("Offline play will be available again in about {minutes} min.")
+}
+pub const GAME_MUST_HAVE_ENDED: &str =
+    "This Lichess game must have ended by now. Open lichess.org to see the result.";
+pub const SEEK_ENDED: &str = "The seek ended when the app closed.";
+/// A seek could not start because its marker could not be written.
+pub const GAME_NOT_STARTED: &str =
+    "The game could not be started: the tablet could not save its state.";
+
+// ---- Lichess: the seek ----
+
+pub const SEEK_CANCELLED: &str = "Seek cancelled.";
+pub const SEEK_NO_OPPONENT: &str = "No opponent was found. Try again.";
+pub const SEEK_NO_OPPONENT_20: &str = "No opponent was found in 20 minutes. Try again.";
+pub const SEEK_COULD_NOT_START: &str = "Could not start the seek. Check the connection.";
+pub const SEEK_REFUSED: &str = "Lichess refused the seek.";
+/// The event stream failed while the seek waited.
+pub const SEEK_LOST: &str = "The seek was cancelled.";
+pub const SEEK_ASLEEP: &str = "The seek ended while the tablet was asleep. Seek again.";
+
+/// While Lichess has asked the app to wait (minutes, rounded up):
+/// `Lichess asked the app to wait. Trying again in about 3 min.`
+pub fn rate_limited(minutes: u64) -> String {
+    format!("Lichess asked the app to wait. Trying again in about {minutes} min.")
+}
+
 #[cfg(test)]
 mod tests;
+
+// ---- a Lichess game ----
+
+/// A game with another variant or start position than the app plays.
+pub const LICHESS_GAME_UNSUPPORTED: &str =
+    "This Lichess game cannot be played here. Open it on lichess.org.";
+/// A game whose moves are not legal, or that is not what the app expects, after three tries.
+pub const LICHESS_GAME_UNREADABLE: &str = "Lichess sent a game the app cannot read.";
+pub const ABORTED: &str = "The game was aborted.";
+pub const ABORTED_NO_START: &str = "The game was aborted — a first move was not made in time.";
+pub const DRAW: &str = "Draw.";
+pub const GAME_ENDED: &str = "The game ended.";
+pub const YOUR_MOVE_LICHESS: &str = "Your move.";
+/// The game stream is down; the clocks keep running on the display.
+pub const GAME_RECONNECTING: &str = "No connection to Lichess. Reconnecting…";
+/// A move that could not be sent yet (three tries failed).
+pub const MOVE_NOT_SENT: &str = "Your move was not sent yet. Reconnecting…";
+/// A move that was dropped after the reconnect.
+pub const MOVE_NOT_PLAYED: &str = "Your move was not played.";
+/// Lichess answered `400` to a move.
+pub const MOVE_REFUSED: &str = "Lichess did not accept your move.";
+/// The same, with a board connected that still shows the move.
+pub const MOVE_REFUSED_BOARD: &str =
+    "Lichess did not accept your move. Move the pieces back to match.";
+/// The running clock reached zero and the server has not ended the game.
+pub const TIME_UP_WAITING: &str = "Time is up — waiting for Lichess.";
+
+/// `Checkmate — Bob wins.`
+pub fn checkmate_wins(name: &str) -> String {
+    format!("Checkmate — {name} wins.")
+}
+
+/// `You resigned — Bob wins.`
+pub fn you_resigned(name: &str) -> String {
+    format!("You resigned — {name} wins.")
+}
+
+/// `Bob resigned — you win.`
+pub fn opponent_resigned(name: &str) -> String {
+    format!("{name} resigned — you win.")
+}
+
+/// `Time is up — you win.` / `Time is up — Bob wins.`
+pub fn time_is_up(user_won: bool, name: &str) -> String {
+    if user_won {
+        "Time is up — you win.".to_string()
+    } else {
+        format!("Time is up — {name} wins.")
+    }
+}
+
+/// `Bob left the game — you win.` / `You left the game — Bob wins.`
+pub fn left_the_game(user_won: bool, name: &str) -> String {
+    if user_won {
+        format!("{name} left the game — you win.")
+    } else {
+        format!("You left the game — {name} wins.")
+    }
+}
+
+/// `Waiting for Bob…`
+pub fn waiting_for(name: &str) -> String {
+    format!("Waiting for {name}…")
+}

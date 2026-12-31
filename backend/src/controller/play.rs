@@ -1,0 +1,920 @@
+//! A Lichess game (`lichess-game`, tasks 5.2 and 5.3): the game stream, the user's moves, and the
+//! clocks on the display. The engine never runs here (the mode is a Lichess mode), and the
+//! positions of a Chessnut Air are not used for Lichess moves yet (section 7).
+//!
+//! Everything the stream says goes through `lichess::wire` and `LiveGame`. A move is applied on
+//! the screen at once and sent with one request; it stays pending until a `gameState` has it.
+//! Time comes in as arguments (`poll_game`), so tests need no waiting.
+
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+use serde_json::{json, Value};
+use shakmaty::san::SanPlus;
+use shakmaty::uci::UciMove;
+use shakmaty::{CastlingMode, Chess, Color, EnPassantMode, Move, Position};
+
+use super::{Controller, Screen};
+use crate::lichess::client::{ApiPath, NetError, Reply};
+use crate::lichess::clock;
+use crate::lichess::gate::SleepDetector;
+use crate::lichess::live::{self, LiveError, LiveGame};
+use crate::lichess::net::{Method, Priority, QueueFull, Request, StreamEvent, StreamKind};
+use crate::lichess::wire::{self, GameEvent};
+use crate::texts;
+
+/// A move that failed on the way is sent again this long after, twice.
+pub(super) const RETRY_MOVE: Duration = Duration::from_secs(1);
+/// After a `400` that followed a transport error the next `gameState` is awaited this long.
+pub(super) const JUDGE_WAIT: Duration = Duration::from_secs(3);
+/// One move request and two retries.
+const MOVE_TRIES: u32 = 3;
+/// A full queue is looked at again after this.
+const QUEUE_RETRY: Duration = Duration::from_millis(50);
+/// Messages that do not fit the game, in a row, before the game is given up as unreadable.
+const BAD_LIMIT: u32 = 3;
+/// At most this many move requests are tracked at once (one is ever pending; late answers of
+/// dropped ones are swallowed).
+const REQUESTS_MAX: usize = 8;
+
+enum Stage {
+    /// To be sent at `at`, when the rate gate is open.
+    Waiting { at: Instant },
+    /// The request is on its way.
+    InFlight(u64),
+    /// Lichess accepted it; a `gameState` has to confirm.
+    Sent,
+    /// A `400` came after a transport error: it is not known whether the first try was accepted.
+    Judging { until: Instant },
+    /// Three tries failed; the next `gameFull` decides.
+    Unsent,
+}
+
+struct Pending {
+    uci: String,
+    mv: Move,
+    /// The plies of the server's position before the move.
+    before_plies: usize,
+    /// The position with the move played, as the screen shows it.
+    after: Chess,
+    stage: Stage,
+    /// An earlier try of this move failed on the way.
+    transport_failed: bool,
+    failures: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Notice {
+    Refused,
+    NotPlayed,
+}
+
+pub(super) struct Play {
+    /// A game stream was started for this screen.
+    active: bool,
+    id: String,
+    /// The user's side: from the `gameStart` event, or found by the name.
+    user: Option<Color>,
+    game: Option<LiveGame>,
+    error: Option<LiveError>,
+    /// The game stream is open.
+    connected: bool,
+    /// The stream failed at least once since the game opened.
+    failed_once: bool,
+    bad: u32,
+    pending: Option<Pending>,
+    notice: Option<Notice>,
+    unauthorized: bool,
+    /// The ids of the move requests that have not answered yet.
+    requests: Vec<u64>,
+    sleep: Option<SleepDetector>,
+    /// The time slept when the last server event arrived.
+    slept_base: Duration,
+    /// What the clock boxes show: white, black.
+    clocks: [String; 2],
+    time_up: bool,
+}
+
+impl Play {
+    pub fn new() -> Play {
+        Play {
+            active: false,
+            id: String::new(),
+            user: None,
+            game: None,
+            error: None,
+            connected: false,
+            failed_once: false,
+            bad: 0,
+            pending: None,
+            notice: None,
+            unauthorized: false,
+            requests: Vec::new(),
+            sleep: None,
+            slept_base: Duration::ZERO,
+            clocks: [String::new(), String::new()],
+            time_up: false,
+        }
+    }
+
+    fn begin(&mut self, id: &str, user: Option<Color>) {
+        *self = Play::new();
+        self.user = user;
+        self.active = true;
+        self.id = id.to_string();
+    }
+
+    pub fn reset(&mut self) {
+        *self = Play::new();
+    }
+
+    fn slept(&self) -> Duration {
+        self.sleep
+            .as_ref()
+            .map_or(Duration::ZERO, SleepDetector::slept)
+    }
+
+    /// The position the screen shows: the server's, with a pending move played.
+    fn shown(&self) -> Option<&Chess> {
+        match (&self.pending, &self.game) {
+            (Some(p), _) => Some(&p.after),
+            (None, Some(g)) => Some(g.position()),
+            _ => None,
+        }
+    }
+
+    /// A move of the user is allowed now.
+    fn can_move(&self) -> bool {
+        self.active
+            && self.connected
+            && self.error.is_none()
+            && !self.unauthorized
+            && self.pending.is_none()
+            && self.game.as_ref().is_some_and(LiveGame::user_to_move)
+    }
+
+    /// The text and the number of milliseconds of both boxes, white and black, at `now`.
+    fn clock_ms(&self, now: Instant) -> [Option<u64>; 2] {
+        let Some(g) = self.game.as_ref() else {
+            return [None, None];
+        };
+        let running = !g.is_over() && g.plies() >= 2;
+        let elapsed = now.saturating_duration_since(g.clocks.received_at);
+        let slept = self.slept().saturating_sub(self.slept_base);
+        let one = |colour: Color, server: u64| {
+            Some(if running && g.turn() == colour {
+                clock::interpolate(server, elapsed, slept)
+            } else {
+                server
+            })
+        };
+        [
+            one(Color::White, g.clocks.wtime),
+            one(Color::Black, g.clocks.btime),
+        ]
+    }
+
+    fn compute_clocks(&self, now: Instant) -> ([String; 2], bool) {
+        let ms = self.clock_ms(now);
+        let text = |m: Option<u64>| m.map(|m| clock::clock_display(m).0).unwrap_or_default();
+        let time_up = self.game.as_ref().is_some_and(|g| {
+            !g.is_over() && g.plies() >= 2 && ms[usize::from(g.turn() == Color::Black)] == Some(0)
+        });
+        ([text(ms[0]), text(ms[1])], time_up)
+    }
+
+    /// The milliseconds until the running box changes.
+    fn clock_next(&self, now: Instant) -> Option<Duration> {
+        let g = self.game.as_ref()?;
+        if g.is_over() || g.plies() < 2 {
+            return None;
+        }
+        let ms = self.clock_ms(now)[usize::from(g.turn() == Color::Black)]?;
+        clock::clock_display(ms).1.map(Duration::from_millis)
+    }
+}
+
+fn side(c: Color) -> &'static str {
+    if c == Color::White {
+        "white"
+    } else {
+        "black"
+    }
+}
+
+/// What a move request's answer means.
+enum Answer {
+    Accepted,
+    Unauthorized,
+    Limited(Option<u64>),
+    /// `4xx`: the server looked at the move and said no.
+    Refused,
+    /// Anything else: it is not known whether the server has the move.
+    Failed,
+}
+
+fn classify(result: &Result<Reply, NetError>) -> Answer {
+    match result {
+        Ok(r) if r.is_success() => Answer::Accepted,
+        Ok(r) => by_status(r.status, r.retry_after_secs),
+        Err(NetError::Status(s)) => by_status(*s, None),
+        Err(NetError::RateLimited { retry_after_secs }) => Answer::Limited(*retry_after_secs),
+        Err(_) => Answer::Failed,
+    }
+}
+
+fn by_status(status: u16, retry_after: Option<u64>) -> Answer {
+    match status {
+        401 => Answer::Unauthorized,
+        429 => Answer::Limited(retry_after),
+        400..=499 => Answer::Refused,
+        _ => Answer::Failed,
+    }
+}
+
+impl Controller {
+    // ---- starting ----
+
+    /// A game was matched: its stream opens and the screen is the game's.
+    pub(super) fn play_begin(&mut self, id: &str, user: Option<Color>) {
+        self.play.begin(id, user);
+        if let Some(net) = self.net.as_mut() {
+            net.backoff(StreamKind::Game).started();
+        }
+        self.open_game_stream(id);
+    }
+
+    /// The game screen shows a live game (a stream was started for it).
+    pub(super) fn play_active(&self) -> bool {
+        self.screen == Screen::Game && self.play.active
+    }
+
+    // ---- the stream ----
+
+    pub(super) fn on_game_stream(&mut self, event: StreamEvent, now: Instant) {
+        if !self.play.active {
+            return;
+        }
+        match event {
+            StreamEvent::Opened => {
+                // `connected` waits for the `gameFull`: this only tells the backoff.
+                if let Some(net) = self.net.as_mut() {
+                    net.backoff(StreamKind::Game).connected(now);
+                }
+                self.net_changed = true;
+            }
+            StreamEvent::Keepalive => {}
+            StreamEvent::Line(line) => self.on_game_line(&line, now),
+            StreamEvent::Closed => self.game_down(None, now),
+            StreamEvent::Failed(e) => self.game_down(Some(e), now),
+        }
+    }
+
+    fn on_game_line(&mut self, line: &Value, now: Instant) {
+        // A line is at most 64 KiB (the reader's limit), so writing it again is cheap.
+        match wire::game_event(&line.to_string()) {
+            Ok(GameEvent::Full(full)) => self.on_full(&full, now),
+            Ok(GameEvent::State(state)) => self.on_state(&state, now),
+            Ok(GameEvent::OpponentGone(gone)) => {
+                if let Some(g) = self.play.game.as_mut() {
+                    g.apply_opponent_gone(gone);
+                    self.net_changed = true;
+                }
+            }
+            Ok(GameEvent::Other) => {}
+            Err(_) if matches!(line["type"].as_str(), Some("gameFull" | "gameState")) => {
+                self.bad_message(now);
+            }
+            Err(_) => eprintln!("paperchess: ignored a game line that is not valid"),
+        }
+    }
+
+    fn on_full(&mut self, full: &wire::GameFull, now: Instant) {
+        if full.id != self.play.id {
+            return self.bad_message(now);
+        }
+        let known = self
+            .play
+            .user
+            .or_else(|| self.flow.name().and_then(|n| full.colour_of(n)));
+        let Some(user) = known else {
+            if self.flow.name().is_none() {
+                // The name is not known (yet): that is not the game's fault. Ask again and
+                // read the game again after it.
+                return self.name_unknown(now);
+            }
+            return self.bad_message(now);
+        };
+        self.play.user = Some(user);
+        match LiveGame::from_full(full, user, now) {
+            Ok(game) => {
+                if self.play.game.as_ref().map(LiveGame::plies) != Some(game.plies()) {
+                    self.play.notice = None;
+                }
+                self.play.error = None;
+                self.play.game = Some(game);
+                self.play.connected = true;
+                self.play.slept_base = self.play.slept();
+                self.resolve_pending(true, now);
+                self.refresh_clocks(now);
+                self.net_changed = true;
+            }
+            Err(LiveError::Unsupported) => {
+                self.play.error = Some(LiveError::Unsupported);
+                self.give_up_stream();
+            }
+            Err(LiveError::Unreadable) => self.bad_message(now),
+        }
+    }
+
+    fn on_state(&mut self, state: &wire::GameState, now: Instant) {
+        let Some(game) = self.play.game.as_mut() else {
+            return;
+        };
+        let plies = game.plies();
+        if game.apply_state(state, now).is_err() {
+            return self.bad_message(now);
+        }
+        let changed_plies = game.plies() != plies;
+        self.play.bad = 0;
+        self.play.slept_base = self.play.slept();
+        if changed_plies {
+            self.play.notice = None;
+        }
+        self.resolve_pending(false, now);
+        self.refresh_clocks(now);
+        self.net_changed = true;
+    }
+
+    /// Close the game stream and open it again after the backoff, for a fresh `gameFull`.
+    fn restart_game_stream(&mut self, now: Instant) {
+        self.play.connected = false;
+        self.net_changed = true;
+        if let Some(net) = self.net.as_mut() {
+            net.stop_stream(StreamKind::Game);
+            net.schedule_retry(StreamKind::Game, now);
+        }
+    }
+
+    /// The user's side is not known and the name is not either: ask for the name, and open the
+    /// stream again later (not a bad message).
+    fn name_unknown(&mut self, now: Instant) {
+        if let Some(token) = self.flow.name_wanted() {
+            if let Some(net) = self.net.as_ref() {
+                self.flow.ask_name(net, token);
+            }
+        }
+        self.restart_game_stream(now);
+    }
+
+    /// A message that does not fit the game: the stream starts again for a fresh `gameFull`,
+    /// and after [`BAD_LIMIT`] in a row the game is given up.
+    fn bad_message(&mut self, now: Instant) {
+        self.play.bad += 1;
+        self.net_changed = true;
+        if self.play.bad >= BAD_LIMIT {
+            self.play.error = Some(LiveError::Unreadable);
+            self.give_up_stream();
+            return;
+        }
+        if let Some(net) = self.net.as_mut() {
+            net.stop_stream(StreamKind::Game);
+            net.schedule_retry(StreamKind::Game, now);
+        }
+        self.play.connected = false;
+        self.play.failed_once = true;
+    }
+
+    /// No more attempts: the text is on the screen.
+    fn give_up_stream(&mut self) {
+        self.play.connected = false;
+        self.play.pending = None;
+        if let Some(net) = self.net.as_mut() {
+            net.stop_stream(StreamKind::Game);
+            net.backoff(StreamKind::Game).started();
+        }
+        self.net_changed = true;
+    }
+
+    /// The game stream closed or failed.
+    fn game_down(&mut self, error: Option<NetError>, now: Instant) {
+        self.play.connected = false;
+        self.play.failed_once = true;
+        self.net_changed = true;
+        match &error {
+            Some(NetError::Status(401)) => return self.play_unauthorized(),
+            Some(NetError::RateLimited { retry_after_secs }) => {
+                self.flow.rate_limited(now, *retry_after_secs);
+            }
+            _ => {}
+        }
+        let over = self.play.game.as_ref().is_some_and(LiveGame::is_over);
+        if over || self.play.error.is_some() || self.play.unauthorized {
+            return;
+        }
+        let Some(net) = self.net.as_mut() else { return };
+        let backoff = net.backoff(StreamKind::Game);
+        if error.is_none() && backoff.attempts() == 0 {
+            // The server ended it: the first retry is at once.
+            backoff.failed(now, Duration::ZERO, 0.0);
+        } else {
+            net.schedule_retry(StreamKind::Game, now);
+        }
+    }
+
+    /// Lichess answered `401`: the token is dead. Everything stops; the game's marker stays.
+    fn play_unauthorized(&mut self) {
+        let reaction = self.flow.token_rejected();
+        self.net_changed |= reaction.changed;
+        self.play_unauthorized_applied();
+    }
+
+    /// The token was rejected (the flow knows): the game stops.
+    pub(super) fn play_unauthorized_applied(&mut self) {
+        self.stop_all_streams();
+        self.play.unauthorized = true;
+        self.play.connected = false;
+        self.play.pending = None;
+        self.net_changed = true;
+    }
+
+    // ---- the moves ----
+
+    /// `move` on the game screen: checked against the live position, shown at once, sent once.
+    pub(super) fn play_move(
+        &mut self,
+        from: Option<&str>,
+        to: Option<&str>,
+        promotion: Option<&str>,
+    ) {
+        let (Some(from), Some(to)) = (from, to) else {
+            eprintln!("paperchess: ignored a move without `from` and `to`");
+            return;
+        };
+        if from.len() != 2 || to.len() != 2 || promotion.is_some_and(|p| p.len() != 1) {
+            eprintln!("paperchess: ignored a malformed move");
+            return;
+        }
+        let Some(game) = self.play.game.as_ref().filter(|_| self.play.can_move()) else {
+            eprintln!("paperchess: refused the move: not allowed now");
+            return;
+        };
+        let text = format!("{from}{to}{}", promotion.unwrap_or(""));
+        let Some(mv) = live::find_move(game.position(), &text) else {
+            eprintln!("paperchess: refused the move: not legal");
+            return;
+        };
+        let mut after = game.position().clone();
+        after.play_unchecked(mv);
+        let now = Instant::now();
+        self.play.pending = Some(Pending {
+            uci: UciMove::from_move(mv, CastlingMode::Standard).to_string(),
+            mv,
+            before_plies: game.plies(),
+            after,
+            stage: Stage::Waiting { at: now },
+            transport_failed: false,
+            failures: 0,
+        });
+        self.play.notice = None;
+        self.net_changed = true;
+        self.send_pending(now);
+    }
+
+    /// Submit the pending move when it is due and Lichess has not asked the app to wait.
+    fn send_pending(&mut self, now: Instant) {
+        let Some(p) = self.play.pending.as_ref() else {
+            return;
+        };
+        let Stage::Waiting { at } = p.stage else {
+            return;
+        };
+        if now < at || !self.flow.gate_open(now) {
+            return;
+        }
+        let Some(token) = self.flow.token().cloned() else {
+            return self.play_unauthorized();
+        };
+        let path = ApiPath::new(&format!("/api/board/game/{}/move/{}", self.play.id, p.uci));
+        let Ok(path) = path else {
+            self.play.pending = None;
+            return;
+        };
+        let Ok(net) = self.ensure_net() else {
+            return self.move_failed(now);
+        };
+        let sent = net.submit(Request {
+            priority: Priority::Move,
+            method: Method::PostForm(Vec::new()),
+            path,
+            token: Some(token),
+        });
+        match sent {
+            Ok(id) => {
+                if self.play.requests.len() >= REQUESTS_MAX {
+                    self.play.requests.remove(0);
+                }
+                self.play.requests.push(id);
+                if let Some(p) = self.play.pending.as_mut() {
+                    p.stage = Stage::InFlight(id);
+                }
+            }
+            Err(QueueFull) => {
+                if let Some(p) = self.play.pending.as_mut() {
+                    p.stage = Stage::Waiting {
+                        at: now + QUEUE_RETRY,
+                    };
+                }
+            }
+        }
+    }
+
+    /// The answer to a move request. `true` when the request was one of ours.
+    pub(super) fn on_play_response(&mut self, id: u64, result: &Result<Reply, NetError>) -> bool {
+        let Some(at) = self.play.requests.iter().position(|r| *r == id) else {
+            return false;
+        };
+        self.play.requests.remove(at);
+        let now = Instant::now();
+        let answer = classify(result);
+        match answer {
+            Answer::Unauthorized => return self.play_unauthorized_answer(),
+            Answer::Limited(secs) => self.flow.rate_limited(now, secs),
+            _ => {}
+        }
+        let ours = self
+            .play
+            .pending
+            .as_ref()
+            .is_some_and(|p| matches!(p.stage, Stage::InFlight(i) if i == id));
+        if !ours {
+            return true;
+        }
+        self.net_changed = true;
+        match answer {
+            Answer::Accepted => self.set_stage(Stage::Sent),
+            // The wait passes, then the move is sent once (it does not count as a failure).
+            Answer::Limited(_) => self.set_stage(Stage::Waiting { at: now }),
+            Answer::Refused => {
+                if self
+                    .play
+                    .pending
+                    .as_ref()
+                    .is_some_and(|p| p.transport_failed)
+                {
+                    self.set_stage(Stage::Judging {
+                        until: now + JUDGE_WAIT,
+                    });
+                } else {
+                    self.revert(Notice::Refused);
+                }
+            }
+            Answer::Failed => self.move_failed(now),
+            Answer::Unauthorized => {}
+        }
+        true
+    }
+
+    fn play_unauthorized_answer(&mut self) -> bool {
+        self.play_unauthorized();
+        true
+    }
+
+    fn set_stage(&mut self, stage: Stage) {
+        if let Some(p) = self.play.pending.as_mut() {
+            p.stage = stage;
+        }
+    }
+
+    /// A try failed on the way: again after a second, twice; then it waits for the next `gameFull`.
+    fn move_failed(&mut self, now: Instant) {
+        let Some(p) = self.play.pending.as_mut() else {
+            return;
+        };
+        p.transport_failed = true;
+        p.failures += 1;
+        p.stage = if p.failures < MOVE_TRIES {
+            Stage::Waiting {
+                at: now + RETRY_MOVE,
+            }
+        } else {
+            Stage::Unsent
+        };
+        // Nothing asks for a `gameFull` while the stream is up: open it again, with the backoff.
+        if matches!(p.stage, Stage::Unsent) && self.play.connected {
+            self.restart_game_stream(now);
+        }
+        self.net_changed = true;
+    }
+
+    /// The move is not on the server: the position goes back to the server's.
+    fn revert(&mut self, notice: Notice) {
+        self.play.pending = None;
+        self.play.notice = Some(notice);
+        self.net_changed = true;
+    }
+
+    /// The server's position has changed (`full`: it is a `gameFull`): decide what the pending
+    /// move has become.
+    fn resolve_pending(&mut self, full: bool, now: Instant) {
+        let (Some(game), Some(p)) = (self.play.game.as_ref(), self.play.pending.as_ref()) else {
+            return;
+        };
+        if game.is_over() {
+            self.play.pending = None;
+            return;
+        }
+        if game.plies() > p.before_plies {
+            // The server has moved on: ours is in, or it was never going to be.
+            let ours = game.uci_at(p.before_plies).as_deref() == Some(p.uci.as_str());
+            self.play.pending = None;
+            if !ours {
+                self.play.notice = Some(Notice::NotPlayed);
+            }
+            return;
+        }
+        if game.plies() < p.before_plies {
+            self.play.pending = None;
+            self.play.notice = Some(Notice::NotPlayed);
+            return;
+        }
+        // The server still has the position before the move.
+        match p.stage {
+            Stage::Judging { .. } => self.revert(Notice::Refused),
+            Stage::Unsent if full => {
+                // The position is the one before the move, so the user is to move: once more.
+                if let Some(p) = self.play.pending.as_mut() {
+                    p.failures = MOVE_TRIES - 1;
+                    p.stage = Stage::Waiting { at: now };
+                }
+                self.send_pending(now);
+            }
+            Stage::Sent if full => self.revert(Notice::NotPlayed),
+            _ => {}
+        }
+    }
+
+    // ---- time ----
+
+    /// Recompute the clock boxes; `true` when a text changed.
+    fn refresh_clocks(&mut self, now: Instant) -> bool {
+        let (texts, time_up) = self.play.compute_clocks(now);
+        let changed = texts != self.play.clocks || time_up != self.play.time_up;
+        self.play.clocks = texts;
+        self.play.time_up = time_up;
+        changed
+    }
+
+    /// One look at the game's clocks (tests pass their own): the sleep of the tablet, the move
+    /// that is due or being judged, a reconnect that is due, the clock boxes. `true` when what the
+    /// screen shows changed.
+    pub fn poll_game(&mut self, mono: Instant, wall_ms: u64) -> bool {
+        if !self.play_active() {
+            return false;
+        }
+        let wall = UNIX_EPOCH + Duration::from_millis(wall_ms);
+        let slept = self
+            .play
+            .sleep
+            .get_or_insert_with(|| SleepDetector::new(wall, mono))
+            .observe(wall, mono)
+            .is_some();
+        let mut changed = slept && self.play.game.is_some();
+        let judged = self.play.connected
+            && matches!(
+                self.play.pending.as_ref().map(|p| &p.stage),
+                Some(Stage::Judging { until }) if mono >= *until
+            );
+        if judged {
+            self.revert(Notice::Refused);
+        }
+        self.send_pending(mono);
+        self.reconnect_game(mono);
+        changed |= self.refresh_clocks(mono);
+        changed
+    }
+
+    /// The game stream's backoff is due: start it again, unless the game cannot go on or Lichess
+    /// has asked the app to wait.
+    fn reconnect_game(&mut self, now: Instant) {
+        let wanted = !self.play.connected
+            && self.play.error.is_none()
+            && !self.play.unauthorized
+            && !self.play.game.as_ref().is_some_and(LiveGame::is_over);
+        let wait = self.flow.gate_remaining(now);
+        let Some(net) = self.net.as_mut() else { return };
+        if !net.backoff(StreamKind::Game).is_due(now) {
+            return;
+        }
+        match (wanted, wait) {
+            (false, _) => net.backoff(StreamKind::Game).started(),
+            (true, Some(wait)) => {
+                net.schedule_retry(StreamKind::Game, now + wait);
+            }
+            (true, None) => {
+                net.backoff(StreamKind::Game).started();
+                let id = self.play.id.clone();
+                self.open_game_stream(&id);
+            }
+        }
+    }
+
+    /// How long the loop may wait for the game: until the running clock box changes, a move is
+    /// due or its judgement ends.
+    pub(super) fn play_due(&self, now: Instant) -> Option<Duration> {
+        if !self.play_active() {
+            return None;
+        }
+        let from_pending = match self.play.pending.as_ref().map(|p| &p.stage) {
+            Some(Stage::Waiting { at }) => {
+                let gate = self.flow.gate_remaining(now).unwrap_or(Duration::ZERO);
+                Some(at.saturating_duration_since(now).max(gate))
+            }
+            Some(Stage::Judging { until }) if self.play.connected => {
+                Some(until.saturating_duration_since(now))
+            }
+            _ => None,
+        };
+        [self.play.clock_next(now), from_pending]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+
+    // ---- the screen ----
+
+    /// The status line of the game screen (design 13, "Status priority"; the board's texts come
+    /// with section 7).
+    pub(super) fn play_status(&self) -> String {
+        let now = Instant::now();
+        let play = &self.play;
+        if let Some(text) = play.game.as_ref().and_then(LiveGame::result_text) {
+            return text;
+        }
+        if let Some(e) = play.error {
+            return e.text().to_string();
+        }
+        if play.unauthorized {
+            return texts::TOKEN_INVALID.to_string();
+        }
+        if play.time_up {
+            return texts::TIME_UP_WAITING.to_string();
+        }
+        if matches!(play.pending.as_ref().map(|p| &p.stage), Some(Stage::Unsent)) {
+            return texts::MOVE_NOT_SENT.to_string();
+        }
+        if !play.connected && (play.game.is_some() || play.failed_once) {
+            return texts::GAME_RECONNECTING.to_string();
+        }
+        if let Some(text) = self.flow.gate_text(now) {
+            return text;
+        }
+        match play.notice {
+            Some(Notice::Refused) if self.board.phase() == crate::board::link::Phase::Connected => {
+                return texts::MOVE_REFUSED_BOARD.to_string()
+            }
+            Some(Notice::Refused) => return texts::MOVE_REFUSED.to_string(),
+            Some(Notice::NotPlayed) => return texts::MOVE_NOT_PLAYED.to_string(),
+            None => {}
+        }
+        match play.game.as_ref() {
+            Some(g) if play.pending.is_some() => texts::waiting_for(&g.opponent().name),
+            Some(g) => g.status_line(),
+            None => String::new(),
+        }
+    }
+
+    /// The fields of the state that describe the Lichess game instead of the offline one.
+    pub(super) fn play_fields(&self) -> Vec<(&'static str, Value)> {
+        let play = &self.play;
+        let start = Chess::default();
+        let pos = play.shown().unwrap_or(&start);
+        let user = play.game.as_ref().map_or(Color::White, |g| g.user);
+        let mut moves = play.game.as_ref().map(LiveGame::sans).unwrap_or_default();
+        let mut last = play.game.as_ref().and_then(LiveGame::last_move);
+        if let (Some(p), Some(g)) = (play.pending.as_ref(), play.game.as_ref()) {
+            let mut before = g.position().clone();
+            moves.push(SanPlus::from_move_and_play_unchecked(&mut before, p.mv).to_string());
+            last = Some(p.uci.clone());
+        }
+        let legal: Vec<String> = if play.can_move() {
+            pos.legal_moves()
+                .iter()
+                .map(|m| UciMove::from_move(*m, CastlingMode::Standard).to_string())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let check = pos
+            .is_check()
+            .then(|| pos.board().king_of(pos.turn()))
+            .flatten();
+        let over = play.game.as_ref().is_some_and(LiveGame::is_over);
+        let opponent = play
+            .game
+            .as_ref()
+            .map(|g| g.opponent().name.clone())
+            .unwrap_or_default();
+        vec![
+            (
+                "fen",
+                json!(shakmaty::fen::Fen::from_position(pos, EnPassantMode::Legal).to_string()),
+            ),
+            ("orientation", json!(side(user))),
+            ("turn", json!(side(pos.turn()))),
+            ("userColour", json!(side(user))),
+            ("legalMoves", json!(legal)),
+            ("view", Value::Null),
+            ("moves", json!(moves)),
+            (
+                "lastMove",
+                last.map_or(
+                    Value::Null,
+                    |u| json!({ "from": u.get(0..2), "to": u.get(2..4) }),
+                ),
+            ),
+            ("status", json!(self.play_status())),
+            ("opponent", json!(opponent)),
+            ("gameOver", json!(over)),
+            ("check", json!(check.map(|sq| sq.to_string()))),
+            ("engine", json!("idle")),
+            ("gameInProgress", json!(play.game.is_some() && !over)),
+            ("promotionCorrection", Value::Null),
+            ("boardWait", json!("none")),
+            ("mismatchSquares", json!(Vec::<String>::new())),
+        ]
+    }
+
+    /// The `lichess` object of the game screen: the players, the two clock boxes, the info strip.
+    pub(super) fn play_lichess_state(&self) -> Value {
+        let play = &self.play;
+        let Some(g) = play.game.as_ref() else {
+            return Value::Null;
+        };
+        let running = (!g.is_over() && g.plies() >= 2).then(|| g.turn());
+        let own = usize::from(g.user == Color::Black);
+        json!({
+            "opponent": g.player_line(!g.user),
+            "own": g.player_line(g.user),
+            "clocks": { "opponent": play.clocks[1 - own], "own": play.clocks[own] },
+            "running": running.map(|c| if c == g.user { "own" } else { "opponent" }),
+            "info": g.info_line(),
+            "connected": play.connected,
+            "pending": play.pending.is_some(),
+            "timeUp": play.time_up,
+        })
+    }
+}
+
+impl Controller {
+    /// The live game as the board is compared with it: the server's position with a pending move
+    /// played, whether the user may move now, whether the game is over. `None` without a game.
+    pub(super) fn play_target(&self) -> Option<BoardTarget> {
+        let position = self.play.shown()?.clone();
+        Some(BoardTarget {
+            position,
+            user_may_move: self.play.can_move(),
+            over: self.play.game.as_ref().is_some_and(LiveGame::is_over),
+        })
+    }
+}
+
+/// The position the board is compared with, and who may move.
+pub(super) struct BoardTarget {
+    pub position: Chess,
+    pub user_may_move: bool,
+    pub over: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn play_with(moves: &str, wtime: u64, now: Instant) -> Play {
+        let line = json!({"id":"5IrD6Gzz","variant":{"key":"standard"},"speed":"rapid",
+            "white":{"id":"me","name":"me","rating":1500},"black":{"id":"bob","name":"Bob"},
+            "initialFen":"startpos","type":"gameFull",
+            "state":{"type":"gameState","moves":moves,"wtime":wtime,"btime":60_000,
+                "winc":0,"binc":0,"status":"started"}});
+        let full = wire::game_full(&line.to_string()).expect("a game");
+        let mut play = Play::new();
+        play.game = Some(LiveGame::from_full(&full, Color::White, now).expect("a live game"));
+        play
+    }
+
+    /// `wait()` includes the next change of the running box.
+    #[test]
+    fn the_next_clock_change_is_when_the_running_text_changes() {
+        let t0 = Instant::now();
+        let play = play_with("e2e4 e7e5", 97_000, t0);
+        // 97 s shows 1:35 until 94.999 s.
+        assert_eq!(play.clock_next(t0), Some(Duration::from_millis(2001)));
+        assert_eq!(
+            play.clock_next(t0 + Duration::from_secs(2)),
+            Some(Duration::from_millis(1))
+        );
+        // Not running before both sides moved, and not when it is over.
+        assert_eq!(play_with("e2e4", 97_000, t0).clock_next(t0), None);
+        // At zero the text stays.
+        assert_eq!(play.clock_next(t0 + Duration::from_secs(100)), None);
+    }
+}
