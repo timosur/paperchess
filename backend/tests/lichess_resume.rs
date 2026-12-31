@@ -961,3 +961,60 @@ fn a_failed_deadline_check_keeps_the_lock_while_the_game_stream_is_open() {
     assert!(!rig.pidfile().exists(), "the engine is not started");
     c.shutdown();
 }
+
+// ---- `Sign in again` stays offered after `Cancel` (review F6, and F3 for a candidate) ----
+
+#[test]
+fn after_cancel_on_the_sign_in_of_a_locked_game_sign_in_again_is_offered() {
+    let rig = Rig::new("cancel-game");
+    rig.game_marker(5 * 60);
+    token::delete(&rig.dir).expect("token file gone");
+    let mut c = rig.start();
+    assert_eq!(c.state()["screen"], "signIn");
+    send(&mut c, json!({"cmd":"signInCancel"}));
+    let s = c.state();
+    assert_eq!(s["screen"], "game");
+    assert_eq!(s["lichess"]["signInAgain"], true);
+    send(&mut c, json!({"cmd":"signIn"}));
+    assert_eq!(c.state()["screen"], "signIn");
+    assert!(rig.marker().is_some());
+    c.shutdown();
+}
+
+#[test]
+fn after_cancel_on_the_sign_in_of_a_locked_seek_sign_in_again_is_offered() {
+    let rig = Rig::new("cancel-seek");
+    rig.seeking_marker(30);
+    token::delete(&rig.dir).expect("token file gone");
+    let mut c = rig.start();
+    assert_eq!(c.state()["screen"], "signIn");
+    send(&mut c, json!({"cmd":"signInCancel"}));
+    let s = c.state();
+    assert_eq!(s["screen"], "seek");
+    assert_eq!(s["lichess"]["signInAgain"], true);
+    send(&mut c, json!({"cmd":"signIn"}));
+    assert_eq!(c.state()["screen"], "signIn");
+    c.shutdown();
+}
+
+#[test]
+fn a_401_on_the_stream_of_a_candidate_game_offers_sign_in_again_on_the_seek_screen() {
+    let mut rig = Rig::new("candidate-401");
+    rig.engine = false;
+    rig.seeking_marker(30);
+    rig.fake.on(
+        "GET",
+        PLAYING,
+        Reply::json(&listing(vec![entry(GAME, "lobby", false, "rapid")])),
+    );
+    rig.fake.on("GET", &stream_path(), Reply::status(401));
+    let mut c = rig.start();
+    until(&mut c, "the sign-in offer", |c| {
+        c.state()["lichess"]["signInAgain"] == true
+    });
+    assert_eq!(c.state()["screen"], "seek");
+    assert!(rig.marker().is_some(), "the marker stays");
+    send(&mut c, json!({"cmd":"signIn"}));
+    assert_eq!(c.state()["screen"], "signIn");
+    c.shutdown();
+}

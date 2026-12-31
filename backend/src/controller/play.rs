@@ -1315,6 +1315,11 @@ impl Controller {
                     "info": self.play_status(),
                     "canDone": play.released.is_some() || error == LiveError::Unsupported,
                 }),
+                None if self.resume_sign_in_wanted() => json!({
+                    "info": self.play_status(),
+                    "signInAgain": true,
+                    "canDone": false,
+                }),
                 None => Value::Null,
             };
         };
@@ -1336,7 +1341,7 @@ impl Controller {
             "drawOffered": play.user_offered(),
             "opponentOffersDraw": act && play.opponent_offers(),
             "opponentGone": act && g.opponent_gone.is_some(),
-            "signInAgain": play.unauthorized && !self.flow.is_signed_in(),
+            "signInAgain": (play.unauthorized && !self.flow.is_signed_in()) || self.resume_sign_in_wanted(),
             "promotion": self.promotion_needed().map(|(from, to)| json!({ "from": from, "to": to })),
             "canDone": g.is_over() || play.released.is_some() || play.error == Some(LiveError::Unsupported),
         })

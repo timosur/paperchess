@@ -155,6 +155,15 @@ impl Controller {
         }
     }
 
+    /// A locked game waits for a new sign-in and the user is not signed in: `Sign in again` is
+    /// offered on the game and the seek screens (also after `Cancel` on the sign-in screen).
+    pub(super) fn resume_sign_in_wanted(&self) -> bool {
+        self.lock
+            .as_ref()
+            .is_some_and(|l| l.resume == Resume::SignIn)
+            && !self.flow.is_signed_in()
+    }
+
     /// The text of the screen of a locked game that is not on yet.
     pub(super) fn resume_text(&self) -> &'static str {
         match self.lock.as_ref().map(|l| l.resume) {

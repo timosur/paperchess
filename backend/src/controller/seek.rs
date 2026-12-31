@@ -903,7 +903,7 @@ impl Controller {
             "label": pick.filter(|_| waiting).map(|p| p.control.label),
             "rated": pick.is_some_and(|p| p.rated),
             "back": matches!(self.seek.step, Step::Choosing),
-            "signInAgain": self.seek.sign_in_again && !self.flow.is_signed_in(),
+            "signInAgain": (self.seek.sign_in_again && !self.flow.is_signed_in()) || self.resume_sign_in_wanted(),
         })
     }
 }

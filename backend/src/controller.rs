@@ -1918,6 +1918,9 @@ impl Controller {
                 Screen::SignIn => self.flow.sign_in_state(),
                 Screen::Seek => self.seek_state(),
                 Screen::Game if self.play_active() => self.play_lichess_state(),
+                Screen::Game if self.resume_sign_in_wanted() => {
+                    json!({ "info": self.status_text(), "signInAgain": true, "canDone": false })
+                }
                 _ => Value::Null,
             },
         );
