@@ -7,6 +7,8 @@
 pub mod builder;
 pub mod bundled;
 pub mod check;
+pub mod maker;
+pub mod mine;
 pub mod model;
 pub mod progress;
 pub mod select;
