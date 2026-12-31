@@ -192,31 +192,28 @@ pub enum AttemptEvent {
 pub struct Attempt {
     failed: bool,
     done: bool,
-    written_failed: bool,
 }
 
 impl Attempt {
     /// A wrong move or the second hint step: `Failed` the first time in this attempt (the
     /// caller writes at once), `Nothing` afterwards (already written).
     pub fn wrong(&mut self) -> AttemptEvent {
-        self.failed = true;
-        if !self.written_failed {
-            self.written_failed = true;
-            AttemptEvent::Failed
-        } else {
-            AttemptEvent::Nothing
+        // An attempt that has a result keeps it.
+        if self.failed || self.done {
+            return AttemptEvent::Nothing;
         }
+        self.failed = true;
+        AttemptEvent::Failed
     }
 
     /// The puzzle was completed: `Solved` when the attempt had no wrong move, else `Nothing`
     /// (the `f` stands; the status still says `Solved!`).
     pub fn complete(&mut self) -> AttemptEvent {
-        self.done = true;
-        if self.failed {
-            AttemptEvent::Nothing
-        } else {
-            AttemptEvent::Solved
+        if self.failed || self.done {
+            return AttemptEvent::Nothing;
         }
+        self.done = true;
+        AttemptEvent::Solved
     }
 
     /// `Try again`: the same attempt, so the record stays.
@@ -228,7 +225,9 @@ impl Attempt {
 /// Rename a damaged file to `<name>.damaged`, once: when the target already exists the
 /// damaged file is removed instead, so it is never renamed twice and never read again.
 fn rename_damaged(path: &Path) {
-    let damaged = path.with_extension("damaged");
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".damaged");
+    let damaged = PathBuf::from(name);
     if damaged.exists() {
         let _ = std::fs::remove_file(path);
     } else {

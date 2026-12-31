@@ -41,6 +41,7 @@ Rectangle {
     readonly property var evaluation: mistakesMode && analysisInfo !== null ? analysisInfo.evaluation : null
     // `Mistakes` where there is something to list, `Stop` while it runs, else `Analyse`.
     readonly property string analysisButton: analysisKindOf(gameState)
+    readonly property bool marksToo: marksTooOf(gameState)
     // `Previous` and `Next` go from the mark opened last; they are inactive at the ends.
     readonly property int markIndex: analysisInfo !== null && analysisInfo.markIndex !== null ? analysisInfo.markIndex : -1
     readonly property int markCount: gameState !== null && gameState.marks ? gameState.marks.length : 0
@@ -88,6 +89,13 @@ Rectangle {
         return a.state === "done" ? "mistakes" : "analyse";
     }
 
+    // The result is complete but the puzzles of the game are still to be made: the row has
+    // `Mistakes` and `Analyse`.
+    function marksTooOf(s: var): bool {
+        const a = s !== null && s.analysis ? s.analysis : null;
+        return a !== null && analysisKindOf(s) === "analyse" && a.total > 0 && a.done >= a.total;
+    }
+
     // What the row of buttons shows, as text: the row is redrawn when it changes.
     function buttonsKeyOf(s: var): string {
         if (s === null || !s.view)
@@ -101,7 +109,7 @@ Rectangle {
             return "mistakes:" + (i > 0) + ":" + (i >= 0 && i < n - 1);
         }
         const kind = analysisKindOf(s);
-        return "archive:" + kind + ":" + (kind !== "analyse" || (a !== null && a.canStart === true && s.moves.length > 0));
+        return "archive:" + kind + (marksTooOf(s) ? "+marks" : "") + ":" + (kind !== "analyse" || (a !== null && a.canStart === true && s.moves.length > 0));
     }
 
     function arrowsKeyOf(s: var): string {
@@ -349,12 +357,12 @@ Rectangle {
 
         objectName: "stepButtons"
         visible: screen.view !== null && !screen.mistakesMode
-        // An archived game has seven buttons of 200 px, centred; the look at the running game six
-        // that share the row.
-        readonly property real buttonWidth: screen.mode === "archive" ? 200 : screen.width / 6
-        x: screen.mode === "archive" ? (screen.width - 7 * buttonWidth) / 2 : 0
+        // An archived game has seven buttons of 200 px, centred (eight of 175 px when `Mistakes`
+        // and `Analyse` are both there); the look at the running game six that share the row.
+        readonly property real buttonWidth: screen.mode === "archive" ? (screen.marksToo ? 175 : 200) : screen.width / 6
+        x: screen.mode === "archive" ? (screen.width - 1400) / 2 : 0
         y: screen.headerHeight + screen.boardSize
-        width: screen.mode === "archive" ? 7 * buttonWidth : screen.width
+        width: screen.mode === "archive" ? 1400 : screen.width
         height: screen.buttonRowHeight
 
         ScreenButton {
@@ -426,6 +434,18 @@ Rectangle {
             label: Texts.buttonFlip
             onClicked: screen.send({
                     "cmd": "flip"
+                })
+        }
+
+        // The list of the marked moves, next to `Analyse` while the puzzles are still to be made.
+        ScreenButton {
+            objectName: "step-mistakes"
+            visible: screen.mode === "archive" && screen.marksToo
+            width: visible ? stepButtons.buttonWidth : 0
+            height: stepButtons.height
+            label: Texts.analysisMistakes
+            onClicked: screen.send({
+                    "cmd": "marksList"
                 })
         }
 

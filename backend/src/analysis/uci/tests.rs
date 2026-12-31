@@ -483,3 +483,18 @@ fn a_one_line_collector_never_keeps_a_second_line() {
     c.offer(b"info depth 12 multipv 2 score cp -20 pv d2d4");
     assert_eq!(c.finish_lines().1, None);
 }
+
+#[test]
+fn a_search_cut_in_the_middle_of_a_depth_uses_the_last_full_depth() {
+    let lines: Vec<String> = [
+        "info depth 11 multipv 1 score cp 300 pv e2e4",
+        "info depth 11 multipv 2 score cp -20 pv d2d4",
+        "info depth 12 multipv 1 score cp 310 pv e2e4",
+        "info depth 11 multipv 2 score cp -20 pv d2d4",
+    ]
+    .map(String::from)
+    .to_vec();
+    let (first, second) = collect_two(&lines);
+    assert_eq!(first.unwrap().depth, 11);
+    assert_eq!(second.unwrap().depth, 11);
+}

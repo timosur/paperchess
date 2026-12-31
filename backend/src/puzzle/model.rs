@@ -7,7 +7,7 @@
 
 use shakmaty::fen::Fen;
 use shakmaty::uci::UciMove;
-use shakmaty::{CastlingMode, Chess, Move, Position, Role, Square};
+use shakmaty::{CastlingMode, Chess, Move, Position, Square};
 
 /// The longest solution: 60 half-moves (30 of the user's) is more than any puzzle.
 pub const MAX_MOVES: usize = 60;
@@ -200,7 +200,7 @@ pub fn parse_move_strict(uci: &str) -> Option<()> {
     if b.len() != 4 && b.len() != 5 {
         return None;
     }
-    if !(b[0].is_ascii_lowercase() && b[2].is_ascii_lowercase()) {
+    if !((b'a'..=b'h').contains(&b[0]) && (b'a'..=b'h').contains(&b[2])) {
         return None;
     }
     if !matches!(b[1], b'1'..=b'8') || !matches!(b[3], b'1'..=b'8') {
@@ -210,23 +210,6 @@ pub fn parse_move_strict(uci: &str) -> Option<()> {
         return None;
     }
     Some(())
-}
-
-/// The square a string names (`e2`), or `None`.
-pub fn parse_square(s: &str) -> Option<Square> {
-    let b = s.as_bytes();
-    if b.len() != 2 {
-        return None;
-    }
-    if !(b[0].is_ascii_lowercase() && matches!(b[1], b'1'..=b'8')) {
-        return None;
-    }
-    s.parse().ok()
-}
-
-/// Does a move promote to `role`? (Used by the checker and the hint.)
-pub fn promotes_to(mv: &Move, role: Role) -> bool {
-    mv.promotion() == Some(role)
 }
 
 #[cfg(test)]
