@@ -691,6 +691,22 @@ fn a_refused_board_move_takes_the_game_back_and_says_to_move_the_pieces_back() {
     assert_eq!(rig.moves_sent().len(), 1);
 }
 
+/// lichess-board: Lichess refuses a board move
+#[test]
+fn the_ask_to_move_the_pieces_back_goes_when_the_board_shows_the_game_again() {
+    let rig = Rig::new("refused-back");
+    rig.fake.on("POST", &move_path("e2e4"), Reply::status(400));
+    let (mut c, dev) = game_with_board(&rig, "");
+    let after = pos(E4).board().clone();
+    settle(&mut c, &dev, &after);
+    until(&mut c, "the refusal", |c| {
+        status(c) == texts::MOVE_REFUSED_BOARD
+    });
+    // The pieces are put back: the text goes and the prompt of the move is shown.
+    sync(&mut c, &dev, pos("").board());
+    assert_eq!(status(&c), texts::YOUR_MOVE_ON_BOARD);
+}
+
 // ---- lichess-board: the opponent's move ----
 
 /// A game after White's `g1f3` with the board showing it; Bob then plays `b8c6`.

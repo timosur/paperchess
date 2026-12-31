@@ -1163,8 +1163,15 @@ impl Controller {
             return text;
         }
         match play.notice {
-            Some(Notice::Refused) if self.board.phase() == crate::board::link::Phase::Connected => {
-                return texts::MOVE_REFUSED_BOARD.to_string()
+            // With a board, the text asks for the pieces back, and goes once the board shows the
+            // game again.
+            Some(Notice::Refused)
+                if self.board.phase() == crate::board::link::Phase::Connected
+                    && self.lichess_board.is_some() =>
+            {
+                if !self.users_turn_on_the_lichess_board() {
+                    return texts::MOVE_REFUSED_BOARD.to_string();
+                }
             }
             Some(Notice::Refused) => return texts::MOVE_REFUSED.to_string(),
             Some(Notice::NotPlayed) => return texts::MOVE_NOT_PLAYED.to_string(),
