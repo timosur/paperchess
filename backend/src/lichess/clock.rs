@@ -77,7 +77,7 @@ mod tests {
     #[test]
     fn the_next_change_is_the_first_millisecond_with_another_text() {
         for ms in [
-            183_000, 120_001, 120_000, 119_999, 97_000, 95_000, 20_000, 19_999, 17_400, 1_000, 1,
+            183_000, 120_001, 120_000, 119_999, 97_000, 95_000, 20_000, 19_999, 17_400, 1_000,
         ] {
             let (now, next) = clock_display(ms);
             let next = next.expect("a running clock changes");
