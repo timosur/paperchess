@@ -40,6 +40,8 @@ function state(overrides) {
         "marks": [],
         "mark": null,
         "marksView": null,
+        "export": null,
+        "exportAvailable": false,
         "promotionCorrection": null
     };
     for (var k in overrides)

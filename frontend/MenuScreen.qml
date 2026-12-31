@@ -20,6 +20,7 @@ Rectangle {
     readonly property bool inProgress: ready && gameState.gameInProgress === true
     readonly property bool hasGame: inProgress || gameOver
     readonly property string boardState: ready && gameState.board ? gameState.board : "disconnected"
+    readonly property bool exportAvailable: ready && gameState.exportAvailable === true
     readonly property bool boardChosen: boardState !== "disconnected"
     readonly property bool boardAvailable: ready && gameState.boardAvailable === true
 
@@ -95,7 +96,7 @@ Rectangle {
         objectName: "menu-recent"
         x: 72
         y: 410
-        width: 1260
+        width: 900
         height: 110
         active: menu.ready
         label: Texts.menuRecent + (menu.ready && !menu.gameState.recentUnreadable ? "\n" + Texts.recentCountLine(menu.gameState.recentCount) : "")
@@ -149,6 +150,21 @@ Rectangle {
                     "cmd": "connectBoard"
                 });
         }
+    }
+
+    // The export of the game, beside the archive; its place stays empty without a game.
+    ScreenButton {
+        objectName: "menu-export"
+        visible: menu.hasGame && menu.exportAvailable
+        x: 992
+        y: 410
+        width: 340
+        height: 110
+        active: menu.ready
+        label: Texts.menuExport
+        onClicked: menu.send({
+                "cmd": "exportOpen"
+            })
     }
 
     // The puzzles; inactive, with the reason, while a Lichess game is open.

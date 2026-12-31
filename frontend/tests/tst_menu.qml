@@ -563,7 +563,7 @@ TestCase {
         for (const state of [H.state(playing), H.state({})]) {
             const menu = makeMenu(state);
             const b = H.find(menu, "menu-recent");
-            compare([b.x, b.y, b.width, b.height], [72, 410, 1260, 110]);
+            compare([b.x, b.y, b.width, b.height], [72, 410, 900, 110]);
             const cont = H.find(menu, "menu-continue");
             verify(cont.y + cont.height <= b.y);
             verify(b.y + b.height <= H.find(menu, "menuHeadingPlayOn").y);

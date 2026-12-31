@@ -53,15 +53,27 @@ Rectangle {
     // looking opens the panel on `End`; one that was over before the look does not). It is
     // decided from the state message itself, because `gameOver` and `view` change together.
     property bool lastOver: false
+    // The export screen was opened from the panel: `Back` shows the panel again.
+    property bool panelWasOpen: false
+    property bool exportSeen: false
     function updatePanel(): void {
         const s = gameState;
+        if (s !== null && s.screen === "export")
+            exportSeen = true;
+        else if (s !== null && s.screen !== "offline") {
+            panelWasOpen = false;
+            exportSeen = false;
+        }
         const over = s !== null && s.gameOver === true;
         const looking = s !== null && !!s.view;
         const onGame = s !== null && s.screen === "offline" && !looking;
         if (!onGame || !over)
             gameOverPanel.visible = false;
-        else if (!lastOver)
+        else if (!lastOver || (panelWasOpen && exportSeen)) {
             gameOverPanel.visible = true;
+            panelWasOpen = false;
+            exportSeen = false;
+        }
         if (!looking)
             lastOver = over;
     }
@@ -644,6 +656,7 @@ Rectangle {
         width: screen.boardSize
         height: screen.boardSize
         result: screen.gameState && screen.gameState.status ? screen.gameState.status : ""
+        exportAvailable: screen.gameState !== null && screen.gameState.exportAvailable === true
         onRematch: {
             visible = false;
             screen.send({
@@ -653,6 +666,13 @@ Rectangle {
             });
         }
         onLookAtBoard: visible = false
+        onExportGame: {
+            // Back from the export shows the panel again.
+            screen.panelWasOpen = true;
+            screen.send({
+                "cmd": "exportOpen"
+            });
+        }
         onMenu: {
             visible = false;
             screen.send({
