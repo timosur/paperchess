@@ -41,7 +41,7 @@ These are the offline facts of PAPER-20 that only the tablet can show. Their res
 
 - [x] 6.1 `README.md` (changed only here, because it describes only what is built): describe the export (what it writes, where, how to import it); add the export folder to the data-folder description; keep the section on the idea as is. **The `no network at runtime` line stays as it is: nothing is sent.**
 - [x] 6.2 `THIRD_PARTY.md`: note that the piece pictures appear in exports (in `scripts/package.sh`, which writes `THIRD_PARTY.md`).
-- [ ] 6.3 `make check` passes with no warning, and `make package` builds both folders.
+- [x] 6.3 `make check` passes with no warning, and `make package` builds both folders.
 
 ## 7. Manual checks
 
