@@ -163,3 +163,19 @@ fn a_damaged_line_near_the_top_is_skipped_too() {
     let b = Bundled::from_bytes(&file(&rows));
     assert_eq!(b.map(|b| b.rows.len()), Ok(400));
 }
+
+#[test]
+fn the_file_is_found_next_to_the_backend_folder_of_the_package() {
+    let dir = std::env::temp_dir().join(format!("paperchess-pzpath-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let backend = dir.join("backend");
+    std::fs::create_dir_all(&backend).unwrap();
+    assert_eq!(packaged_file(&backend), None);
+    std::fs::create_dir_all(dir.join("puzzles")).unwrap();
+    std::fs::write(dir.join("puzzles/bundled.tsv"), file(&[GOOD_ROW])).unwrap();
+    assert_eq!(
+        packaged_file(&backend),
+        Some(dir.join("puzzles/bundled.tsv"))
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
