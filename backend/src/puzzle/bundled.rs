@@ -228,12 +228,15 @@ pub fn default_path() -> PathBuf {
         .unwrap_or_else(|| {
             std::env::current_exe()
                 .ok()
-                .and_then(|exe| {
-                    let p = exe.parent()?.parent()?.join("puzzles").join("bundled.tsv");
-                    p.is_file().then_some(p)
-                })
+                .and_then(|exe| packaged_file(exe.parent()?))
                 .unwrap_or_else(|| PathBuf::from("puzzles/bundled.tsv"))
         })
+}
+
+/// The package's puzzle file for a backend binary in `backend_dir`, when it is there.
+fn packaged_file(backend_dir: &std::path::Path) -> Option<PathBuf> {
+    let file = backend_dir.parent()?.join("puzzles").join("bundled.tsv");
+    file.is_file().then_some(file)
 }
 
 #[cfg(test)]
