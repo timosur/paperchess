@@ -1276,8 +1276,12 @@ impl Controller {
             }
             match event {
                 // The streams belong to the seek and the game.
-                NetEvent::Stream { kind, event, .. } => {
-                    self.on_stream(kind, event);
+                NetEvent::Stream { kind, event, gen } => {
+                    // `drain` checked the generation once for the whole batch: an event of a stream
+                    // that an earlier event of the batch stopped is dropped here.
+                    if self.net.as_ref().and_then(|n| n.current_gen(kind)) == Some(gen) {
+                        self.on_stream(kind, event);
+                    }
                     continue;
                 }
                 NetEvent::Response { id, result } if self.on_seek_response(id, &result) => {

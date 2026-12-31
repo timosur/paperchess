@@ -1094,3 +1094,36 @@ fn the_judgement_after_a_400_waits_three_seconds() {
     assert_eq!(c.state()["lichess"]["pending"], false, "3.1 s: judged");
     assert_eq!(status(&c), "Lichess did not accept your move.");
 }
+
+// ---- events of a stream that an earlier event of the same batch stopped ----
+
+#[test]
+fn three_bad_states_in_one_batch_do_not_give_the_game_up_at_once() {
+    let rig = Rig::new("batch-bad");
+    let mut c = started(&rig);
+    for _ in 0..3 {
+        inject(&c, StreamEvent::Line(state_line("e2e5", 600_000, 600_000)));
+    }
+    drop(c.poll_net());
+    // The first one restarted the stream; the other two belonged to the old one.
+    assert_eq!(status(&c), "No connection to Lichess. Reconnecting…");
+    until(&mut c, "a new stream", |_| {
+        rig.fake.requests_for(&stream_path()).len() >= 2
+    });
+}
+
+#[test]
+fn a_game_full_after_a_wrong_one_in_the_same_batch_is_not_taken_from_the_stopped_stream() {
+    let rig = Rig::new("batch-full");
+    let mut c = started(&rig);
+    let mut wrong = full("", 600_000, 600_000);
+    wrong["id"] = json!("zzzzzzzz");
+    inject(&c, StreamEvent::Line(wrong));
+    inject(&c, StreamEvent::Line(full("", 600_000, 600_000)));
+    drop(c.poll_net());
+    assert_eq!(status(&c), "No connection to Lichess. Reconnecting…");
+    assert!(legal(&c).is_empty());
+    until(&mut c, "a new stream", |_| {
+        rig.fake.requests_for(&stream_path()).len() >= 2
+    });
+}
