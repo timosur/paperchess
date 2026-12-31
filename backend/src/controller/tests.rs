@@ -4392,14 +4392,19 @@ mod export_screen {
         let _ = AFTER_E4;
     }
 
-    // Spec scenario "Not during a Lichess game"
     #[test]
     fn no_export_command_works_on_the_lichess_screens_or_starts_anything() {
         let dir = Dir::new();
         let mut c = start(&dir);
         c.game = long_game();
+        c.begin_lock(crate::lichess::marker::Marker::seeking(
+            10,
+            5,
+            false,
+            1_800_000_000,
+        ))
+        .expect("a marker");
         for screen in [Screen::Seek, Screen::Game] {
-            set_lichess_lock(&mut c, true);
             c.screen = screen;
             for kind in ["gamePdf", "gamePgn", "positionPdf", "puzzlePdf"] {
                 cmd(&mut c, json!({"cmd": "exportOpen"}));
@@ -4412,19 +4417,32 @@ mod export_screen {
         assert!(files_in(&dir).is_empty());
     }
 
+    // Spec scenario "Not during a Lichess game"
     #[test]
     fn export_is_refused_while_a_lichess_game_is_open() {
         let dir = Dir::new();
         let mut c = start(&dir);
         c.game = long_game();
-        set_lichess_lock(&mut c, true);
+        c.begin_lock(crate::lichess::marker::Marker::seeking(
+            10,
+            5,
+            false,
+            1_800_000_000,
+        ))
+        .expect("a marker");
         assert_eq!(c.state()["exportAvailable"], false);
         open(&mut c);
         assert_eq!(c.state()["screen"], "menu");
         // Even on the screen, the commands are refused once a Lichess game opens.
-        set_lichess_lock(&mut c, false);
+        c.release_lock();
         open(&mut c);
-        set_lichess_lock(&mut c, true);
+        c.begin_lock(crate::lichess::marker::Marker::seeking(
+            10,
+            5,
+            false,
+            1_800_000_000,
+        ))
+        .expect("a marker");
         export(&mut c, "gamePdf");
         assert!(files_in(&dir).is_empty());
         assert_eq!(c.state()["export"]["text"], "");
@@ -4977,7 +4995,13 @@ mod export_plugins {
         let dir = Dir::new();
         let entry = archived(&dir);
         let mut c = viewer(&dir, &entry);
-        set_lichess_lock(&mut c, true);
+        c.begin_lock(crate::lichess::marker::Marker::seeking(
+            10,
+            5,
+            false,
+            1_800_000_000,
+        ))
+        .expect("a marker");
         assert_eq!(c.state()["exportAvailable"], false);
         cmd(&mut c, json!({"cmd": "exportOpen"}));
         assert_eq!(c.state()["screen"], "review");
@@ -5102,13 +5126,4 @@ fn a_seek_screen_whose_marker_write_fails_after_the_rename_leaves_no_marker_file
         "no marker file without a lock"
     );
     assert_eq!(c.state()["notice"], texts::GAME_NOT_STARTED);
-}
-
-/// A locking marker of a Lichess game is open (or not): the Lichess mode of the controller.
-fn set_lichess_lock(c: &mut Controller, on: bool) {
-    c.lock = on.then(|| {
-        let marker = crate::lichess::marker::Marker::game("abcd1234", 600, 0, false, 1);
-        let clock = crate::lichess::marker::LockClock::from_marker(&marker);
-        super::lock::Lock::new(marker, clock, std::time::Instant::now())
-    });
 }

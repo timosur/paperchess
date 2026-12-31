@@ -477,9 +477,9 @@ function sanitize(value) {
         "marks": marksOf(value.marks),
         "mark": mark(value.mark),
         "marksView": shownMarks,
-        "export": shownExport,
-        "exportAvailable": value.exportAvailable === true,
         "promotionCorrection": correction(value.promotionCorrection),
-        "lichess": lichess(value.lichess)
+        "lichess": lichess(value.lichess),
+        "export": shownExport,
+        "exportAvailable": value.exportAvailable === true
     };
 }

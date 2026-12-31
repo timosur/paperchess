@@ -28,8 +28,8 @@ Rectangle {
         "opening",
         "puzzles",
         "localPuzzle",
-        "export",
-        "game"
+        "game",
+        "export"
     ].indexOf(gameState.screen) < 0
     readonly property bool gameOver: ready && gameState.gameOver === true
     readonly property bool inProgress: ready && gameState.gameInProgress === true
