@@ -1390,6 +1390,10 @@ fn resign_sends_the_request_and_the_state_with_the_status_ends_the_game() {
     assert_eq!(lichess(&c)["canResign"], true);
     send(&mut c, json!({"cmd":"resign"}));
     until(&mut c, "the request", |_| posts(&rig, "resign") == 1);
+    assert!(
+        rig.marker().is_some(),
+        "the request alone does not end the game"
+    );
     inject_line(&mut c, ended("e2e4 e7e5", "resign", Some("black")));
     assert_eq!(status(&c), "You resigned — Bob wins.");
     assert!(rig.marker().is_none(), "the game is over: the marker goes");
@@ -1427,6 +1431,40 @@ fn the_user_declines_a_draw_and_the_offer_buttons_go() {
     until(&mut c, "the request", |_| posts(&rig, "draw/no") == 1);
     assert_eq!(lichess(&c)["opponentOffersDraw"], false);
     assert_eq!(posts(&rig, "draw/yes"), 0);
+}
+
+#[test]
+fn a_400_to_a_decline_shows_the_opponents_offer_again() {
+    let rig = Rig::new("decline-400");
+    rig.fake
+        .on("POST", &act_path("draw/no"), Reply::status(400));
+    let mut c = started(&rig);
+    let mut offer = state_line("", 600_000, 600_000);
+    offer["bdraw"] = json!(true);
+    inject_line(&mut c, offer);
+    send(&mut c, json!({"cmd":"drawDecline"}));
+    until(&mut c, "the refusal", |_| posts(&rig, "draw/no") == 1);
+    until(&mut c, "the offer again", |c| {
+        lichess(c)["opponentOffersDraw"] == true
+    });
+}
+
+#[test]
+fn a_new_offer_after_a_decline_is_shown() {
+    let rig = Rig::new("decline-new");
+    rig.fake
+        .on("POST", &act_path("draw/no"), Reply::json(r#"{"ok":true}"#));
+    let mut c = started(&rig);
+    let mut offer = state_line("", 600_000, 600_000);
+    offer["bdraw"] = json!(true);
+    inject_line(&mut c, offer.clone());
+    send(&mut c, json!({"cmd":"drawDecline"}));
+    until(&mut c, "the request", |_| posts(&rig, "draw/no") == 1);
+    assert_eq!(lichess(&c)["opponentOffersDraw"], false);
+    inject_line(&mut c, state_line("", 600_000, 600_000));
+    inject_line(&mut c, offer);
+    assert_eq!(lichess(&c)["opponentOffersDraw"], true);
+    assert_eq!(lichess(&c)["info"], "Bob offers a draw.");
 }
 
 #[test]
@@ -1472,10 +1510,38 @@ fn abort_is_offered_instead_of_resign_before_two_plies_and_ends_the_game() {
     assert_eq!(lichess(&c)["canResign"], false);
     send(&mut c, json!({"cmd":"abort"}));
     until(&mut c, "the request", |_| posts(&rig, "abort") == 1);
+    assert!(
+        rig.marker().is_some(),
+        "the request alone does not end the game"
+    );
     inject_line(&mut c, ended("e2e4", "aborted", None));
     assert_eq!(status(&c), "The game was aborted.");
     assert_eq!(lichess(&c)["canAbort"], false);
     assert!(rig.marker().is_none());
+}
+
+#[test]
+fn abort_is_gone_and_resign_is_there_at_exactly_two_plies() {
+    let rig = Rig::new("two-plies");
+    let mut c = started(&rig);
+    inject_line(&mut c, full("e2e4 e7e5", 600_000, 600_000));
+    assert_eq!(lichess(&c)["canAbort"], false);
+    assert_eq!(lichess(&c)["canResign"], true);
+}
+
+#[test]
+fn a_reconnect_whose_game_full_is_over_deletes_the_marker() {
+    let rig = Rig::new("reconnect-over");
+    let mut c = started(&rig);
+    assert!(rig.marker().is_some());
+    inject(&c, StreamEvent::Closed);
+    drop(c.poll_net());
+    let mut over = full("e2e4", 600_000, 600_000);
+    over["state"]["status"] = json!("resign");
+    over["state"]["winner"] = json!("black");
+    inject_line(&mut c, over);
+    assert!(rig.marker().is_none());
+    assert_eq!(lichess(&c)["canDone"], true);
 }
 
 #[test]
