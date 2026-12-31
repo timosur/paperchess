@@ -883,3 +883,41 @@ fn after_a_reconnect_the_user_may_not_move_before_the_game_full_has_come() {
     inject_line(&mut c, full("", 600_000, 600_000));
     assert_eq!(legal(&c).len(), 20);
 }
+
+// ---- hostile lines ----
+
+#[test]
+fn a_good_game_full_followed_by_an_illegal_state_in_a_loop_stays_bounded_and_ends_unreadable() {
+    let rig = Rig::new("loop");
+    let mut c = started(&rig);
+    for _ in 0..6 {
+        if status(&c) == "Lichess sent a game the app cannot read." {
+            break;
+        }
+        until(&mut c, "the stream", |c| {
+            c.net()
+                .is_some_and(|n| n.current_gen(StreamKind::Game).is_some())
+        });
+        inject_line(&mut c, full("", 600_000, 600_000));
+        inject_line(&mut c, state_line("e2e5", 600_000, 600_000));
+    }
+    assert_eq!(status(&c), "Lichess sent a game the app cannot read.");
+    assert!(
+        rig.fake.requests_for(&stream_path()).len() <= 4,
+        "{} stream requests",
+        rig.fake.requests_for(&stream_path()).len()
+    );
+}
+
+#[test]
+fn a_game_full_that_does_not_fit_the_wire_restarts_the_stream_and_says_so() {
+    let rig = Rig::new("nullmoves");
+    let mut c = in_game(&rig);
+    let mut line = full("", 600_000, 600_000);
+    line["state"]["moves"] = Value::Null;
+    inject_line(&mut c, line);
+    assert_eq!(status(&c), "No connection to Lichess. Reconnecting…");
+    until(&mut c, "a new stream", |_| {
+        rig.fake.requests_for(&stream_path()).len() >= 2
+    });
+}

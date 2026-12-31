@@ -281,6 +281,9 @@ impl Controller {
                 }
             }
             Ok(GameEvent::Other) => {}
+            Err(_) if matches!(line["type"].as_str(), Some("gameFull" | "gameState")) => {
+                self.bad_message(now);
+            }
             Err(_) => eprintln!("paperchess: ignored a game line that is not valid"),
         }
     }
@@ -307,7 +310,6 @@ impl Controller {
                 if self.play.game.as_ref().map(LiveGame::plies) != Some(game.plies()) {
                     self.play.notice = None;
                 }
-                self.play.bad = 0;
                 self.play.error = None;
                 self.play.game = Some(game);
                 self.play.connected = true;
@@ -376,9 +378,10 @@ impl Controller {
         }
         if let Some(net) = self.net.as_mut() {
             net.stop_stream(StreamKind::Game);
-            net.backoff(StreamKind::Game).retry_now(now);
+            net.schedule_retry(StreamKind::Game, now);
         }
         self.play.connected = false;
+        self.play.failed_once = true;
     }
 
     /// No more attempts: the text is on the screen.
