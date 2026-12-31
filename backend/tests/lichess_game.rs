@@ -940,3 +940,19 @@ fn a_401_to_another_request_during_a_live_game_shows_the_sign_in_again_state() {
     assert!(rig.marker().is_some(), "the game's marker stays");
     assert_eq!(c.state()["screen"], "game");
 }
+
+#[test]
+fn the_not_played_text_goes_when_a_later_state_changes_the_moves() {
+    let rig = Rig::new("not-played-goes");
+    rig.fake
+        .on("POST", &move_path("e2e4"), Reply::json(r#"{"ok":true}"#));
+    let mut c = started(&rig);
+    tap(&mut c, "e2", "e4");
+    until(&mut c, "the move request", |_| rig.moves_sent().len() == 1);
+    run_for(&mut c, 200);
+    // The server says it does not have the accepted move.
+    inject_line(&mut c, full("", 600_000, 600_000));
+    assert_eq!(status(&c), "Your move was not played.");
+    inject_line(&mut c, state_line("d2d4", 600_000, 600_000));
+    assert_ne!(status(&c), "Your move was not played.");
+}

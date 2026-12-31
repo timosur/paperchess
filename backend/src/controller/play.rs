@@ -337,7 +337,7 @@ impl Controller {
         let changed_plies = game.plies() != plies;
         self.play.bad = 0;
         self.play.slept_base = self.play.slept();
-        if changed_plies && self.play.notice == Some(Notice::Refused) {
+        if changed_plies {
             self.play.notice = None;
         }
         self.resolve_pending(false, now);
