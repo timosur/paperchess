@@ -1036,7 +1036,8 @@ mod lichess {
     fn a_game_needs_eight_reports_and_700_ms_and_offline_stays_at_three() {
         assert_eq!(Params::LICHESS.stable_reports, 8);
         assert_eq!(Params::LICHESS.min_hold, Some(Duration::from_millis(700)));
-        assert!(!Params::LICHESS.default_queen);
+        let lichess = Params::LICHESS;
+        assert!(!lichess.default_queen);
         assert_eq!(Params::OFFLINE.stable_reports, 3);
         assert_eq!(Params::OFFLINE.min_hold, None);
         let t = Instant::now() + Duration::from_secs(5);

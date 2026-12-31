@@ -368,7 +368,6 @@ pub fn status_text(status: &BoardStatus) -> Option<String> {
         BoardStatus::Mismatch(squares) => Some(crate::texts::board_differs(squares)),
         BoardStatus::PromotionNeeded { .. } => Some(crate::texts::PROMOTION_PROMPT.to_string()),
         BoardStatus::Synced | BoardStatus::Settling => None,
-        BoardStatus::Settling => None,
     }
 }
 
