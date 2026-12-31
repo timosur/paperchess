@@ -76,7 +76,9 @@ Item {
     }
 
     onFenChanged: selected = ""
-    onLegalMovesChanged: selected = ""
+    // The backend sends a new array with every state (a clock tick too): what counts is what is in it.
+    readonly property string legalKey: legalMoves.join(" ")
+    onLegalKeyChanged: selected = ""
 
     Repeater {
         model: 64

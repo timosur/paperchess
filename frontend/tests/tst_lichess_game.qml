@@ -661,6 +661,83 @@ TestCase {
         }
     }
 
+    // The real Backend makes new arrays with every message, so a clock tick looks like a change of
+    // `legalMoves` to a binding that compares identity (the FakeBackend keeps the same array).
+    function realScreen(info, overrides) {
+        const backend = createTemporaryObject(backendComponent, testCase);
+        const loader = backend.children[0];
+        loader.messageReceived(2, JSON.stringify(H.gameState(info || {}, overrides)));
+        const screen = createTemporaryObject(screenComponent, testCase, {
+                "backend": backend
+            });
+        verify(screen !== null);
+        return [screen, loader];
+    }
+
+    function tick(loader, info, overrides) {
+        loader.messageReceived(2, JSON.stringify(H.gameState(info, overrides)));
+    }
+
+    function test_a_clock_tick_keeps_the_selected_piece() {
+        const [screen, loader] = realScreen();
+        const board = H.find(screen, "gameBoard");
+        mouseClick(H.find(screen, "square-e2"));
+        compare(board.selected, "e2");
+        tick(loader, {
+                "clocks": {
+                    "opponent": "9 min",
+                    "own": "9 min 59 s"
+                }
+            });
+        compare(board.selected, "e2");
+        // A change of what may be played does clear it.
+        tick(loader, {}, {
+                "legalMoves": ["g1f3"]
+            });
+        compare(board.selected, "");
+    }
+
+    function test_a_clock_tick_keeps_the_picker_that_was_opened_by_touch() {
+        const [screen, loader] = realScreen();
+        const picker = H.find(screen, "gamePromotionPicker");
+        H.find(screen, "gameBoard").promotionNeeded("e7", "e8");
+        verify(picker.visible);
+        tick(loader, {
+                "clocks": {
+                    "opponent": "9 min",
+                    "own": "9 min 58 s"
+                }
+            });
+        verify(picker.visible);
+    }
+
+    function test_the_picker_for_a_pawn_on_the_last_rank_opens_and_stays_through_a_clock_tick() {
+        const [screen, loader] = realScreen();
+        const picker = H.find(screen, "gamePromotionPicker");
+        verify(!picker.visible);
+        tick(loader, {
+                "promotion": {
+                    "from": "e7",
+                    "to": "e8"
+                }
+            });
+        verify(picker.visible, "opened by the state");
+        compare(picker.from, "e7");
+        tick(loader, {
+                "promotion": {
+                    "from": "e7",
+                    "to": "e8"
+                },
+                "clocks": {
+                    "opponent": "9 min",
+                    "own": "9 min 57 s"
+                }
+            });
+        verify(picker.visible, "kept by a clock tick");
+        tick(loader, {});
+        verify(!picker.visible, "closed when the pawn is gone");
+    }
+
     function test_main_shows_the_game_screen_for_the_game_screen_only() {
         const main = createTemporaryObject(mainComponent, testCase);
         const game = H.find(main, "gameBoard");

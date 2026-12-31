@@ -221,7 +221,7 @@ Rectangle {
         marks: Board.marks(screen.gameState ? screen.gameState.lastMove : null, screen.gameState ? screen.gameState.check : null)
         legalMoves: screen.gameState && screen.gameState.legalMoves ? screen.gameState.legalMoves : []
         onFenChanged: promotionPicker.visible = false
-        onLegalMovesChanged: promotionPicker.visible = false
+        onLegalKeyChanged: promotionPicker.visible = false
         onMoveChosen: (from, to) => screen.send({
                 "cmd": "move",
                 "from": from,
