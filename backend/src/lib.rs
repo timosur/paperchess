@@ -1,5 +1,6 @@
 //! Backend of Paperchess: talks to the QML frontend through AppLoad.
 
+pub mod analysis;
 pub mod appload;
 pub mod archive;
 pub mod board;

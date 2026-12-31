@@ -12,6 +12,9 @@ Flickable {
     property var moves: []
     // The ply shown (1 is the first move), 0 for the start position, or -1 when none is marked.
     property int current: -1
+    // The plies (0 is the first move) of the user's marked moves: their SAN already has the symbol
+    // (`Qxf7??`), and they are bold, so the mark does not rest on colour alone.
+    property var marked: []
     readonly property int rowHeight: 46
 
     clip: true
@@ -43,6 +46,7 @@ Flickable {
     }
 
     onContentHeightChanged: showCurrent()
+    onHeightChanged: showCurrent()
     onCurrentChanged: showCurrent()
 
     Flow {
@@ -61,9 +65,40 @@ Flickable {
                 readonly property string number: (index + 1) + ". "
                 readonly property string white: root.moves[2 * index]
                 readonly property string black: root.moves[2 * index + 1] || ""
+                readonly property bool whiteMarked: root.marked.indexOf(2 * index) >= 0
+                readonly property bool blackMarked: root.marked.indexOf(2 * index + 1) >= 0
+                // What a bold word adds to the width of the plain one (the outline follows it).
+                readonly property real whiteExtra: whiteMarked ? boldWhite.advanceWidth - plainWhite.advanceWidth : 0
+                readonly property real blackExtra: blackMarked ? boldBlack.advanceWidth - plainBlack.advanceWidth : 0
 
                 width: root.width / 4
                 height: root.rowHeight
+
+                TextMetrics {
+                    id: plainWhite
+                    font: label.font
+                    text: pair.white
+                }
+
+                TextMetrics {
+                    id: boldWhite
+                    font.pixelSize: label.font.pixelSize
+                    font.bold: true
+                    text: pair.white
+                }
+
+                TextMetrics {
+                    id: plainBlack
+                    font: label.font
+                    text: pair.black
+                }
+
+                TextMetrics {
+                    id: boldBlack
+                    font.pixelSize: label.font.pixelSize
+                    font.bold: true
+                    text: pair.black
+                }
 
                 TextMetrics {
                     id: before
@@ -98,7 +133,8 @@ Flickable {
                     verticalAlignment: Text.AlignVCenter
                     font.pixelSize: 32
                     font.bold: pair.hasCurrent
-                    text: pair.number + pair.white + " " + pair.black
+                    textFormat: Text.StyledText
+                    text: pair.number + (pair.whiteMarked ? "<b>" + pair.white + "</b>" : pair.white) + " " + (pair.blackMarked ? "<b>" + pair.black + "</b>" : pair.black)
                 }
 
                 // The outline round the current move (the white or the black half of the pair).
@@ -106,9 +142,9 @@ Flickable {
                     objectName: "move-outline-" + (pair.index + 1)
                     readonly property bool isWhite: root.current === 2 * pair.index + 1
                     visible: pair.hasCurrent
-                    x: 16 + (isWhite ? before.advanceWidth : afterSpace.advanceWidth) - 4
+                    x: 16 + (isWhite ? before.advanceWidth : afterSpace.advanceWidth + pair.whiteExtra) - 4
                     y: 3
-                    width: (isWhite ? afterWhite.advanceWidth - before.advanceWidth : whole.advanceWidth - afterSpace.advanceWidth) + 8
+                    width: (isWhite ? afterWhite.advanceWidth - before.advanceWidth + pair.whiteExtra : whole.advanceWidth - afterSpace.advanceWidth + pair.blackExtra) + 8
                     height: pair.height - 6
                     color: "transparent"
                     border.width: 3

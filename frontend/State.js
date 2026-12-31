@@ -22,7 +22,7 @@ function strength(v) {
 
 var SQUARE = /^[a-h][1-8]$/;
 var UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
-var SAN = /^[A-Za-z0-9+#=\-]{1,12}$/;
+var SAN = /^[A-Za-z0-9+#=\-?!]{1,14}$/;
 var FEN = /^[1-8KQRBNPkqrbnp\/]{15,71} [wb] [KQkq\-A-Ha-h]{1,4} (-|[a-h][36]) [0-9]{1,4} [0-9]{1,5}$/;
 
 function isObject(v) {
@@ -104,7 +104,154 @@ function view(v) {
     var ply = count(v.ply, 0, MAX_PLIES, -1);
     if (kind === "" || plies < 0 || ply < 0 || ply > plies)
         return null;
-    return { "kind": kind, "ply": ply, "plies": plies };
+    // `mistakes` is the viewer at a list of marked moves; anything else is the plain viewer.
+    return { "kind": kind, "ply": ply, "plies": plies, "mode": kind === "archive" ? oneOf(v.mode, ["viewer", "mistakes"], "viewer") : "viewer" };
+}
+
+// The opening catalogue (opening-library design decision 6). A row without a good id, name or ECO
+// code is dropped.
+var OPENING_ID = /^[a-z0-9\-]{1,40}$/;
+var ECO = /^[A-E][0-9][0-9]$/;
+var MAX_OPENINGS = 14;
+var MAX_LINE = 24;
+
+function openingRows(v) {
+    var out = [];
+    if (!Array.isArray(v))
+        return out;
+    for (var i = 0; i < v.length && out.length < MAX_OPENINGS; i++) {
+        var r = v[i];
+        if (isObject(r) && typeof r.id === "string" && OPENING_ID.test(r.id) && typeof r.eco === "string" && ECO.test(r.eco) && text(r.name) !== "")
+            out.push({ "id": r.id, "name": text(r.name), "eco": r.eco, "side": oneOf(r.side, ["white", "black"], "white") });
+    }
+    return out;
+}
+
+// The opening on the detail screen: null when it is not a whole one (the screen then falls back).
+function opening(v) {
+    if (!isObject(v) || typeof v.id !== "string" || !OPENING_ID.test(v.id) || typeof v.eco !== "string" || !ECO.test(v.eco))
+        return null;
+    if (!Array.isArray(v.san) || v.san.length < 1 || v.san.length > MAX_LINE)
+        return null;
+    var san = list(v.san, MAX_LINE, SAN, "?");
+    var ply = count(v.ply, 0, san.length, -1);
+    if (ply < 0 || typeof v.fen !== "string" || !FEN.test(v.fen))
+        return null;
+    return {
+        "id": v.id,
+        "name": text(v.name),
+        "eco": v.eco,
+        "side": oneOf(v.side, ["white", "black"], "white"),
+        "san": san,
+        "ply": ply,
+        "fen": v.fen,
+        "mark": squarePair(v.mark),
+        "idea": text(v.idea)
+    };
+}
+
+// The analysis of the archived game on show (game-analysis design decision 7): null when there is
+// none. An unknown `state` is none; a count that is not a whole number is 0; a time that is not
+// one is null (no time shown).
+var ANALYSIS_STATES = ["none", "running", "partial", "done", "stopped", "failed"];
+var MARK_CLASSES = ["inaccuracy", "mistake", "blunder"];
+var MARK_SYMBOLS = ["?!", "?", "??"];
+var MAX_MARKS = 600;
+
+function analysis(v) {
+    if (!isObject(v))
+        return null;
+    var counts = isObject(v.counts) ? v.counts : {};
+    var evaluation = null;
+    if (isObject(v.evaluation) && typeof v.evaluation.percent === "number" && isFinite(v.evaluation.percent) && v.evaluation.percent >= 0 && v.evaluation.percent <= 100 && text(v.evaluation.text) !== "")
+        evaluation = { "text": text(v.evaluation.text), "percent": v.evaluation.percent };
+    var plies = [];
+    if (Array.isArray(v.markedPlies)) {
+        for (var i = 0; i < v.markedPlies.length && plies.length < MAX_MARKS; i++) {
+            if (count(v.markedPlies[i], 0, MAX_PLIES, -1) >= 0)
+                plies.push(v.markedPlies[i]);
+        }
+    }
+    return {
+        "state": oneOf(v.state, ANALYSIS_STATES, "none"),
+        "done": count(v.done, 0, MAX_PLIES + 1, 0),
+        "total": count(v.total, 0, MAX_PLIES + 1, 0),
+        "secondsLeft": count(v.secondsLeft, 0, 1000000, null),
+        "counts": {
+            "inaccuracy": count(counts.inaccuracy, 0, MAX_PLIES, 0),
+            "mistake": count(counts.mistake, 0, MAX_PLIES, 0),
+            "blunder": count(counts.blunder, 0, MAX_PLIES, 0)
+        },
+        "marks": count(v.marks, 0, MAX_MARKS, 0),
+        "canStart": v.canStart === true,
+        "evaluation": evaluation,
+        "markIndex": count(v.markIndex, 0, MAX_MARKS, null),
+        "markedPlies": plies
+    };
+}
+
+// One marked move: null unless every field is good, so the arrows are never drawn from a move
+// that is not two squares of the board.
+function mark(v) {
+    if (!isObject(v))
+        return null;
+    var ply = count(v.ply, 0, MAX_PLIES, -1);
+    var number = count(v.number, 1, MAX_PLIES, -1);
+    if (ply < 0 || number < 0)
+        return null;
+    if (typeof v.playedUci !== "string" || !UCI.test(v.playedUci) || typeof v.bestUci !== "string" || !UCI.test(v.bestUci))
+        return null;
+    if (typeof v.fen !== "string" || !FEN.test(v.fen))
+        return null;
+    var cls = oneOf(v.class, MARK_CLASSES, "");
+    var symbol = oneOf(v.symbol, MARK_SYMBOLS, "");
+    if (cls === "" || symbol === "" || typeof v.san !== "string" || !SAN.test(v.san) || typeof v.bestSan !== "string" || !SAN.test(v.bestSan))
+        return null;
+    return {
+        "ply": ply,
+        "number": number,
+        "san": v.san,
+        "class": cls,
+        "symbol": symbol,
+        "evalBefore": text(v.evalBefore),
+        "evalAfter": text(v.evalAfter),
+        "bestSan": v.bestSan,
+        "bestUci": v.bestUci,
+        "playedUci": v.playedUci,
+        "fen": v.fen
+    };
+}
+
+function marksOf(v) {
+    var out = [];
+    if (!Array.isArray(v))
+        return out;
+    for (var i = 0; i < v.length && out.length < MAX_MARKS; i++) {
+        var m = mark(v[i]);
+        if (m !== null)
+            out.push(m);
+    }
+    return out;
+}
+
+// The page of the list of marks: null when it is not one (the screen then falls back).
+function marksView(v) {
+    if (!isObject(v) || !Array.isArray(v.rows))
+        return null;
+    var rows = [];
+    for (var i = 0; i < v.rows.length && rows.length < MAX_ROWS; i++) {
+        var r = v.rows[i];
+        if (isObject(r) && count(r.index, 0, MAX_MARKS, -1) >= 0)
+            rows.push({ "index": r.index, "title": text(r.title), "detail": text(r.detail) });
+    }
+    var pages = count(v.pages, 1, MAX_COUNT, 1);
+    return {
+        "page": Math.min(count(v.page, 1, MAX_COUNT, 1), pages),
+        "pages": pages,
+        "count": count(v.count, 0, MAX_MARKS, 0),
+        "rows": rows,
+        "empty": text(v.empty)
+    };
 }
 
 // The `Puzzles` button of the menu: whether it works, why not, and the counts line. Missing or odd
@@ -174,7 +321,9 @@ function sanitize(value) {
     var shownView = view(value.view);
     var shownPuzzles = puzzles(value.puzzles);
     var shownPuzzle = puzzle(value.puzzle);
-    var screen = oneOf(value.screen, ["menu", "offline", "recent", "review", "puzzles", "localPuzzle"], "menu");
+    var shownOpening = opening(value.opening);
+    var shownMarks = marksView(value.marksView);
+    var screen = oneOf(value.screen, ["menu", "offline", "recent", "review", "marks", "openings", "opening", "puzzles", "localPuzzle"], "menu");
     // A screen that has nothing to show falls back to the menu.
     if (screen === "recent" && shownList === null)
         screen = "menu";
@@ -183,6 +332,10 @@ function sanitize(value) {
     if (screen === "localPuzzle" && shownPuzzle === null)
         screen = "menu";
     if (screen === "review" && (shownView === null || shownView.kind !== "archive"))
+        screen = "menu";
+    if (screen === "opening" && shownOpening === null)
+        screen = "menu";
+    if (screen === "marks" && (shownMarks === null || shownView === null || shownView.kind !== "archive"))
         screen = "menu";
     return {
         "screen": screen,
@@ -213,6 +366,13 @@ function sanitize(value) {
         "puzzleMenu": puzzleMenu(value.puzzleMenu),
         "puzzles": shownPuzzles,
         "puzzle": shownPuzzle,
+        "openings": openingRows(value.openings),
+        "openingsSide": oneOf(value.openingsSide, sides, "white"),
+        "opening": shownOpening,
+        "analysis": analysis(value.analysis),
+        "marks": marksOf(value.marks),
+        "mark": mark(value.mark),
+        "marksView": shownMarks,
         "promotionCorrection": correction(value.promotionCorrection)
     };
 }

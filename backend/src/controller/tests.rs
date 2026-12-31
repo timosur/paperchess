@@ -497,14 +497,21 @@ fn the_state_has_every_field_of_the_schema() {
         "screen",
         "view",
         "recentCount",
+        "openings",
+        "openingsSide",
+        "opening",
         "recentUnreadable",
         "recent",
+        "analysis",
+        "marks",
+        "mark",
+        "marksView",
         "puzzleMenu",
         "puzzles",
     ] {
         assert!(keys.contains(&k), "missing {k}");
     }
-    assert_eq!(keys.len(), 29);
+    assert_eq!(keys.len(), 36);
     assert!(!keys.contains(&"dirty"));
 }
 
@@ -1532,6 +1539,31 @@ mod board_play {
         assert_eq!(p.state()["status"], texts::YOUR_MOVE_ON_BOARD);
         p.show(AFTER_NF3, 3);
         assert_eq!(p.c.game().moves(), ["e4", "e5", "Nf3"]);
+    }
+
+    // Spec scenario "Board moves are ignored" of opening-library
+    #[test]
+    fn board_moves_are_ignored_while_the_catalogue_is_open() {
+        let mut p = in_the_menu();
+        cmd(&mut p.c, json!({"cmd": "openings"}));
+        p.show(AFTER_NF3, 50);
+        assert_eq!(p.c.game().moves(), ["e4", "e5"]);
+        cmd(
+            &mut p.c,
+            json!({"cmd": "openOpening", "id": "italian-game"}),
+        );
+        p.show(AFTER_NF3, 50);
+        assert_eq!(p.c.game().moves(), ["e4", "e5"]);
+        assert_eq!(p.state()["screen"], "opening");
+        assert_eq!(p.state()["board"], "connected", "the board stays connected");
+        cmd(&mut p.c, json!({"cmd": "menu"}));
+        cmd(&mut p.c, json!({"cmd": "continueGame"}));
+        p.show(AFTER_NF3, 12);
+        assert_eq!(p.c.game().moves(), ["e4", "e5"], "the usual mismatch rules");
+        assert!(p.state()["status"]
+            .as_str()
+            .unwrap()
+            .starts_with("Board and game do not match"));
     }
 
     // Spec scenario "Start with the pieces set up"
@@ -2812,7 +2844,10 @@ fn opening_a_game_shows_its_final_position_and_result() {
     open_game(&mut c, &id);
     let s = c.state();
     assert_eq!(s["screen"], "review");
-    assert_eq!(s["view"], json!({"kind": "archive", "ply": 7, "plies": 7}));
+    assert_eq!(
+        s["view"],
+        json!({"kind": "archive", "mode": "viewer", "ply": 7, "plies": 7})
+    );
     assert_eq!(s["status"], texts::CHECKMATE_USER_WINS);
     assert_eq!(s["notice"], "");
     assert_eq!(s["opponent"], "Stockfish · 1800 · You played White");
@@ -3271,8 +3306,267 @@ fn a_game_resigned_before_its_first_move_shows_the_result_in_the_viewer() {
     open_list(&mut c);
     open_game(&mut c, &entry.id);
     let s = c.state();
-    assert_eq!(s["view"], json!({"kind": "archive", "ply": 0, "plies": 0}));
+    assert_eq!(
+        s["view"],
+        json!({"kind": "archive", "mode": "viewer", "ply": 0, "plies": 0})
+    );
     assert_eq!(s["status"], texts::RESIGNED);
+}
+
+// ---- the opening catalogue: opening-library section 2 ----
+
+fn open_catalogue(c: &mut Controller) {
+    cmd(c, json!({"cmd": "openings"}));
+    assert_eq!(screen(c), "openings");
+}
+
+fn open_row(c: &mut Controller, id: &str) {
+    cmd(c, json!({"cmd": "openOpening", "id": id}));
+}
+
+fn ply(c: &Controller) -> Value {
+    c.state()["opening"]["ply"].clone()
+}
+
+fn step_to(c: &mut Controller, n: i64) {
+    cmd(c, json!({"cmd": "openingPly", "ply": n}));
+}
+
+fn files(dir: &Dir) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(&dir.0)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+// Spec scenarios "Open the list" and "Switch side"
+#[test]
+fn the_list_opens_for_white_and_switches_side() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    let before = files(&dir);
+    open_catalogue(&mut c);
+    let s = c.state();
+    assert_eq!(s["openingsSide"], "white");
+    let rows = s["openings"].as_array().unwrap();
+    assert_eq!(rows.len(), 12);
+    assert!(rows.iter().all(|r| r["side"] == "white"));
+    assert_eq!(rows[0]["name"], "Italian Game");
+    assert_eq!(rows[0]["eco"], "C50");
+    assert_eq!(s["opening"], Value::Null);
+    cmd(&mut c, json!({"cmd": "openingsSide", "side": "black"}));
+    let s = c.state();
+    assert_eq!(s["openingsSide"], "black");
+    assert!(s["openings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|r| r["side"] == "black"));
+    assert_eq!(files(&dir), before, "the catalogue writes no file");
+}
+
+// Spec scenario "The list is empty outside the list screen" (state shape)
+#[test]
+fn the_catalogue_fields_are_empty_outside_the_list() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    let s = c.state();
+    assert_eq!(s["screen"], "menu");
+    assert_eq!(s["openings"], json!([]));
+    assert_eq!(s["opening"], Value::Null);
+    assert_eq!(s["openingsSide"], "white");
+    open_catalogue(&mut c);
+    open_row(&mut c, "italian-game");
+    assert_eq!(c.state()["openings"], json!([]));
+}
+
+// Spec scenario "Back to the menu"
+#[test]
+fn back_to_the_menu_leaves_the_saved_game_unchanged() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    cmd(&mut c, json!({"cmd": "menu"}));
+    open_catalogue(&mut c);
+    cmd(&mut c, json!({"cmd": "menu"}));
+    assert_eq!(screen(&c), "menu");
+    assert_eq!(saved_moves(&dir), ["e4", "e5"]);
+}
+
+// Spec scenarios "Open an opening", "Step forward and back", "Start", "The end of the line"
+#[test]
+fn an_opening_opens_at_the_start_and_steps_through_its_line() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    open_catalogue(&mut c);
+    open_row(&mut c, "italian-game");
+    let s = c.state();
+    assert_eq!(s["screen"], "opening");
+    let o = &s["opening"];
+    assert_eq!(o["name"], "Italian Game");
+    assert_eq!(o["eco"], "C50");
+    assert_eq!(o["side"], "white");
+    assert_eq!(o["ply"], 0);
+    assert_eq!(o["mark"], Value::Null);
+    assert_eq!(o["san"], json!(["e4", "e5", "Nf3", "Nc6", "Bc4"]));
+    assert_eq!(o["fen"], fen_of(&Chess::default()));
+    assert!(o["idea"].as_str().unwrap().len() >= 40);
+    for n in [1, 2, 3, 2] {
+        step_to(&mut c, n);
+    }
+    let o = &c.state()["opening"];
+    assert_eq!(o["ply"], 2);
+    assert_eq!(o["mark"], json!({"from": "e7", "to": "e5"}));
+    assert_eq!(
+        o["fen"],
+        "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+    );
+    step_to(&mut c, 99);
+    assert_eq!(ply(&c), 5, "the end of the line");
+    step_to(&mut c, -4);
+    assert_eq!(ply(&c), 0);
+    step_to(&mut c, 3);
+    step_to(&mut c, 0);
+    assert_eq!(c.state()["opening"]["mark"], Value::Null, "Start");
+}
+
+// Spec scenarios "An opening for Black" and "Back to the list"
+#[test]
+fn an_opening_for_black_keeps_its_side_through_detail_and_back() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    open_catalogue(&mut c);
+    cmd(&mut c, json!({"cmd": "openingsSide", "side": "black"}));
+    open_row(&mut c, "french-defense");
+    let s = c.state();
+    assert_eq!(s["opening"]["side"], "black");
+    cmd(&mut c, json!({"cmd": "openings"}));
+    let s = c.state();
+    assert_eq!(s["screen"], "openings");
+    assert_eq!(s["openingsSide"], "black");
+    assert_eq!(s["opening"], Value::Null);
+    cmd(&mut c, json!({"cmd": "menu"}));
+    open_catalogue(&mut c);
+    assert_eq!(
+        c.state()["openingsSide"],
+        "black",
+        "kept while the app runs"
+    );
+}
+
+// Spec scenarios "A bad command" and "A bad step"
+#[test]
+fn bad_catalogue_commands_change_nothing() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    // Outside the list nothing of the catalogue works.
+    open_row(&mut c, "italian-game");
+    step_to(&mut c, 1);
+    cmd(&mut c, json!({"cmd": "openingsSide", "side": "black"}));
+    assert_eq!(c.state()["screen"], "menu");
+    assert_eq!(c.state()["openingsSide"], "white");
+    open_catalogue(&mut c);
+    let before = c.state();
+    for bad in [
+        json!({"cmd": "openingsSide", "side": "green"}),
+        json!({"cmd": "openingsSide", "side": 3}),
+        json!({"cmd": "openingsSide"}),
+        json!({"cmd": "openOpening", "id": "nope"}),
+        json!({"cmd": "openOpening", "id": 7}),
+        json!({"cmd": "openOpening", "id": "french-defense"}),
+        json!({"cmd": "openOpening"}),
+        json!({"cmd": "openingPly", "ply": 1}),
+        json!({"cmd": "move", "from": "e2", "to": "e4"}),
+        json!({"cmd": "newGame", "colour": "white", "strength": 1800}),
+    ] {
+        cmd(&mut c, bad);
+        assert_eq!(c.state(), before);
+    }
+    open_row(&mut c, "italian-game");
+    step_to(&mut c, 3);
+    let before = c.state();
+    for bad in [
+        json!({"cmd": "openingPly", "ply": "2"}),
+        json!({"cmd": "openingPly", "ply": 1.5}),
+        json!({"cmd": "openingPly", "ply": null}),
+        json!({"cmd": "openingPly"}),
+        json!({"cmd": "openingsSide", "side": "black"}),
+        json!({"cmd": "openOpening", "id": "ruy-lopez"}),
+    ] {
+        cmd(&mut c, bad);
+        assert_eq!(c.state(), before);
+    }
+}
+
+// Spec scenarios "Stockfish replies while the catalogue is open" and "Continue after the
+// catalogue"; "A game in progress" of start-menu
+#[test]
+fn stockfish_replies_while_the_catalogue_is_open_and_continue_shows_the_reply() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    assert_eq!(c.state()["engine"], "thinking");
+    cmd(&mut c, json!({"cmd": "menu"}));
+    open_catalogue(&mut c);
+    open_row(&mut c, "italian-game");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    assert_eq!(screen(&c), "opening", "the catalogue stays open");
+    assert_eq!(saved_moves(&dir), ["e4", "e5"]);
+    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "continueGame"}));
+    assert_eq!(c.state()["moves"], json!(["e4", "e5"]));
+    assert_eq!(c.state()["orientation"], "white");
+}
+
+// Spec scenario "The app is closed in the catalogue"
+#[test]
+fn closing_the_app_in_the_catalogue_leaves_the_save_and_the_port_in_gadget() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    cmd(&mut c, json!({"cmd": "menu"}));
+    open_catalogue(&mut c);
+    open_row(&mut c, "italian-game");
+    let before = files(&dir);
+    c.shutdown();
+    assert_eq!(saved_moves(&dir), ["e4", "e5"]);
+    assert_eq!(fs::read_to_string(dir.0.join("role")).unwrap(), "gadget");
+    assert_eq!(files(&dir), before);
+    assert_eq!(
+        screen(&start(&dir)),
+        "menu",
+        "the next start shows the menu"
+    );
+}
+
+#[test]
+fn an_opening_ply_beyond_the_integer_range_is_clamped_to_the_nearest_end() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    open_catalogue(&mut c);
+    open_row(&mut c, "italian-game");
+    step_to(&mut c, 2);
+    for (raw, want) in [
+        ("18446744073709551615", 5),
+        ("9223372036854775808", 5),
+        ("1e30", 5),
+        ("-1e30", 0),
+        ("-9223372036854775809", 0),
+    ] {
+        step_to(&mut c, 2);
+        c.handle_command(&format!(r#"{{"cmd":"openingPly","ply":{raw}}}"#));
+        assert_eq!(ply(&c), want, "{raw}");
+    }
+    step_to(&mut c, 2);
+    cmd(&mut c, json!({"cmd": "openingPly", "ply": 1.5}));
+    assert_eq!(ply(&c), 2, "a fraction changes nothing");
 }
 
 // ---- puzzles (`local-puzzles`) ----
@@ -3520,7 +3814,7 @@ fn closing_mid_puzzle_keeps_the_mark_and_starts_on_the_menu() {
 fn puzzles_are_not_available_while_a_lichess_game_is_open_and_no_file_is_read() {
     let dir = Dir::new();
     let mut c = start_with_puzzles(&dir);
-    c.lichess_open = true;
+    c.lichess_lock = true;
     let engine_before = c.engine.is_some();
     let s = c.state();
     assert_eq!(s["puzzleMenu"]["available"], false);

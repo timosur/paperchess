@@ -130,3 +130,36 @@ var themes = [
 function solvedFailed(solved, failed) {
     return "Solved " + solved + " · Failed " + failed;
 }
+
+// The opening catalogue (opening-library design decision 5).
+var menuOpenings = "Openings";
+var openingsTitle = "Openings";
+var openingsWhite = "For White";
+var openingsBlack = "For Black";
+var openingsEmpty = "No openings could be loaded.";
+var openingsBackToMenu = "Back to menu";
+var openingBackToList = "Back to list";
+var openingStartPosition = "Start position";
+var openingEndOfLine = "· End of the line";
+var openingStepBack = "Back";
+var openingStepForward = "Forward";
+var openingStepStart = "Start";
+
+// The second line of the detail header: `C50 · For White`.
+function openingSubtitle(eco, side) {
+    return eco + " · " + (side === "black" ? openingsBlack : openingsWhite);
+}
+
+// The analysis of an archived game (game-analysis design decision 11). The progress, the marks'
+// notice and the rows of the list come from the backend ready-made; these are the buttons.
+var analysisAnalyse = "Analyse";
+var analysisStop = "Stop";
+var analysisMistakes = "Mistakes";
+var marksList = "List";
+var marksPrevious = "Previous";
+var marksNext = "Next";
+var marksGame = "Game";
+var marksEarlier = "Earlier";
+var marksLater = "Later";
+var marksTitle = "Mistakes";
+var marksEmpty = "No mistakes found.";

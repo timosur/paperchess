@@ -73,8 +73,8 @@ function marks(lastMove, check, hint) {
 
 // What a screen shows, for the dirty set: the position, the side at the bottom, the marks, the
 // move list and the three lines of the header.
-function snapshot(fen, orientation, moves, status, opponent, notice, markSet, current, mode) {
-    return { "fen": fen, "orientation": orientation, "marks": markSet, "moves": JSON.stringify(moves), "status": status, "opponent": opponent, "notice": notice, "current": current === undefined ? -1 : current, "mode": mode === undefined ? "live" : mode };
+function snapshot(fen, orientation, moves, status, opponent, notice, markSet, current, mode, arrows, bar) {
+    return { "fen": fen, "orientation": orientation, "marks": markSet, "moves": JSON.stringify(moves), "status": status, "opponent": opponent, "notice": notice, "current": current === undefined ? -1 : current, "mode": mode === undefined ? "live" : mode, "arrows": arrows === undefined ? "" : arrows, "bar": bar === undefined ? "" : bar };
 }
 
 // The squares whose piece or mark differs between two snapshots, in board order.
@@ -100,8 +100,12 @@ function moveRow(ply) {
 // first draw, everything). Squares are named; a flipped board redraws all of them.
 function dirtySet(prev, next) {
     if (prev === null)
-        return { "squares": allSquares(), "moveList": true, "opponent": true, "status": true, "notice": true, "moveRows": [], "buttons": true };
+        return { "squares": allSquares(), "moveList": true, "opponent": true, "status": true, "notice": true, "moveRows": [], "buttons": true, "bar": true };
     var squares = prev.orientation !== next.orientation ? allSquares() : changedSquaresOf(prev, next);
+    // Arrows that changed (the old ones go, the new ones come): every square in the rectangle of
+    // the two squares of each, besides the squares whose piece or mark changed.
+    if (prev.arrows !== next.arrows && prev.orientation === next.orientation)
+        squares = unionSquares(squares, arrowSquares(prev.arrows + " " + next.arrows));
     return {
         "squares": squares,
         "moveList": prev.moves !== next.moves,
@@ -109,8 +113,73 @@ function dirtySet(prev, next) {
         "moveRows": prev.moves !== next.moves || prev.current === next.current ? [] : [moveRow(prev.current), moveRow(next.current)].filter(function (r, i, all) { return r >= 0 && all.indexOf(r) === i; }),
         // The row of buttons changes with the mode (live, looking back, archived game).
         "buttons": prev.mode !== next.mode,
+        "bar": prev.bar !== next.bar,
         "opponent": prev.opponent !== next.opponent,
         "status": prev.status !== next.status,
         "notice": prev.notice !== next.notice
     };
+}
+
+// ---- arrows (game-analysis): the geometry, without any drawing ----
+
+// The pixel centre of a square on a board `size` px wide with `orientation` at the bottom, or
+// null for a name that is no square. The squares are `edge()` wide as in BoardView.qml.
+function squareCentre(name, orientation, size) {
+    if (typeof name !== "string" || !SQUARE.test(name))
+        return null;
+    var file = "abcdefgh".indexOf(name.charAt(0));
+    var rank = Number(name.charAt(1)) - 1;
+    var col = orientation === "black" ? 7 - file : file;
+    var row = orientation === "black" ? rank : 7 - rank;
+    var edge = function (n) { return Math.round(n * size / 8); };
+    return { "x": (edge(col) + edge(col + 1)) / 2, "y": (edge(row) + edge(row + 1)) / 2 };
+}
+
+var UCI_MOVE = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
+
+// An arrow for a move in UCI from the centre of its first square to the centre of its second:
+// {x1, y1, x2, y2, length, angle} (angle in degrees, clockwise from the right, as QML rotates),
+// or null for anything that is not a move of two different squares.
+function arrow(uci, orientation, size) {
+    if (typeof uci !== "string" || !UCI_MOVE.test(uci) || uci.substring(0, 2) === uci.substring(2, 4))
+        return null;
+    var a = squareCentre(uci.substring(0, 2), orientation, size);
+    var b = squareCentre(uci.substring(2, 4), orientation, size);
+    var dx = b.x - a.x;
+    var dy = b.y - a.y;
+    return { "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y, "length": Math.sqrt(dx * dx + dy * dy), "angle": Math.atan2(dy, dx) * 180 / Math.PI };
+}
+
+// The names of the squares in the rectangle that holds the squares of every move in `uciList`
+// (moves separated by spaces), per move, in board order a1..h8.
+function arrowSquares(uciList) {
+    var out = [];
+    var moves = String(uciList).split(" ");
+    for (var i = 0; i < moves.length; i++) {
+        if (!UCI_MOVE.test(moves[i]))
+            continue;
+        var f1 = "abcdefgh".indexOf(moves[i].charAt(0));
+        var f2 = "abcdefgh".indexOf(moves[i].charAt(2));
+        var r1 = Number(moves[i].charAt(1));
+        var r2 = Number(moves[i].charAt(3));
+        var rect = [];
+        for (var f = Math.min(f1, f2); f <= Math.max(f1, f2); f++)
+            for (var r = Math.min(r1, r2); r <= Math.max(r1, r2); r++)
+                rect.push("abcdefgh".charAt(f) + r);
+        out = unionSquares(out, rect);
+    }
+    return out;
+}
+
+// Two lists of square names as one, without doubles, in board order.
+function unionSquares(a, b) {
+    var out = [];
+    for (var file = 0; file < 8; file++) {
+        for (var rank = 1; rank <= 8; rank++) {
+            var name = "abcdefgh".charAt(file) + rank;
+            if (a.indexOf(name) >= 0 || b.indexOf(name) >= 0)
+                out.push(name);
+        }
+    }
+    return out;
 }

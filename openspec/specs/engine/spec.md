@@ -28,14 +28,22 @@ commands, and SHALL be started with the transposition table and thread count set
 
 ### Requirement: Strength is adjustable
 
-The engine strength SHALL be set before each game from the chosen level using Stockfish's
-`Skill Level` option, with the five levels Gentle (2), Easy (6), Normal (11), Strong (16) and
-Max (20).
+The engine strength SHALL be set before each game from the chosen strength, with six strengths: `1320`, `1500`, `1800`, `2100`, `2500` and `Max`. A numbered strength SHALL be set with `UCI_LimitStrength` `true` and `UCI_Elo` of that number; `Max` with `UCI_LimitStrength` `false` and `Skill Level` 20.
+
+#### Scenario: Choosing a numbered strength
+
+- **WHEN** the user picks `1800` for a new game
+- **THEN** the engine is sent `setoption name UCI_LimitStrength value true` and `setoption name UCI_Elo value 1800` before the first engine move
 
 #### Scenario: Choosing a weaker level
 
-- **WHEN** the user picks `Gentle` for a new game
-- **THEN** the engine is configured with `Skill Level` 2 before the first engine move
+- **WHEN** the user picks `1320` for a new game
+- **THEN** the engine is sent `UCI_LimitStrength` `true` and `UCI_Elo` 1320, and no `Skill Level`
+
+#### Scenario: Choosing Max
+
+- **WHEN** the user picks `Max` for a new game
+- **THEN** the engine is sent `UCI_LimitStrength` `false` and `Skill Level` 20
 
 ### Requirement: The app stays usable while the engine thinks
 
@@ -98,3 +106,41 @@ Stockfish process SHALL be left running: the engine is configured to die with th
 
 - **WHEN** the backend process is killed while the engine is running
 - **THEN** the engine process is gone as well, because it dies with its parent
+
+### Requirement: The strength options never leak between games
+
+`UCI_LimitStrength` SHALL be sent before every game, also to an engine that is reused, so no setting of the previous game stays. A number outside the `UCI_Elo` range the engine reports (1320 to 3190 when it reports none) SHALL be clamped into that range before it is sent.
+
+#### Scenario: A reused engine changes strength
+
+- **WHEN** a game at `1800` ends and the user starts a game at `Max` with the same engine process
+- **THEN** `UCI_LimitStrength` `false` is sent before the first move of the new game
+
+#### Scenario: The engine's range differs
+
+- **WHEN** the engine reports `UCI_Elo` with `min 1400` and a game restored from a save has the strength `1320`
+- **THEN** `UCI_Elo` 1400 is sent, and the header still shows `1320`
+
+#### Scenario: The engine reports no range
+
+- **WHEN** the `uci` answer has no `UCI_Elo` line or an unreadable one
+- **THEN** the range 1320 to 3190 is used and no panic occurs
+
+### Requirement: Looking at moves never runs or stops the engine
+
+Looking at earlier positions, in the running game or in an archived game, SHALL NOT start, stop, ask or restart the engine, and SHALL NOT change what the engine is doing. The engine SHALL never run for a viewer of an archived game, and never while a Lichess game is open.
+
+#### Scenario: Engine thinking while the user looks
+
+- **WHEN** Stockfish is computing and the user taps `Moves` and steps back
+- **THEN** the engine keeps computing, its reply is played and saved, and the position shown does not change
+
+#### Scenario: Archived game
+
+- **WHEN** the user opens an archived game from `Recent games` while no game is in progress
+- **THEN** no engine process is started and none exists after the viewer is left
+
+#### Scenario: Lichess game
+
+- **WHEN** a Lichess game is open and the user looks at an earlier move
+- **THEN** no engine process runs and the viewer never asks for one

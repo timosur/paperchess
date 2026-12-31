@@ -265,10 +265,24 @@ Rectangle {
         }
     }
 
+    // The opening catalogue: always there, also while a game is in progress.
+    ScreenButton {
+        objectName: "menu-openings"
+        x: 72
+        y: 1490
+        width: 1260
+        height: 140
+        active: menu.ready
+        label: Texts.menuOpenings
+        onClicked: menu.send({
+                "cmd": "openings"
+            })
+    }
+
     ScreenButton {
         objectName: "menu-puzzles"
         x: 72
-        y: 1500
+        y: 1640
         width: 1260
         height: 130
         active: menu.ready && menu.puzzlesAvailable

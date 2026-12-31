@@ -178,7 +178,7 @@ checks.
 `make package` leaves exactly these files in each of `dist/armv7/paperchess/` and `dist/aarch64/paperchess/`: `LICENSE` (the repo's GPL-3.0),
 `SOURCE` (repository, commit with `-dirty` if the tree had changes, the backend build command and `rustc -V`; the repository comes from `PAPERCHESS_REPO_URL` in the `Makefile`), `licenses/LGPL-2.1.txt` and `licenses/glibc-copyright.txt` (the full licence text and glibc's notice), `THIRD_PARTY.md` (notices and
 versions for glibc, libstdc++ and libgcc, which are linked into both binaries, and where their
-source is, and the credit for the piece pictures), `manifest.json`, `icon.png`, `resources.rcc`, `backend/entry`, `backend/paperchess`,
+source is, and the credit for the piece pictures and for the opening catalogue), `manifest.json`, `icon.png`, `resources.rcc`, `backend/entry`, `backend/paperchess`,
 `stockfish/stockfish`, `stockfish/Copying.txt` and `stockfish/SOURCE`.
 
 - **Both binaries are static.** The backend is built by `package.sh` with

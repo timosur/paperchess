@@ -563,7 +563,7 @@ TestCase {
                 "recentCount": 12,
                 "boardAvailable": true
             }));
-        const names = ["menuTitle", "menu-continue", "menu-recent", "menuHeadingPlayOn", "menu-screen", "menu-board", "menuNotice", "menuHeadingNewGame", "choice-white", "choice-black", "choice-random", "level-1320", "level-Max", "strengthNote", "menu-start", "menu-puzzles"];
+        const names = ["menuTitle", "menu-continue", "menu-recent", "menuHeadingPlayOn", "menu-screen", "menu-board", "menuNotice", "menuHeadingNewGame", "choice-white", "choice-black", "choice-random", "level-1320", "level-Max", "strengthNote", "menu-start", "menu-openings", "menu-puzzles"];
         checkLayout(m, names);
         const p = rect(m, "menu-puzzles");
         verify(p.y + p.height <= 1872 && p.height >= 100);
