@@ -192,31 +192,28 @@ pub enum AttemptEvent {
 pub struct Attempt {
     failed: bool,
     done: bool,
-    written_failed: bool,
 }
 
 impl Attempt {
     /// A wrong move or the second hint step: `Failed` the first time in this attempt (the
     /// caller writes at once), `Nothing` afterwards (already written).
     pub fn wrong(&mut self) -> AttemptEvent {
-        self.failed = true;
-        if !self.written_failed {
-            self.written_failed = true;
-            AttemptEvent::Failed
-        } else {
-            AttemptEvent::Nothing
+        // An attempt that has a result keeps it.
+        if self.failed || self.done {
+            return AttemptEvent::Nothing;
         }
+        self.failed = true;
+        AttemptEvent::Failed
     }
 
     /// The puzzle was completed: `Solved` when the attempt had no wrong move, else `Nothing`
     /// (the `f` stands; the status still says `Solved!`).
     pub fn complete(&mut self) -> AttemptEvent {
-        self.done = true;
-        if self.failed {
-            AttemptEvent::Nothing
-        } else {
-            AttemptEvent::Solved
+        if self.failed || self.done {
+            return AttemptEvent::Nothing;
         }
+        self.done = true;
+        AttemptEvent::Solved
     }
 
     /// `Try again`: the same attempt, so the record stays.
