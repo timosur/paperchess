@@ -682,3 +682,21 @@ fn a_game_start_line_is_read_without_trusting_it() {
         assert_eq!(wire::game_start(&other), Ok(None), "{other}");
     }
 }
+
+#[test]
+fn a_game_start_with_a_wrong_type_in_a_field_the_seek_does_not_use_is_still_read() {
+    let line = json!({"type":"gameStart","game":{"gameId":"5IrD6Gzz","color":"black","source":"lobby",
+        "hasMoved":false,"rated":false,"speed":"rapid","variant":{"key":"standard"},
+        "opponent":{"username":"bob","rating":1500.5},"secondsLeft":"soon","isMyTurn":"yes",
+        "fen":42}});
+    let g = wire::game_start(&line).expect("valid").expect("a start");
+    assert_eq!(g.id, "5IrD6Gzz");
+    assert_eq!(g.colour, Some(Color::Black));
+    assert_eq!(g.opponent.name, "bob");
+    assert_eq!(g.opponent.rating, None);
+    assert_eq!(g.seconds_left, None);
+    assert_eq!(g.is_my_turn, None);
+    assert_eq!(g.fen, None);
+    let opponent = json!({"type":"gameStart","game":{"gameId":"5IrD6Gzz","opponent":"bob"}});
+    assert!(wire::game_start(&opponent).expect("valid").is_some());
+}

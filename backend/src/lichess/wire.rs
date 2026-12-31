@@ -520,6 +520,29 @@ pub fn legal_fen(text: &str) -> bool {
         .is_some()
 }
 
+/// The seek does not use the fen, whose turn it is, the time left and the opponent: a wrong type
+/// in one of them must not drop the whole `gameStart` (the game is then not found). They are
+/// removed here, and read as missing.
+fn drop_unused_wrong_types(game: &mut serde_json::Value) {
+    let Some(game) = game.as_object_mut() else {
+        return;
+    };
+    let wrong =
+        |key: &str, ok: fn(&serde_json::Value) -> bool, game: &mut serde_json::Map<_, _>| {
+            if game.get(key).is_some_and(|v| !ok(v)) {
+                game.remove(key);
+            }
+        };
+    wrong("fen", serde_json::Value::is_string, game);
+    wrong("isMyTurn", serde_json::Value::is_boolean, game);
+    wrong("secondsLeft", serde_json::Value::is_number, game);
+    wrong("opponent", serde_json::Value::is_object, game);
+    if let Some(opponent) = game.get_mut("opponent").and_then(|o| o.as_object_mut()) {
+        wrong("username", serde_json::Value::is_string, opponent);
+        wrong("rating", serde_json::Value::is_i64, opponent);
+    }
+}
+
 /// A `gameStart` line of the event stream (the NDJSON reader delivers it as a `Value`).
 /// `Ok(None)` for another type of line. The seek and the resume read it through this one function.
 pub fn game_start(line: &serde_json::Value) -> Result<Option<PlayingGame>, WireError> {
@@ -527,10 +550,9 @@ pub fn game_start(line: &serde_json::Value) -> Result<Option<PlayingGame>, WireE
     if object.get("type").and_then(serde_json::Value::as_str) != Some("gameStart") {
         return Ok(None);
     }
-    let raw = object
-        .get("game")
-        .and_then(|g| serde_json::from_value::<RawPlaying>(g.clone()).ok())
-        .ok_or(WireError::Invalid)?;
+    let mut game = object.get("game").cloned().ok_or(WireError::Invalid)?;
+    drop_unused_wrong_types(&mut game);
+    let raw = serde_json::from_value::<RawPlaying>(game).map_err(|_| WireError::Invalid)?;
     raw.clean().map(Some).ok_or(WireError::Invalid)
 }
 
