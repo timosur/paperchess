@@ -86,6 +86,15 @@ pub fn check(bytes: &[u8]) -> Result<Checked, String> {
         }
     }
 
+    // Before the first object there are only comments (the header and the binary marker).
+    let first = offsets.iter().flatten().min().copied().unwrap_or(0);
+    if bytes[..first]
+        .split(|b| *b == b'\n')
+        .any(|line| !line.is_empty() && line[0] != b'%')
+    {
+        return Err("bytes that are not a comment before the first object".into());
+    }
+
     // The trailer: /Size and /Root.
     let trailer_at = find(&bytes[xref_off..], b"trailer")
         .map(|p| xref_off + p)
@@ -127,21 +136,22 @@ pub fn check(bytes: &[u8]) -> Result<Checked, String> {
         let page_obj = object_at(bytes, &offsets, *kid as usize)?;
         let mut r = Reader::new(page_obj);
         r.whitespace();
-        let fields = dict(&mut r)?;
+        let page_fields = dict(&mut r)?;
         let type_name =
-            field_str(&fields, "/Type").ok_or_else(|| format!("page {i} has no /Type"))?;
+            field_str(&page_fields, "/Type").ok_or_else(|| format!("page {i} has no /Type"))?;
         if type_name != "/Page" {
             return Err(format!("page {i} is a {type_name}, not a /Page"));
         }
         let contents: i64 =
-            field(&fields, "/Contents").ok_or_else(|| format!("page {i} has no /Contents"))?;
+            field(&page_fields, "/Contents").ok_or_else(|| format!("page {i} has no /Contents"))?;
         let stream_obj = object_at(bytes, &offsets, contents as usize)?;
         let mut r = Reader::new(stream_obj);
         r.whitespace();
         let fields = dict(&mut r)?;
         let length: i64 =
             field(&fields, "/Length").ok_or_else(|| format!("page {i} content has no /Length"))?;
-        // After the dictionary: "stream", one or two line ends, then `length` bytes, "endstream".
+        // After the dictionary: "stream", one line end, exactly `length` bytes, a line end,
+        // "endstream".
         r.whitespace();
         r.word(b"stream").map_err(|e| format!("page {i}: {e}"))?;
         if r.peek() == Some(b'\r') {
@@ -158,10 +168,21 @@ pub fn check(bytes: &[u8]) -> Result<Checked, String> {
         let content = stream_obj
             .get(start..end)
             .ok_or_else(|| format!("page {i} content is shorter than /Length {length}"))?;
-        r.pos = end;
-        r.whitespace();
-        r.word(b"endstream")
-            .map_err(|e| format!("page {i}: no endstream: {e}"))?;
+        if !stream_obj[end..].starts_with(b"\nendstream") {
+            return Err(format!(
+                "page {i}: /Length {length} does not end at endstream"
+            ));
+        }
+        // Every font the page selects is a resource of the page, or of the page tree it inherits.
+        let fonts = sub_dict(&page_fields, "/Resources")
+            .or_else(|| sub_dict(&pages_fields, "/Resources"))
+            .and_then(|r| sub_dict(r, "/Font"));
+        for name in fonts_used(content) {
+            let object = fonts
+                .and_then(|f| field(f, &name))
+                .ok_or_else(|| format!("page {i} uses the font {name}, not in its /Resources"))?;
+            object_at(bytes, &offsets, object as usize)?;
+        }
         balanced_qQ(content).map_err(|e| format!("page {i} content: {e}"))?;
         page_contents.push(content.to_vec());
     }
@@ -388,8 +409,6 @@ enum Value {
     Name(String),
     Ref(i64),
     Array(Vec<Value>),
-    // Parsed but never looked up: the page tree and the streams hold no nested dictionary.
-    #[allow(dead_code)]
     Dict(Vec<(String, Value)>),
 }
 
@@ -429,10 +448,7 @@ fn dict(r: &mut Reader) -> Result<Vec<(String, Value)>, String> {
 fn value(r: &mut Reader) -> Result<Value, String> {
     r.whitespace();
     match r.peek() {
-        Some(b'<') => {
-            r.pos += 1;
-            Ok(Value::Dict(dict(r)?))
-        }
+        Some(b'<') => Ok(Value::Dict(dict(r)?)),
         Some(b'[') => {
             r.pos += 1;
             let mut items = Vec::new();
@@ -551,4 +567,25 @@ fn parse_uint(s: &[u8]) -> Option<u64> {
     r.whitespace();
     let n = r.int()?;
     (n >= 0).then_some(n as u64)
+}
+
+fn sub_dict<'a>(fields: &'a [(String, Value)], key: &str) -> Option<&'a [(String, Value)]> {
+    fields.iter().find_map(|(k, v)| match (k == key, v) {
+        (true, Value::Dict(d)) => Some(d.as_slice()),
+        _ => None,
+    })
+}
+
+/// The font names of the `Tf` operators (`/F3 28 Tf`), in order.
+fn fonts_used(content: &[u8]) -> Vec<String> {
+    let ops: Vec<&[u8]> = tokens(content)
+        .map(|t| match t {
+            Token::Op(op) => op,
+            Token::Str(_) => b"".as_slice(),
+        })
+        .collect();
+    ops.windows(3)
+        .filter(|w| w[2] == b"Tf")
+        .map(|w| String::from_utf8_lossy(w[0]).into_owned())
+        .collect()
 }

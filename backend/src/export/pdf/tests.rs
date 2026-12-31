@@ -90,3 +90,32 @@ fn strings_are_escaped_for_the_file() {
     assert_eq!(escape("a·b—c"), &[b'a', 0xb7, b'b', 0x97, b'c']);
     assert_eq!(escape("漢"), b"?");
 }
+
+#[test]
+fn the_checker_rejects_a_good_file_with_one_thing_broken() {
+    let good = sample().build();
+    check::check(&good).expect("good as built");
+    // Same length, so every offset stays right: only the named thing is wrong.
+    for (from, to, why) in [
+        ("/F3 3 0 R", "/F9 3 0 R", "/F3"),
+        ("/Resources", "/Resourcex", "font"),
+        ("/Count 2", "/Count 3", "/Count"),
+        ("/Size 9", "/Size 8", "/Size"),
+        ("\nendstream", "x\nendstrea", "/Length"),
+        ("5 0 obj", "7 0 obj", "points at object"),
+    ] {
+        let mut broken = good.clone();
+        let at = broken
+            .windows(from.len())
+            .position(|w| w == from.as_bytes())
+            .unwrap_or_else(|| panic!("{from:?} is not in the file"));
+        broken[at..at + to.len()].copy_from_slice(to.as_bytes());
+        let err = check::check(&broken).expect_err(why);
+        assert!(err.contains(why), "{why}: {err}");
+    }
+    // The binary marker after the header is a comment (its bytes are not UTF-8).
+    let mut broken = good;
+    assert_eq!(broken[9], b'%');
+    broken[9] = b'x';
+    assert!(check::check(&broken).unwrap_err().contains("comment"));
+}

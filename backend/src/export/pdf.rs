@@ -75,8 +75,8 @@ impl Pdf {
         let mut out = Vec::new();
         let mut text = String::new();
         out.extend_from_slice(b"%PDF-1.4\n");
-        // The binary marker comment (standard practice; the bytes are valid UTF-8 comments).
-        out.extend_from_slice(b"\xe2\xe3\xcf\xd3\n");
+        // The binary marker: a comment line of four bytes above 127, so tools treat the file as binary.
+        out.extend_from_slice(b"%\xe2\xe3\xcf\xd3\n");
 
         let mut offsets: Vec<usize> = Vec::with_capacity(4 + 2 * count);
         offsets.push(0); // object 0 is the free head of the xref table
@@ -92,7 +92,7 @@ impl Pdf {
         let kids: Vec<String> = (0..count).map(|i| format!("{} 0 R", 5 + 2 * i)).collect();
         writeln!(
             text,
-            "2 0 obj\n<< /Type /Pages /Kids [{}] /Count {count} /MediaBox [0 0 {} {}] >>\nendobj",
+            "2 0 obj\n<< /Type /Pages /Kids [{}] /Count {count} /MediaBox [0 0 {} {}] /Resources << /Font << /F3 3 0 R /F4 4 0 R >> >> >>\nendobj",
             kids.join(" "),
             num(PAGE_WIDTH),
             num(PAGE_HEIGHT)
@@ -131,7 +131,7 @@ impl Pdf {
             offsets.push(out.len());
             writeln!(
                 text,
-                "{stream} 0 obj\n<< /Length {} >>\nstream\n",
+                "{stream} 0 obj\n<< /Length {} >>\nstream",
                 content.len()
             )
             .unwrap();
