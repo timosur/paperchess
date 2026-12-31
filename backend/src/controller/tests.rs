@@ -4481,6 +4481,25 @@ mod puzzle_board {
             assert_eq!(c.game().moves().len(), 26);
         }
 
+        // The same as root (CI): a file sits where the export folder goes.
+        #[test]
+        fn a_folder_that_cannot_be_created_shows_the_write_failure_and_the_game_goes_on() {
+            let dir = Dir::new();
+            let mut c = start(&dir);
+            c.game = long_game();
+            fs::create_dir_all(&dir.0).unwrap();
+            fs::write(dir.0.join("export"), b"in the way").unwrap();
+            open(&mut c);
+            export(&mut c, "gamePdf");
+            let s = c.state();
+            assert_eq!(s["export"]["text"], "The file could not be written.");
+            assert_eq!(s["export"]["ok"], false);
+            assert_eq!(fs::read(dir.0.join("export")).unwrap(), b"in the way");
+            assert_eq!(c.game().moves().len(), 26);
+            cmd(&mut c, json!({"cmd": "exportBack"}));
+            assert_eq!(c.state()["screen"], "menu");
+        }
+
         #[test]
         fn a_game_that_ended_is_exported_with_its_result() {
             let dir = Dir::new();

@@ -251,3 +251,19 @@ fn only_allowed_characters_in_names() {
     // The temporary name of any valid name is itself a `.tmp` name.
     assert_eq!(tmp_name("game-x.pdf"), ".game-x.pdf.tmp");
 }
+
+// Spec scenario "The disk is full or read-only", also as root (CI): a folder with a file in it
+// sits where the temporary file goes, so neither the clean-up nor the write can replace it.
+#[test]
+fn a_write_that_fails_leaves_no_final_name_whoever_runs_it() {
+    let t = Tmp::new();
+    let dir = folder(t.dir());
+    let first = t.export(Kind::Game, "x", now(), b"good").unwrap();
+    let blocked = dir.join(tmp_name("game-2026-12-30-1412-x-2.pdf"));
+    fs::create_dir(&blocked).unwrap();
+    fs::write(blocked.join("in-the-way"), b"x").unwrap();
+    let err = t.export(Kind::Game, "x", now(), b"again").unwrap_err();
+    assert!(matches!(err, Error::Io(_)), "{err:?}");
+    assert!(!dir.join("game-2026-12-30-1412-x-2.pdf").exists());
+    assert_eq!(fs::read(&first).unwrap(), b"good");
+}
