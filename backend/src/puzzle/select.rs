@@ -158,7 +158,8 @@ pub fn choose<'a>(
 /// The count line: `{n} puzzles · {s} solved · {f} failed`. `n` is the number of matching
 /// puzzles (the whole source for `Mine`); the counts are of the whole source.
 pub fn count_line(matching: usize, solved: usize, failed: usize) -> String {
-    format!("{matching} puzzles · {solved} solved · {failed} failed")
+    let noun = if matching == 1 { "puzzle" } else { "puzzles" };
+    format!("{matching} {noun} · {solved} solved · {failed} failed")
 }
 
 /// A tiny random source: the tests replace it, the app uses `/dev/urandom` with a fallback.

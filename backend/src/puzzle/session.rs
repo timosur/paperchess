@@ -16,6 +16,7 @@ use shakmaty::{CastlingMode, Chess, Color, Position};
 
 use crate::puzzle::bundled::{Bundled, LoadError};
 use crate::puzzle::check::{Solver, Step};
+use crate::puzzle::mine::{self, Mine, MinePuzzle};
 use crate::puzzle::model::{resolve, start_position, Theme};
 use crate::puzzle::progress::{self, Attempt, AttemptEvent, Mark, Progress};
 use crate::puzzle::select::rand_shim::{Rng, SystemRng};
@@ -78,6 +79,8 @@ pub struct Active {
     user: Color,
     flipped: bool,
     opening: String,
+    /// The best line of a puzzle from a mistake as text (`Line: Qxf7+ Kd8`), shown after it.
+    line: Option<String>,
     status: String,
     last_move: Option<(String, String)>,
     opening_move: Option<(String, String)>,
@@ -91,6 +94,8 @@ pub struct Puzzles {
     /// Read at the first need (`Puzzles` opened), not at start.
     bundled: Option<Result<Bundled, LoadError>>,
     progress: Progress,
+    /// The puzzles from the user's mistakes (read at the start: a small file).
+    mine: Mine,
     /// The progress file was damaged and renamed; shown on `Puzzles`.
     progress_damaged: bool,
     /// The last write of the progress failed; shown in the status line.
@@ -101,6 +106,20 @@ pub struct Puzzles {
     bad: HashSet<String>,
     rng: Box<dyn Rng>,
     pub active: Option<Active>,
+}
+
+/// The moves of `line` in SAN from `pos`, as `Line: Qxf7+ Kd8 Qf8#`; the moves are cut at the
+/// first one that is not legal.
+fn line_text(pos: &Chess, line: &[String]) -> String {
+    let mut pos = pos.clone();
+    let mut sans = Vec::new();
+    for m in line {
+        let Some(mv) = resolve(&pos, m) else {
+            break;
+        };
+        sans.push(SanPlus::from_move_and_play_unchecked(&mut pos, mv).to_string());
+    }
+    texts::puzzle_line(&sans)
 }
 
 fn source_name(source: Source) -> &'static str {
@@ -148,6 +167,7 @@ impl Puzzles {
             progress_path,
             bundled: None,
             progress,
+            mine: Mine::load(&mine::default_path(data_dir)),
             progress_damaged,
             save_failed: false,
             choices: Choices::default(),
@@ -177,7 +197,7 @@ impl Puzzles {
     /// The counts of the source on the screen (the tests of the controller read them).
     #[cfg(test)]
     pub fn progress_counts(&self) -> (usize, usize) {
-        self.progress.counts(source_name(self.choices.source))
+        self.counts_of(self.choices.source)
     }
 
     /// The marks of the whole progress, `(solved, failed)`, bundled and mine together (the menu).
@@ -187,11 +207,74 @@ impl Puzzles {
         (bs + ms, bf + mf)
     }
 
+    /// `(solved, failed)` of one source. For the puzzles from mistakes only the puzzles that are
+    /// still in the list count (the mark of one that was dropped is not shown).
+    fn counts_of(&self, source: Source) -> (usize, usize) {
+        match source {
+            Source::Bundled => self.progress.counts("bundled"),
+            Source::Mine => {
+                let mut counts = (0, 0);
+                for p in &self.mine.puzzles {
+                    match self.progress.mark("mine", &p.id) {
+                        Some(Mark::Solved) => counts.0 += 1,
+                        Some(Mark::Failed) => counts.1 += 1,
+                        None => {}
+                    }
+                }
+                counts
+            }
+        }
+    }
+
+    // ---- the puzzles from mistakes (made by the analysis, see `controller/analysis.rs`) ----
+
+    /// Has this game, with this digest of its moves, been turned into puzzles?
+    pub fn mine_processed(&self, game_id: &str, fnv: &str) -> bool {
+        self.mine.is_processed(game_id, fnv)
+    }
+
+    /// Keep a puzzle from a mistake. `false` for one that is there already or not valid.
+    pub fn add_mine(&mut self, puzzle: MinePuzzle) -> bool {
+        let progress = &self.progress;
+        self.mine.add(puzzle, &|id| {
+            progress.mark("mine", id) == Some(Mark::Solved)
+        })
+    }
+
+    /// Record that the game was turned into puzzles.
+    pub fn mark_mine_processed(&mut self, game_id: &str, fnv: &str) {
+        self.mine.mark_processed(game_id, fnv);
+    }
+
+    /// Write the list; `false` when that failed (the list stays in memory).
+    pub fn save_mine(&self) -> bool {
+        match self.mine.save() {
+            Ok(()) => true,
+            Err(e) => {
+                eprintln!("paperchess: the puzzles could not be saved: {}", e.kind());
+                false
+            }
+        }
+    }
+
+    /// The puzzles from mistakes as the list holds them (the tests of the controller read it).
+    #[cfg(test)]
+    pub fn mine(&self) -> &Mine {
+        &self.mine
+    }
+
+    /// Forget which games were turned into puzzles (to make a result complete but unprocessed).
+    #[cfg(test)]
+    pub fn forget_processed(&mut self) {
+        self.mine.processed.clear();
+    }
+
     pub fn mark(&self, source: Source, id: &str) -> Option<Mark> {
         self.progress.mark(source_name(source), id)
     }
 
-    /// The number of puzzles that match the choices (`Mine`: none until puzzles are made).
+    /// The number of puzzles that match the choices (`Mine`: all of them, difficulty and theme
+    /// are not used).
     pub fn matching(&self) -> usize {
         match (self.choices.source, self.bundled()) {
             (Source::Bundled, Some(b)) => b
@@ -204,6 +287,7 @@ impl Puzzles {
                     ThemeChoice::One(t) => r.themes.contains(&t),
                 })
                 .count(),
+            (Source::Mine, _) => self.mine.puzzles.len(),
             _ => 0,
         }
     }
@@ -255,7 +339,7 @@ impl Puzzles {
     pub fn start(&mut self) -> bool {
         self.ensure_loaded();
         if self.choices.source == Source::Mine {
-            return false;
+            return self.start_mine();
         }
         loop {
             let picked = {
@@ -293,6 +377,96 @@ impl Puzzles {
             }
             self.bad.insert(id);
         }
+    }
+
+    /// A puzzle from a mistake: the ones not tried first (the newest first), then the failed,
+    /// then the solved, skipping the last 20 shown while others are left.
+    fn start_mine(&mut self) -> bool {
+        loop {
+            let id = {
+                let class = |p: &MinePuzzle| match self.progress.mark("mine", &p.id) {
+                    None => 0,
+                    Some(Mark::Failed) => 1,
+                    Some(Mark::Solved) => 2,
+                };
+                let newest_first: Vec<&MinePuzzle> = self
+                    .mine
+                    .puzzles
+                    .iter()
+                    .rev()
+                    .filter(|p| !self.bad.contains(&p.id))
+                    .collect();
+                let fresh = |p: &&MinePuzzle| !self.recent.contains(&p.id);
+                let last = self.recent.last();
+                let pick = (0..3)
+                    .find_map(|c| {
+                        newest_first
+                            .iter()
+                            .find(|p| class(p) == c && fresh(p))
+                            .copied()
+                    })
+                    .or_else(|| {
+                        (0..3).find_map(|c| {
+                            newest_first
+                                .iter()
+                                .find(|p| class(p) == c && Some(&p.id) != last)
+                                .copied()
+                        })
+                    })
+                    .or_else(|| newest_first.first().copied());
+                match pick {
+                    Some(p) => p.id.clone(),
+                    None => return false,
+                }
+            };
+            self.recent.push(id.clone());
+            if self.recent.len() > 20 {
+                self.recent.remove(0);
+            }
+            if self.show_mine(&id) {
+                return true;
+            }
+            self.bad.insert(id);
+        }
+    }
+
+    /// Show a puzzle from a mistake by id: the position before the mistake, the stored best move
+    /// the only solution. `false` when it cannot be shown.
+    fn show_mine(&mut self, id: &str) -> bool {
+        let Some(p) = self.mine.puzzles.iter().find(|p| p.id == id).cloned() else {
+            return false;
+        };
+        let Some(start) = start_position(&p.fen) else {
+            return false;
+        };
+        let Some(solver) = Solver::new(&p.fen, std::slice::from_ref(&p.best)) else {
+            return false;
+        };
+        let user = start.turn();
+        let opening = match &p.last_san {
+            Some(san) => texts::puzzle_opening(user == Color::Black, san),
+            None => texts::find_best_move(user == Color::White),
+        };
+        let line = line_text(&start, &p.line);
+        self.active = Some(Active {
+            id: p.id.clone(),
+            source: Source::Mine,
+            rating: 0,
+            themes: Vec::new(),
+            solver,
+            attempt: Attempt::default(),
+            solution: vec![p.best.clone()],
+            user,
+            flipped: false,
+            status: opening.clone(),
+            opening,
+            line: Some(line),
+            last_move: None,
+            opening_move: None,
+            hint: HintStep::None,
+            done: false,
+        });
+        true
     }
 
     /// Show a bundled puzzle by id, with full validation. `false` when it fails.
@@ -338,6 +512,7 @@ impl Puzzles {
             flipped: false,
             status: opening.clone(),
             opening,
+            line: None,
             last_move: opening_move.clone(),
             opening_move,
             hint: HintStep::None,
@@ -490,16 +665,19 @@ impl Puzzles {
 
     /// The state of the `Puzzles` screen.
     pub fn screen_state(&self) -> Value {
-        let (solved, failed) = self.progress.counts(source_name(self.choices.source));
+        let (solved, failed) = self.counts_of(self.choices.source);
         let matching = self.matching();
         let unavailable = self.source_unavailable();
         let notice = if unavailable {
             texts::PUZZLE_FILE_UNREADABLE
-        } else if (matching == 0 && self.bundled.is_some()) || self.choices.source == Source::Mine {
-            match self.choices.source {
-                Source::Bundled => texts::NO_PUZZLES_MATCH,
-                Source::Mine => texts::NO_MISTAKE_PUZZLES,
+        } else if self.choices.source == Source::Mine && matching == 0 {
+            if self.mine.damaged {
+                texts::PUZZLE_LIST_UNREADABLE
+            } else {
+                texts::NO_MISTAKE_PUZZLES
             }
+        } else if matching == 0 && self.bundled.is_some() {
+            texts::NO_PUZZLES_MATCH
         } else if self.progress_damaged {
             texts::PROGRESS_UNREADABLE
         } else {
@@ -537,7 +715,7 @@ impl Puzzles {
             .then(|| pos.board().king_of(pos.turn()))
             .flatten();
         let orientation = if a.flipped { !a.user } else { a.user };
-        let (solved, failed) = self.progress.counts(source_name(a.source));
+        let (solved, failed) = self.counts_of(a.source);
         let hint = match (a.hint, a.solver.next_user_move()) {
             (HintStep::From, Some(m)) => json!({ "from": m.get(0..2), "to": Value::Null }),
             (HintStep::Move, Some(m)) => json!({ "from": m.get(0..2), "to": m.get(2..4) }),
@@ -554,7 +732,10 @@ impl Puzzles {
             Vec::new()
         };
         let info = match (a.done, a.source) {
-            (true, Source::Mine) => texts::FROM_YOUR_GAME.to_string(),
+            (true, Source::Mine) => match &a.line {
+                Some(line) => format!("{} · {line}", texts::FROM_YOUR_GAME),
+                None => texts::FROM_YOUR_GAME.to_string(),
+            },
             (true, Source::Bundled) => themes.join(" · "),
             (false, Source::Mine) => texts::FROM_YOUR_GAME.to_string(),
             (false, Source::Bundled) => texts::puzzle_rating(a.rating),

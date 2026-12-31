@@ -291,4 +291,6 @@ fn the_system_random_source_stays_in_range() {
 #[test]
 fn the_count_line_shows_matching_solved_and_failed() {
     assert_eq!(count_line(120, 7, 3), "120 puzzles · 7 solved · 3 failed");
+    assert_eq!(count_line(1, 0, 0), "1 puzzle · 0 solved · 0 failed");
+    assert_eq!(count_line(0, 0, 0), "0 puzzles · 0 solved · 0 failed");
 }

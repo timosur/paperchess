@@ -376,6 +376,12 @@ fn the_puzzle_texts_are_the_spec_strings() {
     assert_eq!(puzzle_rating(1544), "Puzzle rating 1544");
     assert_eq!(making_puzzles(3, 12), "Making puzzles… 3 of 12");
     assert_eq!(puzzles_from_game(2), "2 puzzles from this game.");
+    assert_eq!(puzzles_from_game(1), "1 puzzle from this game.");
+    assert_eq!(puzzles_from_game(0), "No puzzles from this game.");
+    assert_eq!(
+        making_stopped(3, 7),
+        "Making puzzles stopped at 3 of 7. Tap Analyse to go on."
+    );
     assert_eq!(
         PUZZLES_NOT_AVAILABLE,
         "Puzzles are not available while a Lichess game is open."

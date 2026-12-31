@@ -172,7 +172,7 @@ fn a_bad_file_is_set_aside_once_and_the_list_starts_empty() {
     .unwrap();
     let cases: Vec<(&str, Vec<u8>)> = vec![
         ("not json", b"not json".to_vec()),
-        ("truncated", good[..good.len() - 3].as_bytes().to_vec()),
+        ("truncated", good.as_bytes()[..good.len() - 3].to_vec()),
         (
             "version 2",
             br#"{"version":2,"puzzles":[],"processed":[]}"#.to_vec(),

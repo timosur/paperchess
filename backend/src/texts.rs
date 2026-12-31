@@ -377,9 +377,18 @@ pub fn making_puzzles(done: usize, total: usize) -> String {
     format!("Making puzzles… {done} of {total}")
 }
 
-/// `3 puzzles from this game.` (`No puzzles from this game.` for none, handled by the caller).
+/// `3 puzzles from this game.`, `1 puzzle from this game.` or `No puzzles from this game.`
 pub fn puzzles_from_game(n: usize) -> String {
-    format!("{n} puzzles from this game.")
+    match n {
+        0 => NO_PUZZLES_FROM_GAME.to_string(),
+        1 => "1 puzzle from this game.".to_string(),
+        n => format!("{n} puzzles from this game."),
+    }
+}
+
+/// `Making puzzles stopped at 3 of 7. Tap Analyse to go on.`
+pub fn making_stopped(done: usize, total: usize) -> String {
+    format!("Making puzzles stopped at {done} of {total}. Tap Analyse to go on.")
 }
 
 /// The label of a theme, for the info line after a puzzle ends.

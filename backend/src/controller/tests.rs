@@ -3647,7 +3647,7 @@ fn choices_are_kept_in_memory_and_start_shows_a_matching_puzzle() {
     choose(&mut c, "hard", "fork");
     assert_eq!(
         c.state()["puzzles"]["countLine"],
-        "1 puzzles · 0 solved · 0 failed"
+        "1 puzzle · 0 solved · 0 failed"
     );
     cmd(&mut c, json!({"cmd": "puzzleStart"}));
     let s = c.state();

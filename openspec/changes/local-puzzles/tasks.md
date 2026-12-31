@@ -50,9 +50,9 @@ Every section leaves `make check` passing (no warning). Names in backticks after
 
 ## 10. Puzzles from mistakes
 
-- [ ] 10.1 `backend/src/puzzle/mine.rs`: the file (strict, 200 limit and eviction, atomic, damaged renamed, `processed` list). Tests: `The game leaves the archive`, `Full`, `A hostile file`, `Written atomically`, `The same position twice`.
-- [ ] 10.2 The creation step in the analysis run: selection of at most 12 positions, the win-percentage rules with the function of `game-analysis`, `Making puzzles… n of m`, `Stop`, `processed`, the notices. Tests with the fake engine and scripted two-line answers: `An only move becomes a puzzle`, `Two good moves`, `The second line walks into a mate`, `Already lost`, `Stop`, `Processed once`, `Engine crash or hang while making puzzles`, `Not while a Lichess game is open` (no engine process, as the analysis guard test).
-- [ ] 10.3 A puzzle from a mistake as a `localPuzzle` (`source: mine`): start position, status with `lastSan`, check against the best move only, `Line:` after solving, the `Puzzles` source count. Tests: `The best move`, `The move the user played in the game`, `A good but different move`, `Puzzles work offline and send nothing` (no network call: the test binds no socket and the code path has no HTTP client).
+- [x] 10.1 `backend/src/puzzle/mine.rs`: the file (strict, 200 limit and eviction, atomic, damaged renamed, `processed` list). Tests: `The game leaves the archive`, `Full`, `A hostile file`, `Written atomically`, `The same position twice`.
+- [x] 10.2 The creation step in the analysis run: selection of at most 12 positions, the win-percentage rules with the function of `game-analysis`, `Making puzzles… n of m`, `Stop`, `processed`, the notices. Tests with the fake engine and scripted two-line answers: `An only move becomes a puzzle`, `Two good moves`, `The second line walks into a mate`, `Already lost`, `Stop`, `Processed once`, `Engine crash or hang while making puzzles`, `Not while a Lichess game is open` (no engine process, as the analysis guard test).
+- [x] 10.3 A puzzle from a mistake as a `localPuzzle` (`source: mine`): start position, status with `lastSan`, check against the best move only, `Line:` after solving, the `Puzzles` source count. Tests: `The best move`, `The move the user played in the game`, `A good but different move`, `Puzzles work offline and send nothing` (no network call: the test binds no socket and the code path has no HTTP client).
 
 ## 11. README and wrap-up
 
