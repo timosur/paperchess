@@ -221,8 +221,8 @@ statically; there is no OpenSSL.
 - **The `getaddrinfo` linker warning.** Because the own resolver was dropped, the static build still links glibc's
   `getaddrinfo`, and the linker says so (both targets, `cargo build --release` with `crt-static`):
   `Using 'getaddrinfo' in statically linked applications requires at runtime the shared libraries from the glibc version used
-  for linking`. It is shown here, not hidden. On the reMarkable 2 the probe resolved names fine despite it, because the tablet
-  has the glibc shared libraries a static binary loads for name lookup. Whether the same holds on the other tablets, and with
+  for linking`. It is shown here, not hidden. On the reMarkable 2 the probe resolved names fine despite it (probably because the tablet
+  has the glibc shared libraries a static binary loads for name lookup; not confirmed). Whether the same holds on the other tablets, and with
   the binary built in the release image, is Manual check 11.1. `make package` must be built in the release image
   `ghcr.io/toltec-dev/rust:v4.0` for a release; the sandbox build only proves that the code compiles for the tablet.
 - **`make package` in the sandbox.** Not run: its inputs are not cached (`build/cache/` holds neither the Stockfish source
