@@ -404,7 +404,7 @@ fn a_damaged_progress_file_is_renamed_once_and_the_notice_shows() {
     );
     assert_eq!(p.screen_state()["solved"], 0);
     assert!(!path.exists());
-    assert!(path.with_extension("damaged").exists());
+    assert!(path.with_file_name("progress.json.damaged").exists());
 }
 
 #[test]

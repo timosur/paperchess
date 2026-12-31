@@ -225,7 +225,9 @@ impl Attempt {
 /// Rename a damaged file to `<name>.damaged`, once: when the target already exists the
 /// damaged file is removed instead, so it is never renamed twice and never read again.
 fn rename_damaged(path: &Path) {
-    let damaged = path.with_extension("damaged");
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".damaged");
+    let damaged = PathBuf::from(name);
     if damaged.exists() {
         let _ = std::fs::remove_file(path);
     } else {
