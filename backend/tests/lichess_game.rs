@@ -1127,3 +1127,102 @@ fn a_game_full_after_a_wrong_one_in_the_same_batch_is_not_taken_from_the_stopped
         rig.fake.requests_for(&stream_path()).len() >= 2
     });
 }
+
+// ---- the stream does not start again at once, whatever the game says ----
+
+/// Run for `ms`; every time a new game stream is current, put `lines` into it.
+fn feed_new_streams(c: &mut Controller, ms: u64, lines: &dyn Fn() -> Vec<Value>) {
+    let end = Instant::now() + Duration::from_millis(ms);
+    let mut last = None;
+    while Instant::now() < end {
+        turn(c);
+        let gen = c.net().and_then(|n| n.current_gen(StreamKind::Game));
+        if gen.is_some() && gen != last {
+            last = gen;
+            for line in lines() {
+                inject_line(c, line);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_game_full_and_a_good_state_followed_by_a_bad_one_in_a_loop_start_few_streams() {
+    let rig = Rig::new("backoff-bad");
+    let mut c = started(&rig);
+    feed_new_streams(&mut c, 3_000, &|| {
+        vec![
+            full("", 600_000, 600_000),
+            state_line("", 590_000, 600_000),
+            state_line("e2e5", 600_000, 600_000),
+        ]
+    });
+    let streams = rig.fake.requests_for(&stream_path()).len();
+    assert!(
+        (3..=12).contains(&streams),
+        "{streams} streams in 3 s (a backoff of 50 ms doubling gives about 7)"
+    );
+}
+
+#[test]
+fn a_move_that_the_server_never_takes_starts_few_streams() {
+    let rig = Rig::new("backoff-unsent");
+    rig.fake
+        .on("POST", &move_path("e2e4"), Reply::status(502));
+    let mut c = started(&rig);
+    tap(&mut c, "e2", "e4");
+    for tries in 1..=3usize {
+        for _ in 0..100 {
+            turn_later(&mut c, Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(10));
+            if rig.moves_sent().len() >= tries {
+                break;
+            }
+        }
+    }
+    feed_new_streams(&mut c, 3_000, &|| vec![full("", 600_000, 600_000)]);
+    let streams = rig.fake.requests_for(&stream_path()).len();
+    assert!(
+        (3..=12).contains(&streams),
+        "{streams} streams in 3 s (a backoff of 50 ms doubling gives about 7)"
+    );
+    assert!(rig.moves_sent().len() >= 4, "the loop did run");
+}
+
+// ---- a name that is not known yet is not the game's fault ----
+
+#[test]
+fn a_game_without_a_known_side_is_not_given_up_while_the_name_is_missing_and_plays_once_it_comes() {
+    let rig = Rig::new("name-unknown");
+    rig.fake.on("GET", "/api/account", Reply::status(503));
+    rig.fake.on(
+        "GET",
+        EVENTS,
+        Reply::stream(vec![
+            Step::Pause(Duration::from_millis(300)),
+            Step::Line(
+                json!({"type":"gameStart","game":{"gameId":GAME_ID,"id":GAME_ID,
+                "source":"lobby","hasMoved":false,"speed":"rapid","rated":false,
+                "status":{"id":20,"name":"started"},"variant":{"key":"standard"}}})
+                .to_string(),
+            ),
+        ])
+        .hold_open(),
+    );
+    let mut c = in_game(&rig);
+    // The players' names are not the user's: the side cannot be found.
+    let mut stranger = full("", 600_000, 600_000);
+    stranger["white"]["name"] = json!("someone");
+    stranger["black"]["name"] = json!("else");
+    feed_new_streams(&mut c, 1_500, &|| vec![stranger.clone()]);
+    assert_ne!(status(&c), "Lichess sent a game the app cannot read.");
+    // The name arrives.
+    rig.fake.on(
+        "GET",
+        "/api/account",
+        Reply::json(r#"{"username":"tester"}"#),
+    );
+    feed_new_streams(&mut c, 1_500, &|| vec![full("", 600_000, 600_000)]);
+    until(&mut c, "the user to move", |c| status(c) == "Your move.");
+}
