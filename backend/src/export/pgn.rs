@@ -80,7 +80,7 @@ pub fn build(game: &GameData) -> Result<String, Error> {
     let mut tokens: Vec<String> = Vec::new();
     for (i, san) in game.sans.iter().enumerate() {
         let black = black_to_move ^ (i % 2 == 1);
-        let move_no = number + ((i + usize::from(black_to_move)) / 2) as u32;
+        let move_no = number.saturating_add(((i + usize::from(black_to_move)) / 2) as u32);
         if !black {
             tokens.push(format!("{move_no}."));
         } else if i == 0 {

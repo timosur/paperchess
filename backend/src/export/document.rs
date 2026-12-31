@@ -382,7 +382,7 @@ fn move_lines(game: &GameData) -> Vec<String> {
     let mut i = 0;
     if black_first && !sans.is_empty() {
         lines.push(format!("{number}... {}", sans[0]));
-        number += 1;
+        number = number.saturating_add(1);
         i = 1;
     }
     while i < sans.len() {
@@ -390,7 +390,7 @@ fn move_lines(game: &GameData) -> Vec<String> {
             Some(b) => lines.push(format!("{number}. {} {b}", sans[i])),
             None => lines.push(format!("{number}. {}", sans[i])),
         }
-        number += 1;
+        number = number.saturating_add(1);
         i += 2;
     }
     lines

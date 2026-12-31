@@ -275,3 +275,16 @@ fn a_black_mistake_is_numbered_with_three_dots() {
         texts[0]
     );
 }
+
+#[test]
+fn a_start_position_with_the_largest_move_number_is_no_overflow() {
+    let (mut game, _) = sample_game(0, None);
+    game.start_fen = Some("4k3/8/8/8/8/8/8/R3K3 w - - 0 4294967295".into());
+    game.sans = ["Kd2", "Kd7", "Kd3", "Kd6"].map(String::from).to_vec();
+    assert!(game_pdf(&game).is_ok());
+    let pgn = crate::export::pgn::build(&game).unwrap();
+    assert!(
+        pgn.ends_with("4294967295. Kd2 Kd7 4294967295. Kd3 Kd6 *\n"),
+        "{pgn}"
+    );
+}
