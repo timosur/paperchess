@@ -312,7 +312,7 @@ fn a_lobby_game_that_starts_after_cancelling_is_aborted_and_not_shown() {
         "GET",
         EVENTS,
         Reply::stream(vec![
-            Step::Pause(Duration::from_millis(500)),
+            Step::AfterClose(SEEK.to_string()),
             Step::Line(game_start(GAME_ID, "lobby", false)),
         ])
         .hold_open(),
@@ -1333,7 +1333,7 @@ fn late_401_in_a_second_seek(rig: &Rig, second: Reply) -> Controller {
         "GET",
         EVENTS,
         Reply::stream(vec![
-            Step::Pause(Duration::from_millis(400)),
+            Step::AfterClose(SEEK.to_string()),
             Step::Line(game_start("late0001", "lobby", false)),
         ])
         .hold_open(),
