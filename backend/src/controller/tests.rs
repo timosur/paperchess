@@ -3818,7 +3818,13 @@ fn closing_mid_puzzle_keeps_the_mark_and_starts_on_the_menu() {
 fn puzzles_are_not_available_while_a_lichess_game_is_open_and_no_file_is_read() {
     let dir = Dir::new();
     let mut c = start_with_puzzles(&dir);
-    c.screen = crate::controller::Screen::Seek;
+    c.begin_lock(crate::lichess::marker::Marker::seeking(
+        10,
+        5,
+        false,
+        1_800_000_000,
+    ))
+    .expect("a marker");
     let engine_before = c.engine.is_some();
     let s = c.state();
     assert_eq!(s["puzzleMenu"]["available"], false);

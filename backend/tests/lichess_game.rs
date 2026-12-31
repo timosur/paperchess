@@ -110,6 +110,8 @@ impl Rig {
         };
         s.role_available = false;
         s.movetime_ms = Some(100);
+        s.puzzles_path =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/puzzles/fixture.tsv");
         s.role_path = self.dir.join("no-role");
         s.lichess_url = self.fake.url();
         s.lichess.backoff_base = Duration::from_millis(self.backoff_ms);
@@ -2222,7 +2224,24 @@ fn a_whole_lichess_game_leaves_save_and_save_prev_as_they_were_and_the_offline_g
 fn a_puzzle_command_during_a_game_starts_no_engine_and_changes_nothing() {
     let mut rig = Rig::new("puzzle-in-game");
     rig.engine = true;
-    let mut c = started(&rig);
+    let mut c = rig.start();
+    // The puzzle file was read before the game, so that a command that got through would work.
+    send(&mut c, json!({"cmd":"puzzles"}));
+    assert_eq!(c.state()["screen"], "puzzles");
+    send(
+        &mut c,
+        json!({"cmd":"puzzleChoose","source":"bundled","difficulty":"easy","theme":"mateIn1"}),
+    );
+    send(&mut c, json!({"cmd":"menu"}));
+    send(&mut c, json!({"cmd":"lichess"}));
+    send(&mut c, json!({"cmd":"play"}));
+    send(&mut c, json!({"cmd":"seek","control":"10+5","rated":false}));
+    until(&mut c, "the game screen", |c| c.state()["screen"] == "game");
+    until(&mut c, "the game stream", |_| {
+        !rig.fake.requests_for(&stream_path()).is_empty()
+    });
+    run_for(&mut c, 150);
+    inject_line(&mut c, full("", 600_000, 600_000));
     until(&mut c, "the engine to be gone", |_| !rig.pidfile().exists());
     let before = c.state();
     for command in [

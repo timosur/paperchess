@@ -206,11 +206,11 @@ order (their specs are the base of the added requirements here). Task numbers ar
   unknown`, `Restart without a network`, `Restart with a revoked token`, `No network inside the lock`, `A revoked token
   inside and after the lock`, `The server ends the game first`, `The deadline with the game still listed`, `The deadline with no network`, `A game adopted from a seek` (createdAt 40 minutes ago, missing, invalid, in the future), `Leaving is refused`; `engine: The lock stays while the game is still listed`; `lichess-auth: A locked-out user with
   no second device`.
-- [ ] 6.3 Failure scenarios of the whole game and the guarantees that need a game: `lichess-network: Wi-Fi lost mid-game`,
+- [x] 6.3 Failure scenarios of the whole game and the guarantees that need a game: `lichess-network: Wi-Fi lost mid-game`,
   `The server stream ends`, `lichess-game: The tablet sleeps mid-game`; `lichess-auth: The token is revoked during a game`,
   `Sign-out during a game`; `engine: The engine stays off for the whole game`; `saved-game: Offline game and a Lichess
   game` (bytes and mtimes of `save` and `save.prev`).
-- [ ] 6.4 Frontend: `LichessGameScreen.qml` at 1404×1872 (opponent bar, 1296 board with 162 px squares via a `BoardView` size
+- [x] 6.4 Frontend: `LichessGameScreen.qml` at 1404×1872 (opponent bar, 1296 board with 162 px squares via a `BoardView` size
   property, own bar, info strip, button row of 4 × 330 px with 12 px gaps, clock boxes inverted for the side to move, the
   **in-place confirm view** `Yes, resign`/`Yes, abort` + `No`, no `MoveList`), `State.js` fields, the dirty set with `clocks`
   and `infoStrip`. QML tests: `game-screen: Layout`, `Only changed areas refresh`, `The running clock is inverted`,

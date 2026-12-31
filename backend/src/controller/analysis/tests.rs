@@ -1574,7 +1574,13 @@ fn no_puzzle_is_made_while_a_lichess_game_is_open() {
     // Make the result complete but not processed again.
     c.puzzles.forget_processed();
     let gos = dir.gos();
-    c.screen = crate::controller::Screen::Seek;
+    c.begin_lock(crate::lichess::marker::Marker::seeking(
+        10,
+        5,
+        false,
+        1_800_000_000,
+    ))
+    .expect("a marker");
     let a = c.state()["analysis"].clone();
     assert_eq!(a["state"], "done", "the step is closed");
     assert_eq!(a["canStart"], false);
@@ -1584,7 +1590,7 @@ fn no_puzzle_is_made_while_a_lichess_game_is_open() {
     assert_eq!(dir.gos(), gos);
     assert!(wait_gone_all(&dir), "no engine process");
     // Opened again, the step is there.
-    c.screen = crate::controller::Screen::Review;
+    c.lock = None;
     assert_eq!(c.state()["analysis"]["state"], "partial");
 }
 
@@ -1596,7 +1602,13 @@ fn a_lichess_game_that_opens_during_the_step_stops_it_and_ends_the_engine() {
     let mut c = open(&dir, &entry);
     cmd(&mut c, json!({"cmd": "analyse"}));
     pump(&mut c, |c| c.analysis.making.is_some());
-    c.screen = crate::controller::Screen::Seek;
+    c.begin_lock(crate::lichess::marker::Marker::seeking(
+        10,
+        5,
+        false,
+        1_800_000_000,
+    ))
+    .expect("a marker");
     pump(&mut c, |c| an_state(c) == "stopped");
     assert!(wait_gone_all(&dir));
 }
