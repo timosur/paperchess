@@ -125,9 +125,10 @@ impl Bundled {
                 Some(row) => rows.push(row),
                 None => skipped += 1,
             }
-            if skipped * 20 > total {
-                return Err(LoadError::TooManyBadLines);
-            }
+        }
+        // Judged at the end: one bad line near the top is not "more than one in twenty".
+        if skipped * 20 > total {
+            return Err(LoadError::TooManyBadLines);
         }
         if count != rows.len() + skipped {
             // The header's count does not match the lines: the file was damaged or truncated.
