@@ -830,7 +830,15 @@ impl Controller {
     /// The final state of the game has come (Lichess's `status`): the marker goes and the lock
     /// with it. The screen stays on the result until `Done`.
     fn play_end_check(&mut self) {
-        if self.play.game.as_ref().is_some_and(LiveGame::is_over) && self.lock.is_some() {
+        if !self.play.game.as_ref().is_some_and(LiveGame::is_over) {
+            return;
+        }
+        // No further requests for a finished game: what the stream says later is not read, so a
+        // stray `started` cannot bring it back to life.
+        if let Some(net) = self.net.as_mut() {
+            net.stop_stream(StreamKind::Game);
+        }
+        if self.lock.is_some() {
             self.drop_lock();
             self.net_changed = true;
         }

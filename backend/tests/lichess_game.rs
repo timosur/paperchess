@@ -1554,6 +1554,31 @@ fn done_after_the_result_leaves_for_the_lichess_menu_and_offline_play_is_back() 
 }
 
 #[test]
+fn a_finished_game_stays_over_when_the_old_stream_says_started_again() {
+    let rig = Rig::new("revive");
+    let mut c = started(&rig);
+    let gen = c
+        .net()
+        .and_then(|n| n.current_gen(StreamKind::Game))
+        .expect("a game stream");
+    inject_line(&mut c, ended("", "mate", Some("black")));
+    assert!(rig.marker().is_none());
+    c.net()
+        .expect("a network handle")
+        .inject_for_test(NetEvent::Stream {
+            kind: StreamKind::Game,
+            gen,
+            event: StreamEvent::Line(state_line("", 600_000, 600_000)),
+        });
+    drop(c.poll_net());
+    assert_eq!(status(&c), "Checkmate — Bob wins.");
+    assert_eq!(lichess(&c)["canDone"], true);
+    assert!(rig.marker().is_none());
+    send(&mut c, json!({"cmd":"done"}));
+    assert_eq!(c.state()["screen"], "lichessMenu");
+}
+
+#[test]
 fn a_game_that_is_not_over_keeps_its_marker_whatever_the_stream_does() {
     let rig = Rig::new("marker-stays");
     let mut c = started(&rig);
