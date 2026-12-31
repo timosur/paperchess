@@ -175,7 +175,8 @@ impl Controller {
     /// Open the stream of the game of the marker (or any listed game of it). A game that is
     /// open already is left alone.
     pub(super) fn resume_game(&mut self, id: &str, colour: Option<Color>) {
-        if self.play_active() {
+        // A game stopped by a `401` is opened again after the new sign-in.
+        if self.play_active() && !self.play.unauthorized() {
             return;
         }
         self.play_begin(id, colour);

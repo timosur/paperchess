@@ -751,6 +751,7 @@ impl Controller {
                     self.follow_with_board(Cause::Reset);
                 }
             }
+            "flip" if self.play_active() => self.play_flip(),
             "flip" => match self.review.as_mut() {
                 Some(r) if self.screen == Screen::Review => r.orientation = !r.orientation,
                 _ if self.screen == Screen::Offline => self.game.flip(),

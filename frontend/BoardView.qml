@@ -25,8 +25,10 @@ Item {
     // A pawn move to the last rank: the piece has to be chosen first.
     signal promotionNeeded(string from, string to)
 
-    width: 1404
-    height: 1404
+    // The side of the board: 1404 px, or 1296 px (162 px squares) on the Lichess game screen.
+    property int size: 1404
+    width: size
+    height: size
 
     // The pixel where column or row `n` (0..8) starts: whole pixels, so the squares are 175 or
     // 176 px wide and the board is exactly as wide as it is told.

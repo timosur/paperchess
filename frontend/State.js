@@ -345,6 +345,17 @@ function puzzle(v) {
     };
 }
 
+// The two clock boxes of a Lichess game: short texts (`10 min`, `1:35`, `0:07`), nothing else.
+var MAX_NAME = 80;
+var MAX_CLOCK = 12;
+function clocks(v) {
+    var c = isObject(v) ? v : {};
+    return {
+        "opponent": typeof c.opponent === "string" ? c.opponent.substring(0, MAX_CLOCK) : "",
+        "own": typeof c.own === "string" ? c.own.substring(0, MAX_CLOCK) : ""
+    };
+}
+
 // The `lichess` object of the Lichess screens. Both shapes are always complete: the menu's
 // `account`, `name`, `text` and `status`, and the sign-in's `phase`, `qr`, `wifi`, `hint` and
 // `retry`; a game's `info` and its resign, abort, draw and done flags. Unknown values become the safest ones: signed out, and a failed sign-in (which offers
@@ -368,6 +379,10 @@ function lichess(v) {
         "rated": v.rated === true,
         "back": v.back === true,
         "signInAgain": v.signInAgain === true,
+        "opponent": text(v.opponent).substring(0, MAX_NAME),
+        "own": text(v.own).substring(0, MAX_NAME),
+        "clocks": clocks(v.clocks),
+        "running": oneOf(v.running, ["own", "opponent"], null),
         "info": text(v.info),
         "canAbort": v.canAbort === true,
         "canResign": v.canResign === true,

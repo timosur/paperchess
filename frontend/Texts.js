@@ -198,3 +198,17 @@ function seekLine(rated) {
 function seekChosen(label, rated) {
     return label + " · " + (rated ? "rated" : "casual");
 }
+
+// The Lichess game screen (lichess-game, design decision 14). The statuses, the info strip and the
+// clocks come from the backend; these are the buttons and the questions of the in-place confirm.
+var gameResign = "Resign";
+var gameAbort = "Abort";
+var gameOfferDraw = "Offer draw";
+var gameAcceptDraw = "Accept draw";
+var gameDeclineDraw = "Decline";
+var gameDone = "Done";
+var gameResignQuestion = "Resign this game?";
+var gameAbortQuestion = "Abort this game?";
+var gameYesResign = "Yes, resign";
+var gameYesAbort = "Yes, abort";
+var gameNo = "No";

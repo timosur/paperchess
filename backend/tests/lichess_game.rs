@@ -47,6 +47,8 @@ struct Rig {
     fake: FakeLichess,
     /// Run with the fake engine, so that a start of the engine can be seen.
     engine: bool,
+    /// The first wait of the stream's backoff.
+    backoff_ms: u64,
 }
 
 impl Rig {
@@ -58,6 +60,7 @@ impl Rig {
             dir,
             fake: FakeLichess::start(),
             engine: false,
+            backoff_ms: 50,
         };
         token::save(
             &rig.dir,
@@ -94,17 +97,22 @@ impl Rig {
         let mut s = Settings::from_env();
         s.data_dir = self.dir.clone();
         s.engine_path = if self.engine {
-            s.engine_args = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/fake_engine.sh")
-                .into_os_string()];
+            s.engine_args = vec![
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fake_engine.sh")
+                    .into_os_string(),
+                self.dir.join("engine.log").into_os_string(),
+                self.dir.join("engine.pid").into_os_string(),
+            ];
             PathBuf::from("/bin/bash")
         } else {
             PathBuf::from("/nonexistent/engine")
         };
         s.role_available = false;
+        s.movetime_ms = Some(100);
         s.role_path = self.dir.join("no-role");
         s.lichess_url = self.fake.url();
-        s.lichess.backoff_base = Duration::from_millis(50);
+        s.lichess.backoff_base = Duration::from_millis(self.backoff_ms);
         s.sign_in = SignInSettings {
             bind: "127.0.0.1:0".into(),
             lan_ip: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
@@ -1770,5 +1778,495 @@ fn a_resign_or_an_abort_that_gets_a_5xx_says_lichess_did_not_answer() {
             status(c) == "Lichess did not answer. Try again."
         });
         assert!(rig.marker().is_some());
+    }
+}
+
+// ---- 6.3: failures of a whole game, and the guarantees that need a game ----
+
+use std::io::{Read, Write};
+use std::net::TcpStream;
+
+const PLAYING: &str = "/api/account/playing";
+
+impl Rig {
+    fn pidfile(&self) -> PathBuf {
+        self.dir.join("engine.pid")
+    }
+
+    /// How often the fake engine was told `go`.
+    fn gos(&self) -> usize {
+        fs::read_to_string(self.dir.join("engine.log"))
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.starts_with("go"))
+            .count()
+    }
+
+    /// The engine is off: no process of the controller, no pid file, and no `go` after `gos`.
+    fn engine_is_off(&self, c: &Controller, gos: usize) {
+        assert!(!c.engine_running(), "the controller holds no engine");
+        assert!(!self.pidfile().exists(), "no engine process runs");
+        assert_eq!(self.gos(), gos, "the engine was not asked");
+    }
+}
+
+/// One turn of the loop with the lock (a restart with a marker is resumed by it).
+fn turn_locked(c: &mut Controller) {
+    c.poll_lock(Instant::now(), now_ms());
+    turn(c);
+}
+
+fn until_locked(c: &mut Controller, what: &str, done: impl Fn(&Controller) -> bool) {
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        turn_locked(c);
+        if done(c) {
+            return;
+        }
+        assert!(
+            Instant::now() < end,
+            "timed out waiting for {what}: {}",
+            c.state()["status"]
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn http_get(port: u16, target: &str) -> (u16, Vec<(String, String)>, String) {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+    s.set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("timeout");
+    s.write_all(format!("GET {target} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes())
+        .expect("write");
+    let mut out = String::new();
+    let _ = s.read_to_string(&mut out);
+    let (head, body) = out.split_once("\r\n\r\n").expect("response");
+    let mut lines = head.split("\r\n");
+    let code = lines
+        .next()
+        .expect("status")
+        .split(' ')
+        .nth(1)
+        .expect("code");
+    let headers = lines
+        .filter_map(|l| l.split_once(": "))
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    (code.parse().expect("number"), headers, body.to_string())
+}
+
+/// The phone side of the sign-in: the page of the short address, Lichess, the callback.
+fn complete_sign_in(rig: &Rig, c: &mut Controller) {
+    assert_eq!(c.state()["screen"], "signIn");
+    let wifi = c.state()["lichess"]["wifi"]
+        .as_str()
+        .expect("wifi")
+        .to_string();
+    let (head, path) = wifi.split_once("/s/").expect("short address");
+    let port: u16 = head
+        .rsplit(':')
+        .next()
+        .expect("port")
+        .parse()
+        .expect("number");
+    let (code, headers, _) = http_get(port, &format!("/s/{path}"));
+    assert_eq!(code, 302);
+    let location = headers
+        .iter()
+        .find(|(k, _)| k == "Location")
+        .expect("Location")
+        .1
+        .clone();
+    let target = location.strip_prefix(&rig.fake.url()).expect("fake");
+    let (_, _, body) = http_get(rig.fake.port(), target);
+    let page: Value = serde_json::from_str(&body).expect("json");
+    let callback = format!(
+        "/callback?code={}&state={}",
+        page["code"].as_str().expect("code"),
+        page["state"].as_str().expect("state")
+    );
+    assert_eq!(http_get(port, &callback).0, 200);
+}
+
+/// A game after two plies with White to move; the stream answers the next requests as `replies`.
+fn running_with_stream(rig: &Rig, wtime: u64, replies: Vec<Reply>) -> Controller {
+    let c = running(rig, wtime);
+    rig.fake.on_seq("GET", &stream_path(), replies);
+    c
+}
+
+/// lichess-network: Wi-Fi lost mid-game
+#[test]
+fn wifi_lost_mid_game_reconnects_with_backoff_keeps_counting_and_a_new_game_full_replaces_the_game()
+{
+    let mut rig = Rig::new("wifi-lost");
+    rig.backoff_ms = 100;
+    let back = full("e2e4 e7e5 g1f3", 150_000, 590_000).to_string();
+    let mut c = running_with_stream(
+        &rig,
+        183_000,
+        vec![
+            Reply::status(503),
+            Reply::status(503),
+            Reply::status(503),
+            Reply::stream(vec![Step::Line(back)]).hold_open(),
+        ],
+    );
+    assert_eq!(clocks(&c).1, "3 min");
+    let dropped = Instant::now();
+    inject(&c, StreamEvent::Failed(NetError::Io));
+    drop(c.poll_net());
+    assert_eq!(status(&c), "No connection to Lichess. Reconnecting…");
+    assert!(legal(&c).is_empty());
+    // The clocks keep counting on the display while there is no connection.
+    assert!(turn_later(&mut c, secs(3.5)));
+    assert_eq!(clocks(&c).1, "2 min");
+    assert_eq!(status(&c), "No connection to Lichess. Reconnecting…");
+    // Three refusals, then the answer: the retries follow the backoff, they are not a flood.
+    until(&mut c, "the new game full", |c| {
+        c.state()["moves"] == json!(["e4", "e5", "Nf3"])
+    });
+    assert_eq!(rig.fake.requests_for(&stream_path()).len(), 5);
+    assert!(
+        dropped.elapsed() >= Duration::from_millis(250),
+        "three waits of 100, 200 and 400 ms (less 20 %), not a flood: {:?}",
+        dropped.elapsed()
+    );
+    // The new `gameFull` replaced the clocks and the status cleared.
+    assert_eq!(clocks(&c).1, "2 min");
+    assert_eq!(status(&c), "Waiting for Bob…");
+    assert_eq!(c.state()["lichess"]["connected"], true);
+}
+
+/// lichess-network: The server stream ends
+#[test]
+fn a_game_stream_that_ends_without_a_final_status_is_read_again_at_once_from_the_game_full() {
+    let mut rig = Rig::new("stream-ends");
+    // A long first wait: a retry that came after it would be far too late for this test.
+    rig.backoff_ms = 5_000;
+    rig.fake.on_seq(
+        "GET",
+        &stream_path(),
+        vec![
+            Reply::lines(&[&full("", 600_000, 600_000).to_string()]),
+            Reply::stream(vec![Step::Line(
+                full("e2e4 e7e5", 580_000, 590_000).to_string(),
+            )])
+            .hold_open(),
+        ],
+    );
+    let mut c = in_game(&rig);
+    until(&mut c, "the game read again", |c| {
+        c.state()["moves"] == json!(["e4", "e5"])
+    });
+    assert_eq!(rig.fake.requests_for(&stream_path()).len(), 2);
+    assert_eq!(clocks(&c), ("9 min".into(), "9 min".into()));
+    assert!(rig.marker().is_some(), "the game goes on");
+}
+
+/// lichess-game: The tablet sleeps mid-game
+#[test]
+fn a_tablet_that_sleeps_ten_minutes_restarts_the_stream_and_shows_the_servers_clocks() {
+    let mut rig = Rig::new("sleeps");
+    rig.backoff_ms = 20;
+    let back = full("e2e4 e7e5", 97_000, 590_000).to_string();
+    let mut c = running_with_stream(
+        &rig,
+        900_000,
+        vec![Reply::stream(vec![Step::Line(back)]).hold_open()],
+    );
+    assert_eq!(clocks(&c).1, "15 min");
+    assert_eq!(rig.fake.requests_for(&stream_path()).len(), 1);
+    // The wall clock jumps by 10 minutes, the monotonic one does not: the tablet slept.
+    c.poll_game(Instant::now(), now_ms() + 600_000);
+    // Nothing arrives for 10 s: the suspect stream is restarted.
+    turn_later(&mut c, secs(11.0));
+    assert_eq!(
+        clocks(&c).1,
+        "4 min",
+        "the sleep is taken from the running clock"
+    );
+    for _ in 0..40 {
+        if rig.fake.requests_for(&stream_path()).len() >= 2 {
+            break;
+        }
+        turn_later(&mut c, secs(11.0));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        rig.fake.requests_for(&stream_path()).len(),
+        2,
+        "the stream was restarted"
+    );
+    until(&mut c, "the servers clocks", |c| clocks(c).1 == "1:35");
+    assert_eq!(clocks(&c).0, "9 min");
+    assert!(rig.marker().is_some());
+}
+
+/// lichess-auth: The token is revoked during a game
+#[test]
+fn a_token_revoked_during_a_game_asks_for_a_new_sign_in_and_the_same_game_goes_on() {
+    let mut rig = Rig::new("revoked");
+    rig.engine = true;
+    rig.fake.on("POST", &move_path("e2e4"), Reply::status(401));
+    rig.fake.on(
+        "GET",
+        PLAYING,
+        Reply::json(
+            &json!({"nowPlaying":[{"gameId":GAME_ID,"fullId":"5IrD6Gzzabcd","color":"white",
+                "source":"lobby","rated":false,"speed":"rapid","hasMoved":false,
+                "isMyTurn":true,"variant":{"key":"standard"}}]})
+            .to_string(),
+        ),
+    );
+    let mut c = started(&rig);
+    let marker = rig.marker().expect("the game's marker");
+    tap(&mut c, "e2", "e4");
+    until(&mut c, "the token text", |c| {
+        status(c) == "Your Lichess sign-in is no longer valid."
+    });
+    assert_eq!(lichess(&c)["signInAgain"], true);
+    assert_eq!(
+        rig.marker().expect("the marker stays").game_id,
+        marker.game_id
+    );
+    assert!(legal(&c).is_empty());
+    let streams = rig.fake.requests_for(&stream_path()).len();
+    // `Sign in again` is the sign-in of a locked game: the screen of the QR code, then back.
+    send(&mut c, json!({"cmd":"signIn"}));
+    assert_eq!(c.state()["screen"], "signIn");
+    complete_sign_in(&rig, &mut c);
+    rig.fake.on(
+        "GET",
+        &stream_path(),
+        Reply::stream(vec![Step::Line(full("", 600_000, 600_000).to_string())]).hold_open(),
+    );
+    until_locked(&mut c, "the same game again", |c| {
+        c.state()["screen"] == "game" && !legal(c).is_empty()
+    });
+    assert!(rig.fake.requests_for(&stream_path()).len() > streams);
+    assert_eq!(lichess(&c)["signInAgain"], false);
+    assert_eq!(status(&c), "Your move.");
+    assert!(rig.marker().is_some());
+    rig.engine_is_off(&c, 0);
+}
+
+/// lichess-auth: Sign-out during a game
+#[test]
+fn sign_out_is_refused_during_a_game_and_the_token_stays() {
+    let rig = Rig::new("signout");
+    let mut c = started(&rig);
+    let before = c.state();
+    send(&mut c, json!({"cmd":"signOut"}));
+    run_for(&mut c, 100);
+    assert_eq!(c.state()["screen"], "game");
+    assert_eq!(
+        c.state()["lichess"]["opponent"],
+        before["lichess"]["opponent"]
+    );
+    assert!(
+        fs::metadata(rig.dir.join("token")).is_ok()
+            || rig.dir.read_dir().expect("dir").any(|e| {
+                e.expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .contains("token")
+            }),
+        "the token file stays"
+    );
+    assert!(
+        rig.fake
+            .requests()
+            .iter()
+            .all(|r| !(r.method == "DELETE" && r.path == "/api/token")),
+        "no revoke request"
+    );
+    assert!(rig.marker().is_some());
+}
+
+/// engine: The engine stays off for the whole game
+#[test]
+fn the_engine_stays_off_through_a_dropped_stream_a_restart_and_a_401_until_done() {
+    let mut rig = Rig::new("engine-off");
+    rig.engine = true;
+    rig.fake.on(
+        "GET",
+        PLAYING,
+        Reply::json(
+            &json!({"nowPlaying":[{"gameId":GAME_ID,"fullId":"5IrD6Gzzabcd","color":"white",
+                "source":"lobby","rated":false,"speed":"rapid","hasMoved":false,
+                "isMyTurn":true,"variant":{"key":"standard"}}]})
+            .to_string(),
+        ),
+    );
+    let mut c = rig.start();
+    send(&mut c, json!({"cmd":"lichess"}));
+    send(&mut c, json!({"cmd":"play"}));
+    send(&mut c, json!({"cmd":"seek","control":"10+5","rated":false}));
+    until(&mut c, "the game screen", |c| c.state()["screen"] == "game");
+    // From the seek on, the engine is gone: this is where the count starts.
+    until(&mut c, "the game stream", |_| {
+        !rig.fake.requests_for(&stream_path()).is_empty()
+    });
+    run_for(&mut c, 150);
+    until(&mut c, "the engine to be gone", |_| !rig.pidfile().exists());
+    let gos = rig.gos();
+    inject_line(&mut c, full("", 600_000, 600_000));
+    rig.engine_is_off(&c, gos);
+    // A dropped stream.
+    inject(&c, StreamEvent::Failed(NetError::Io));
+    drop(c.poll_net());
+    until(&mut c, "the stream again", |_| {
+        rig.fake.requests_for(&stream_path()).len() >= 2
+    });
+    rig.engine_is_off(&c, gos);
+    // A restart of the controller with the marker present.
+    c.shutdown();
+    rig.engine_is_off(&c, gos);
+    let mut c = rig.start();
+    assert!(c.lichess_mode());
+    assert_eq!(status(&c), "Resuming your Lichess game…");
+    rig.fake.on(
+        "GET",
+        &stream_path(),
+        Reply::stream(vec![Step::Line(full("", 600_000, 600_000).to_string())]).hold_open(),
+    );
+    until_locked(&mut c, "the game again", |c| status(c) == "Your move.");
+    rig.engine_is_off(&c, gos);
+    // A 401.
+    rig.fake.on("POST", &move_path("e2e4"), Reply::status(401));
+    tap(&mut c, "e2", "e4");
+    until(&mut c, "the token text", |c| {
+        status(c) == "Your Lichess sign-in is no longer valid."
+    });
+    rig.engine_is_off(&c, gos);
+    send(&mut c, json!({"cmd":"signIn"}));
+    complete_sign_in(&rig, &mut c);
+    until_locked(&mut c, "the game after the sign-in", |c| {
+        status(c) == "Your move."
+    });
+    rig.engine_is_off(&c, gos);
+    // The game ends (the server says so) and `Done` leaves: until here nothing ran.
+    inject_line(&mut c, ended("", "mate", Some("black")));
+    assert_eq!(lichess(&c)["canDone"], true);
+    rig.engine_is_off(&c, gos);
+}
+
+/// saved-game: Offline game and a Lichess game
+#[test]
+fn a_whole_lichess_game_leaves_save_and_save_prev_as_they_were_and_the_offline_game_goes_on() {
+    let mut rig = Rig::new("offline-and-lichess");
+    rig.engine = true;
+    let mut c = rig.start();
+    send(
+        &mut c,
+        json!({"cmd":"newGame","colour":"white","strength":1800}),
+    );
+    send(&mut c, json!({"cmd":"move","from":"e2","to":"e4"}));
+    until_engine(&mut c, "the engine's reply", |c| {
+        c.state()["moves"].as_array().is_some_and(|m| m.len() == 2)
+    });
+    send(&mut c, json!({"cmd":"move","from":"g1","to":"f3"}));
+    until_engine(&mut c, "the second reply", |c| {
+        c.state()["moves"].as_array().is_some_and(|m| m.len() == 4)
+    });
+    let fen = c.state()["fen"].clone();
+    c.shutdown();
+    let files = |rig: &Rig| -> Vec<(String, Option<Vec<u8>>, Option<std::time::SystemTime>)> {
+        ["save", "save.prev"]
+            .iter()
+            .map(|n| {
+                let p = rig.dir.join(n);
+                (
+                    n.to_string(),
+                    fs::read(&p).ok(),
+                    fs::metadata(&p).and_then(|m| m.modified()).ok(),
+                )
+            })
+            .collect()
+    };
+    let before = files(&rig);
+    assert!(before[0].1.is_some(), "the offline game is saved");
+    std::thread::sleep(Duration::from_millis(30));
+    // A whole Lichess game: the seek, moves in both directions, the end, `Done`.
+    let mut c = rig.start();
+    assert_eq!(c.state()["fen"], fen);
+    send(&mut c, json!({"cmd":"lichess"}));
+    send(&mut c, json!({"cmd":"play"}));
+    send(&mut c, json!({"cmd":"seek","control":"10+5","rated":false}));
+    until(&mut c, "the game screen", |c| c.state()["screen"] == "game");
+    until(&mut c, "the game stream", |_| {
+        !rig.fake.requests_for(&stream_path()).is_empty()
+    });
+    inject_line(&mut c, full("", 600_000, 600_000));
+    rig.fake
+        .on("POST", &move_path("e2e4"), Reply::json(r#"{"ok":true}"#));
+    tap(&mut c, "e2", "e4");
+    inject_line(&mut c, state_line("e2e4 e7e5", 600_000, 600_000));
+    inject_line(&mut c, ended("e2e4 e7e5", "resign", Some("black")));
+    send(&mut c, json!({"cmd":"done"}));
+    assert_eq!(c.state()["screen"], "lichessMenu");
+    assert_eq!(files(&rig), before, "after the game");
+    // Back to offline play: the same game, from the same position.
+    send(&mut c, json!({"cmd":"lichessBack"}));
+    send(&mut c, json!({"cmd":"continueGame"}));
+    assert_eq!(c.state()["screen"], "offline");
+    assert_eq!(c.state()["fen"], fen);
+    run_for(&mut c, 100);
+    c.shutdown();
+    assert_eq!(files(&rig), before, "after the app closed");
+}
+
+/// A command of the offline puzzles during a Lichess game starts no engine and changes nothing.
+#[test]
+fn a_puzzle_command_during_a_game_starts_no_engine_and_changes_nothing() {
+    let mut rig = Rig::new("puzzle-in-game");
+    rig.engine = true;
+    let mut c = started(&rig);
+    until(&mut c, "the engine to be gone", |_| !rig.pidfile().exists());
+    let before = c.state();
+    for command in [
+        json!({"cmd":"puzzles"}),
+        json!({"cmd":"puzzleStart"}),
+        json!({"cmd":"puzzleNext"}),
+        json!({"cmd":"puzzleHint"}),
+        json!({"cmd":"puzzleRetry"}),
+        json!({"cmd":"puzzleBack"}),
+        json!({"cmd":"puzzleChoose","source":"bundled","difficulty":"hard","theme":"any"}),
+    ] {
+        send(&mut c, command);
+    }
+    run_for(&mut c, 100);
+    assert_eq!(c.state()["screen"], "game");
+    assert_eq!(c.state()["fen"], before["fen"]);
+    assert_eq!(c.state()["puzzles"], Value::Null);
+    assert_eq!(c.state()["puzzleMenu"], before["puzzleMenu"]);
+    assert_eq!(c.state()["puzzleMenu"]["available"], false);
+    rig.engine_is_off(&c, 0);
+}
+
+/// `Flip board` on the game screen turns the board and nothing else.
+#[test]
+fn flip_turns_the_board_of_the_game_and_back() {
+    let rig = Rig::new("flip");
+    let mut c = started(&rig);
+    assert_eq!(c.state()["orientation"], "white");
+    send(&mut c, json!({"cmd":"flip"}));
+    assert_eq!(c.state()["orientation"], "black");
+    assert_eq!(c.state()["userColour"], "white");
+    send(&mut c, json!({"cmd":"flip"}));
+    assert_eq!(c.state()["orientation"], "white");
+}
+
+/// Like [`until`], with the engine's messages read too (the offline game needs them).
+fn until_engine(c: &mut Controller, what: &str, done: impl Fn(&Controller) -> bool) {
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        c.poll_engine();
+        if done(c) {
+            return;
+        }
+        assert!(Instant::now() < end, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(10));
     }
 }

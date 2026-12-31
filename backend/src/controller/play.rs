@@ -13,12 +13,13 @@ use shakmaty::san::SanPlus;
 use shakmaty::uci::UciMove;
 use shakmaty::{CastlingMode, Chess, Color, EnPassantMode, Move, Position};
 
-use super::resume::Candidate;
+use super::resume::{Candidate, Resume};
 use super::{Controller, Screen};
 use crate::lichess::client::{ApiPath, NetError, Reply};
 use crate::lichess::clock;
-use crate::lichess::gate::SleepDetector;
+use crate::lichess::gate::{SleepDetector, SuspectSet};
 use crate::lichess::live::{self, LiveError, LiveGame};
+use crate::lichess::marker::Phase;
 use crate::lichess::net::{Method, Priority, QueueFull, Request, StreamEvent, StreamKind};
 use crate::lichess::wire::{self, GameEvent};
 use crate::texts;
@@ -129,6 +130,8 @@ pub(super) struct Play {
     /// The user answered the opponent's offer and no `gameState` has come since.
     answered: bool,
     sleep: Option<SleepDetector>,
+    /// After a sleep the game stream is suspect: it is restarted when it stays silent for 10 s.
+    suspects: SuspectSet,
     /// The time slept when the last server event arrived.
     slept_base: Duration,
     /// What the clock boxes show: white, black.
@@ -140,6 +143,8 @@ pub(super) struct Play {
     candidate: Option<Candidate>,
     /// The lock ended while the game was on the screen: the text, and `Done`.
     released: Option<&'static str>,
+    /// `Flip board`: the side at the bottom is the opponent's.
+    flipped: bool,
 }
 
 impl Play {
@@ -163,12 +168,14 @@ impl Play {
             offer_plies: None,
             answered: false,
             sleep: None,
+            suspects: SuspectSet::new(),
             slept_base: Duration::ZERO,
             clocks: [String::new(), String::new()],
             time_up: false,
             resuming: false,
             candidate: None,
             released: None,
+            flipped: false,
         }
     }
 
@@ -209,6 +216,11 @@ impl Play {
                     g.wdraw
                 }
         })
+    }
+
+    /// The token was rejected: the game is stopped until a new sign-in.
+    pub(super) fn unauthorized(&self) -> bool {
+        self.unauthorized
     }
 
     /// The user's own draw offer stands.
@@ -363,6 +375,11 @@ impl Controller {
         self.screen == Screen::Game && self.play.active
     }
 
+    /// `flip` on the game screen: the other side at the bottom. Nothing else changes.
+    pub(super) fn play_flip(&mut self) {
+        self.play.flipped = !self.play.flipped;
+    }
+
     // ---- the stream ----
 
     pub(super) fn on_game_stream(&mut self, event: StreamEvent, now: Instant) {
@@ -378,8 +395,11 @@ impl Controller {
                 }
                 self.net_changed = true;
             }
-            StreamEvent::Keepalive => {}
-            StreamEvent::Line(line) => self.on_game_line(&line, now),
+            StreamEvent::Keepalive => self.play.suspects.alive(StreamKind::Game),
+            StreamEvent::Line(line) => {
+                self.play.suspects.alive(StreamKind::Game);
+                self.on_game_line(&line, now)
+            }
             StreamEvent::Closed => self.game_down(None, now),
             StreamEvent::Failed(e) => self.game_down(Some(e), now),
         }
@@ -578,6 +598,13 @@ impl Controller {
         self.play.unauthorized = true;
         self.play.connected = false;
         self.play.pending = None;
+        // `Sign in again` of the game screen is the sign-in of a locked game: a new token goes back
+        // to this game (`resume_signed_in`). The marker stays as it is.
+        if let Some(lock) = self.lock.as_mut() {
+            if lock.marker.phase == Phase::Game {
+                lock.resume = Resume::SignIn;
+            }
+        }
         self.net_changed = true;
     }
 
@@ -945,6 +972,7 @@ impl Controller {
         if !self.play_active() {
             return false;
         }
+        let mut changed_by_restart = false;
         let wall = UNIX_EPOCH + Duration::from_millis(wall_ms);
         let slept = self
             .play
@@ -952,7 +980,14 @@ impl Controller {
             .get_or_insert_with(|| SleepDetector::new(wall, mono))
             .observe(wall, mono)
             .is_some();
-        let mut changed = slept && self.play.game.is_some();
+        if slept {
+            self.play.suspects.mark([StreamKind::Game], mono);
+        }
+        if !self.play.suspects.expired(mono).is_empty() && self.play.connected {
+            self.restart_game_stream(mono);
+            changed_by_restart = true;
+        }
+        let mut changed = changed_by_restart || (slept && self.play.game.is_some());
         let judged = self.play.connected
             && matches!(
                 self.play.pending.as_ref().map(|p| &p.stage),
@@ -1021,10 +1056,15 @@ impl Controller {
             .play
             .opened_at
             .map(|at| (at + FULL_WAIT).saturating_duration_since(now));
-        [self.play.clock_next(now), from_pending, from_open]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            self.play.clock_next(now),
+            from_pending,
+            from_open,
+            self.play.suspects.next_due(now),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     // ---- the screen ----
@@ -1120,7 +1160,10 @@ impl Controller {
                 "fen",
                 json!(shakmaty::fen::Fen::from_position(pos, EnPassantMode::Legal).to_string()),
             ),
-            ("orientation", json!(side(user))),
+            (
+                "orientation",
+                json!(side(if play.flipped { !user } else { user })),
+            ),
             ("turn", json!(side(pos.turn()))),
             ("userColour", json!(side(user))),
             ("legalMoves", json!(legal)),
@@ -1188,6 +1231,7 @@ impl Controller {
             "drawOffered": play.user_offered(),
             "opponentOffersDraw": act && play.opponent_offers(),
             "opponentGone": act && g.opponent_gone.is_some(),
+            "signInAgain": play.unauthorized && !self.flow.is_signed_in(),
             "canDone": g.is_over() || play.released.is_some() || play.error == Some(LiveError::Unsupported),
         })
     }
