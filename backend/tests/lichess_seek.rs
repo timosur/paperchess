@@ -1411,10 +1411,12 @@ fn a_lock_released_within_the_late_match_guard_keeps_the_event_stream() {
     until(&mut c, "the second seek request", |_| {
         rig.seek_requests() == 2
     });
-    c.poll_lock(
-        Instant::now() + Duration::from_secs(40 * 60),
-        now_ms() + 40 * 60 * 1000,
-    );
+    // The tablet sleeps for an hour; the seek is lost, and past the grace its lock ends.
+    let mono = Instant::now() + Duration::from_secs(1);
+    let wall = now_ms() + 3600 * 1000;
+    c.poll_seek(Instant::now(), now_ms());
+    c.poll_seek(mono, wall);
+    c.poll_lock(mono + Duration::from_secs(1), wall + 1000);
     until(&mut c, "the check", |_| {
         rig.fake.requests_for("/api/account/playing").len() == 1
     });
@@ -1470,5 +1472,46 @@ fn a_sign_in_that_finishes_after_the_lock_ended_goes_to_the_lichess_menu() {
         c.engine_running(),
         engine_after_lock,
         "the engine is not touched"
+    );
+}
+
+#[test]
+fn a_sleep_longer_than_the_seeking_lock_limit_does_not_release_the_lock_before_the_match() {
+    use paperchess::lichess::marker::Phase;
+    let rig = Rig::new("sleep-past-limit");
+    // The first event stream is silent; the one opened after the sleep reports the match.
+    rig.fake.on_seq(
+        "GET",
+        EVENTS,
+        vec![
+            Reply::lines(&[]).hold_open(),
+            Reply::stream(vec![Step::Line(game_start("late0001", "lobby", false))]).hold_open(),
+        ],
+    );
+    rig.fake.on("POST", SEEK, Reply::lines(&[""]).hold_open());
+    rig.fake.on(
+        "GET",
+        "/api/account/playing",
+        Reply::json(r#"{"nowPlaying":[]}"#),
+    );
+    let mut c = waiting(&rig);
+    c.poll_seek(Instant::now(), now_ms());
+    // The tablet sleeps for an hour: more than the 25 minutes of the lock. The loop looks at the
+    // lock first, then at the seek.
+    let mono = Instant::now() + Duration::from_secs(1);
+    let wall = now_ms() + 3600 * 1000;
+    c.poll_lock(mono, wall);
+    c.poll_seek(mono, wall);
+    assert!(c.lichess_mode(), "the lock is not released by the sleep");
+    assert!(rig.marker().is_some());
+    // The event stream reports the match.
+    until(&mut c, "the match", |c| c.state()["screen"] == "game");
+    let m = rig.marker().expect("the game marker");
+    assert_eq!(m.phase, Phase::Game);
+    assert_eq!(m.game_id.as_deref(), Some("late0001"));
+    assert_eq!(
+        rig.fake.requests_for("/api/account/playing").len(),
+        0,
+        "no deadline check ran"
     );
 }

@@ -111,10 +111,13 @@ impl Seek {
     }
 
     /// The seek is still running or being resolved: it, not the lock's limit, ends it.
-    pub fn owns_lock(&self) -> bool {
+    /// A seek that is still open decides until its own clock says (the next `poll_seek` sees a
+    /// sleep or the 20 minutes); one that is being resolved after a loss decides until the
+    /// grace is over (`over_grace`), so that it cannot keep the lock for good.
+    pub fn owns_lock(&self, over_grace: bool) -> bool {
         match self.step {
             Step::Opening(_) | Step::Waiting { .. } | Step::Closing { .. } => true,
-            Step::Lost { .. } => !self.sign_in_again,
+            Step::Lost { .. } => !self.sign_in_again && !over_grace,
             Step::Choosing | Step::Resumed => false,
         }
     }
@@ -254,8 +257,8 @@ impl Controller {
         }
     }
 
-    pub(super) fn seek_owns_lock(&self) -> bool {
-        self.seek.owns_lock()
+    pub(super) fn seek_owns_lock(&self, over_grace: bool) -> bool {
+        self.seek.owns_lock(over_grace)
     }
 
     pub(super) fn seek_adopted(&mut self) {

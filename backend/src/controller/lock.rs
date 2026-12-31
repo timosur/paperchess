@@ -296,9 +296,9 @@ impl Controller {
         // A seek that is still running owns its lock: the event stream may be about to report a
         // match (a sleep longer than the limit is seen by `poll_seek`, which runs after this),
         // and the seek's own rules end it. Only so long, though: the lock never outlives its
-        // limit by more than a grace.
-        let seek_decides =
-            self.seek_owns_lock() && lock.clock.locked_for < lock.limit() + SEEK_GRACE_SECS;
+        // limit by more than a grace (for a seek that is being resolved after a loss).
+        let over_grace = lock.clock.locked_for >= lock.limit() + SEEK_GRACE_SECS;
+        let seek_decides = self.seek_owns_lock(over_grace);
         let due = lock.reached() && !seek_decides && lock.recheck.is_none_or(|at| mono >= at);
         if due {
             return changed | self.start_check(mono, timeout);

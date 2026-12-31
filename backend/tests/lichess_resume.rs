@@ -69,7 +69,13 @@ fn full(moves: &str, clock: (u64, u64), rated: bool, created: Value, status: &st
 }
 
 fn running_full() -> Value {
-    full("e2e4 e7e5", (600_000, 5000), false, json!(now_ms()), "started")
+    full(
+        "e2e4 e7e5",
+        (600_000, 5000),
+        false,
+        json!(now_ms()),
+        "started",
+    )
 }
 
 struct Rig {
@@ -358,7 +364,13 @@ fn a_game_that_is_not_the_seeks() {
         PLAYING,
         Reply::json(&listing(vec![entry(GAME, "lobby", false, "rapid")])),
     );
-    rig.game_stream(full("", (900_000, 10_000), false, json!(now_ms()), "started"));
+    rig.game_stream(full(
+        "",
+        (900_000, 10_000),
+        false,
+        json!(now_ms()),
+        "started",
+    ));
     let mut c = rig.start();
     until(&mut c, "the end of the seek", |c| !c.lichess_mode());
     assert!(rig.marker().is_none());
@@ -404,9 +416,17 @@ fn the_game_ended_while_the_app_was_closed() {
     let rig = Rig::new("ended");
     rig.game_marker(5 * 60);
     rig.fake.on("GET", PLAYING, Reply::json(&listing(vec![])));
-    rig.game_stream(full("f2f3 e7e5 g2g4 d8h4", (600_000, 5000), false, json!(now_ms()), "mate"));
+    rig.game_stream(full(
+        "f2f3 e7e5 g2g4 d8h4",
+        (600_000, 5000),
+        false,
+        json!(now_ms()),
+        "mate",
+    ));
     let mut c = rig.start();
-    until(&mut c, "the result", |c| status(c) == "Checkmate — Bob wins.");
+    until(&mut c, "the result", |c| {
+        status(c) == "Checkmate — Bob wins."
+    });
     assert_eq!(c.state()["screen"], "game");
     assert_eq!(c.state()["lichess"]["canDone"], true);
     assert!(rig.marker().is_none(), "the marker is deleted");
@@ -445,7 +465,11 @@ fn restart_without_a_network() {
         status(c) == texts::RESUME_NO_CONNECTION
     });
     assert_eq!(c.state()["screen"], "game");
-    assert_eq!(c.state()["lichess"], Value::Null, "no offline game is shown");
+    assert_eq!(
+        c.state()["lichess"],
+        Value::Null,
+        "no offline game is shown"
+    );
     no_engine(&rig, &c);
     c.shutdown();
     // The retries follow the backoff: more than one, and not in a flood.
@@ -455,7 +479,10 @@ fn restart_without_a_network() {
     let mut c = rig.start();
     until(&mut c, "three asks", |_| rig.requests(PLAYING) >= 3);
     assert_eq!(status(&c), texts::RESUME_NO_CONNECTION);
-    assert!(rig.requests(PLAYING) < 10, "the backoff holds the asks back");
+    assert!(
+        rig.requests(PLAYING) < 10,
+        "the backoff holds the asks back"
+    );
     no_engine(&rig, &c);
     c.shutdown();
 }
@@ -468,7 +495,12 @@ fn complete_sign_in(rig: &Rig, c: &mut Controller) {
         .expect("wifi")
         .to_string();
     let (head, path) = wifi.split_once("/s/").expect("short address");
-    let port: u16 = head.rsplit(':').next().expect("port").parse().expect("number");
+    let port: u16 = head
+        .rsplit(':')
+        .next()
+        .expect("port")
+        .parse()
+        .expect("number");
     let (status, headers, _) = http_get(port, &format!("/s/{path}"));
     assert_eq!(status, 302);
     let location = headers
@@ -498,7 +530,12 @@ fn http_get(port: u16, target: &str) -> (u16, Vec<(String, String)>, String) {
     let _ = s.read_to_string(&mut out);
     let (head, body) = out.split_once("\r\n\r\n").expect("response");
     let mut lines = head.split("\r\n");
-    let status = lines.next().expect("status").split(' ').nth(1).expect("code");
+    let status = lines
+        .next()
+        .expect("status")
+        .split(' ')
+        .nth(1)
+        .expect("code");
     let headers = lines
         .filter_map(|l| l.split_once(": "))
         .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -551,7 +588,10 @@ fn no_network_inside_the_lock() {
     until(&mut c, "the text", |c| {
         status(c) == texts::RESUME_NO_CONNECTION
     });
-    assert_eq!(notice(&c), "Offline play will be available again in about 80 min.");
+    assert_eq!(
+        notice(&c),
+        "Offline play will be available again in about 80 min."
+    );
     no_engine(&rig, &c);
     c.shutdown();
 }
@@ -628,7 +668,9 @@ fn the_server_ends_the_game_first() {
     let mut c = rig.start();
     until(&mut c, "the game", shows_the_game);
     assert!(rig.marker().is_some());
-    until(&mut c, "the end", |c| c.state()["lichess"]["canDone"] == true);
+    until(&mut c, "the end", |c| {
+        c.state()["lichess"]["canDone"] == true
+    });
     assert!(rig.marker().is_none(), "long before the limit");
     c.shutdown();
 }
