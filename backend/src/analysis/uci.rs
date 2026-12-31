@@ -218,6 +218,8 @@ pub fn checked_line(fen: &str, best: &str, pv: &[String]) -> Option<Vec<String>>
 #[derive(Debug, Default)]
 pub struct Collector {
     best: [Option<Info>; 2],
+    /// The last first and second line that reached the same depth.
+    pair: Option<(Info, Info)>,
 }
 
 impl Collector {
@@ -233,6 +235,11 @@ impl Collector {
             if slot.as_ref().is_none_or(|b| info.depth >= b.depth) {
                 *slot = Some(info);
             }
+            if let [Some(a), Some(b)] = &self.best {
+                if a.depth == b.depth {
+                    self.pair = Some((a.clone(), b.clone()));
+                }
+            }
         }
     }
 
@@ -241,15 +248,16 @@ impl Collector {
         self.finish_lines().0
     }
 
-    /// The first line and the second: the second only when the first exists and the second was
-    /// found at the same depth (a line of another depth is not comparable).
+    /// The first line and the second. Both are taken from the greatest depth that both reached
+    /// (a search cut by its time in the middle of a depth still has the depth before), and the
+    /// pair is used only when its first move is the one the first line ends with; else the
+    /// first line alone.
     pub fn finish_lines(self) -> (Option<Info>, Option<Info>) {
-        let [first, second] = self.best;
-        let second = match (&first, second) {
-            (Some(a), Some(b)) if a.depth == b.depth => Some(b),
-            _ => None,
-        };
-        (first, second)
+        let [first, _] = self.best;
+        match (first, self.pair) {
+            (Some(f), Some((a, b))) if a.pv.first() == f.pv.first() => (Some(a), Some(b)),
+            (first, _) => (first, None),
+        }
     }
 }
 
