@@ -769,3 +769,29 @@ fn the_time_the_tablet_slept_is_taken_from_the_running_clock() {
     c.poll_game(Instant::now() + secs(1.0), wall + 1_000);
     assert_eq!(clocks(&c).1, "2 min");
 }
+
+// ---- the user's side ----
+
+#[test]
+fn the_users_side_comes_from_the_game_start_when_the_name_could_not_be_fetched() {
+    let rig = Rig::new("side");
+    rig.fake.on("GET", "/api/account", Reply::status(503));
+    rig.fake.on(
+        "GET",
+        EVENTS,
+        Reply::stream(vec![
+            Step::Pause(Duration::from_millis(300)),
+            Step::Line(
+                json!({"type":"gameStart","game":{"gameId":GAME_ID,"id":GAME_ID,"color":"white",
+                "source":"lobby","hasMoved":false,"speed":"rapid","rated":false,
+                "status":{"id":20,"name":"started"},"variant":{"key":"standard"}}})
+                .to_string(),
+            ),
+        ])
+        .hold_open(),
+    );
+    let c = started(&rig);
+    assert_eq!(status(&c), "Your move.");
+    assert_eq!(c.state()["userColour"], "white");
+    assert_eq!(legal(&c).len(), 20);
+}

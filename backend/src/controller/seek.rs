@@ -20,6 +20,7 @@ use crate::lichess::net::{Method, Priority, Request, StreamEvent, StreamKind, St
 use crate::lichess::seek::{self as rules, Control};
 use crate::lichess::wire::{self, PlayingGame};
 use crate::texts;
+use shakmaty::Color;
 
 /// At most this many game ids are remembered as aborted.
 const ABORTED_MAX: usize = 8;
@@ -70,6 +71,8 @@ pub(super) enum Step {
 /// A match whose `game` marker could not be written yet.
 struct Match {
     id: String,
+    /// The user's side, from the `gameStart` event.
+    colour: Option<Color>,
     pick: Pick,
     next_try: Instant,
 }
@@ -623,6 +626,7 @@ impl Controller {
     fn adopt(&mut self, start: PlayingGame, pick: Pick, now: Instant) {
         self.seek.pending = Some(Match {
             id: start.id,
+            colour: start.colour,
             pick,
             next_try: now,
         });
@@ -635,7 +639,7 @@ impl Controller {
         let Some(m) = self.seek.pending.as_ref() else {
             return;
         };
-        let (pick, id) = (m.pick, m.id.clone());
+        let (pick, id, colour) = (m.pick, m.id.clone(), m.colour);
         let marker = Marker::game(
             &id,
             pick.control.time,
@@ -651,7 +655,7 @@ impl Controller {
         }
         self.seek.pending = None;
         self.stop_seek_stream();
-        self.play_begin(&id);
+        self.play_begin(&id, colour);
         self.seek.step = Step::Choosing;
         self.seek.guard_until = None;
         self.seek.guard_pick = None;

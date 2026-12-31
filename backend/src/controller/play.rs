@@ -72,6 +72,8 @@ pub(super) struct Play {
     /// A game stream was started for this screen.
     active: bool,
     id: String,
+    /// The user's side: from the `gameStart` event, or found by the name.
+    user: Option<Color>,
     game: Option<LiveGame>,
     error: Option<LiveError>,
     /// The game stream is open.
@@ -97,6 +99,7 @@ impl Play {
         Play {
             active: false,
             id: String::new(),
+            user: None,
             game: None,
             error: None,
             connected: false,
@@ -113,8 +116,9 @@ impl Play {
         }
     }
 
-    fn begin(&mut self, id: &str) {
+    fn begin(&mut self, id: &str, user: Option<Color>) {
         *self = Play::new();
+        self.user = user;
         self.active = true;
         self.id = id.to_string();
     }
@@ -231,8 +235,8 @@ impl Controller {
     // ---- starting ----
 
     /// A game was matched: its stream opens and the screen is the game's.
-    pub(super) fn play_begin(&mut self, id: &str) {
-        self.play.begin(id);
+    pub(super) fn play_begin(&mut self, id: &str, user: Option<Color>) {
+        self.play.begin(id, user);
         if let Some(net) = self.net.as_mut() {
             net.backoff(StreamKind::Game).started();
         }
@@ -282,14 +286,22 @@ impl Controller {
     }
 
     fn on_full(&mut self, full: &wire::GameFull, now: Instant) {
-        let user = self
-            .flow
-            .name()
-            .and_then(|n| full.colour_of(n))
-            .filter(|_| full.id == self.play.id);
-        let Some(user) = user else {
+        if full.id != self.play.id {
+            return self.bad_message(now);
+        }
+        let known = self
+            .play
+            .user
+            .or_else(|| self.flow.name().and_then(|n| full.colour_of(n)));
+        let Some(user) = known else {
+            if self.flow.name().is_none() {
+                // The name is not known (yet): that is not the game's fault. Ask again and
+                // read the game again after it.
+                return self.name_unknown(now);
+            }
             return self.bad_message(now);
         };
+        self.play.user = Some(user);
         match LiveGame::from_full(full, user, now) {
             Ok(game) => {
                 self.play.bad = 0;
@@ -326,6 +338,22 @@ impl Controller {
         self.resolve_pending(false, now);
         self.refresh_clocks(now);
         self.net_changed = true;
+    }
+
+    /// The user's side is not known and the name is not either: ask for the name, and open the
+    /// stream again later (not a bad message).
+    fn name_unknown(&mut self, now: Instant) {
+        if let Some(token) = self.flow.name_wanted() {
+            if let Some(net) = self.net.as_ref() {
+                self.flow.ask_name(net, token);
+            }
+        }
+        self.play.connected = false;
+        self.net_changed = true;
+        if let Some(net) = self.net.as_mut() {
+            net.stop_stream(StreamKind::Game);
+            net.schedule_retry(StreamKind::Game, now);
+        }
     }
 
     /// A message that does not fit the game: the stream starts again for a fresh `gameFull`,
