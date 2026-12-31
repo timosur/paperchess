@@ -1531,7 +1531,8 @@ fn the_opponent_leaving_shows_a_status_that_goes_when_they_come_back() {
 
 #[test]
 fn done_after_the_result_leaves_for_the_lichess_menu_and_offline_play_is_back() {
-    let rig = Rig::new("done");
+    let mut rig = Rig::new("done");
+    rig.engine = true;
     let mut c = started(&rig);
     assert!(rig.marker().is_some());
     send(&mut c, json!({"cmd":"done"}));
@@ -1548,6 +1549,8 @@ fn done_after_the_result_leaves_for_the_lichess_menu_and_offline_play_is_back() 
     send(&mut c, json!({"cmd":"done"}));
     assert_eq!(c.state()["screen"], "lichessMenu");
     assert!(!c.lichess_mode());
+    send(&mut c, json!({"cmd":"newGame","colour":"black"}));
+    until_offline_engine(&mut c);
 }
 
 #[test]
@@ -1581,9 +1584,15 @@ fn done_on_a_game_the_app_cannot_play_deletes_the_marker() {
     line["variant"] = json!({"key":"chess960","name":"Chess960"});
     inject_line(&mut c, line);
     assert!(rig.marker().is_some());
+    assert_eq!(lichess(&c)["canDone"], true);
+    assert!(!c.engine_running());
     send(&mut c, json!({"cmd":"done"}));
     assert_eq!(c.state()["screen"], "lichessMenu");
     assert!(rig.marker().is_none());
+    assert!(!c.lichess_mode());
+    // Offline play is back: the engine may start again.
+    send(&mut c, json!({"cmd":"newGame","colour":"black"}));
+    until_offline_engine(&mut c);
 }
 
 #[test]
