@@ -1011,6 +1011,33 @@ fn a_401_on_the_deadline_check_with_the_game_stream_open_offers_sign_in_again() 
     c.shutdown();
 }
 
+#[test]
+fn a_failing_candidate_stream_after_the_seek_limit_does_not_flood_the_playing_list() {
+    let mut rig = Rig::new("candidate-flood");
+    rig.engine = false;
+    let mut m = Marker::seeking(10, 5, false, now() - 26 * 60);
+    m.locked_for = 26 * 60;
+    marker::save(&rig.dir, &m).expect("marker");
+    rig.fake.on(
+        "GET",
+        PLAYING,
+        Reply::json(&listing(vec![entry(GAME, "lobby", false, "rapid")])),
+    );
+    rig.fake.on("GET", &stream_path(), Reply::status(503));
+    let mut c = rig.start();
+    let until_at = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < until_at {
+        turn(&mut c);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        rig.requests(PLAYING) <= 2,
+        "{} requests of the playing list in 3 s",
+        rig.requests(PLAYING)
+    );
+    c.shutdown();
+}
+
 // ---- `Sign in again` stays offered after `Cancel` (review F6, and F3 for a candidate) ----
 
 #[test]

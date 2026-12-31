@@ -428,7 +428,16 @@ impl Controller {
                 }
             }
             Phase::Seeking => match list {
-                Ok(list) => self.resume_seek(&list),
+                Ok(list) => {
+                    self.resume_seek(&list);
+                    // A candidate game keeps the lock under its stream: the list is not asked for
+                    // again at once if the stream fails.
+                    if self.play.is_started() {
+                        if let Some(lock) = self.lock.as_mut() {
+                            lock.recheck = Some(Instant::now() + RECHECK);
+                        }
+                    }
+                }
                 Err(_) => self.release_lock(),
             },
         }
