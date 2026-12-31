@@ -779,7 +779,6 @@ TestCase {
         verify(!button(screen, "arrow-played").visible);
     }
 
-    // The notice line reads what the backend wrote, at the marked move.
     function test_the_current_move_stays_visible_when_the_bar_appears() {
         const moves = [];
         for (let i = 0; i < 80; i++)
@@ -802,6 +801,7 @@ TestCase {
         tryVerify(() => top >= list.contentY && top + list.rowHeight <= list.contentY + list.height);
     }
 
+    // The notice line reads what the backend wrote, at the marked move.
     function test_the_status_and_notice_at_a_mark_are_the_backends_texts() {
         const screen = makeScreen(atMark({}));
         compare(button(screen, "statusLine").text, "2. Nf3?? — Blunder");
