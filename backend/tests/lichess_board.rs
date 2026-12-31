@@ -477,7 +477,8 @@ fn a_capture_in_either_order_and_a_castle_king_first_or_rook_first_send_one_corr
         } else {
             with(&without(&before, &["e1"]), "g1", king)
         };
-        show_slowly(&mut c, &dev, &mid, 40, 0);
+        // Longer than the 700 ms a move needs to settle, fewer reports than the castle hold.
+        show_slowly(&mut c, &dev, &mid, 20, 45);
         run_for(&mut c, 50);
         assert!(rig.moves_sent().is_empty(), "{tag} first: half a castle");
         let after = pos(&format!("{line} e1g1")).board().clone();
@@ -528,9 +529,8 @@ fn a_promotion_with_a_capture_is_sent_with_the_piece_put_down_and_asks_without()
 fn a_move_made_on_the_board_on_the_opponents_turn_is_not_sent_and_is_a_mismatch() {
     let rig = Rig::new("not-turn");
     let (mut c, dev) = game_with_board(&rig, E4);
-    // The user's own piece moves again while Bob is to move.
-    let board = pos("e2e4 e7e5 g1f3").board().clone();
-    let board = with(&without(&board, &["e7"]), "e7", piece(Role::Pawn, false));
+    // Bob's pawn is moved on the board while Bob is to move: a legal move, but not the user's.
+    let board = pos(E4E5).board().clone();
     show_slowly(&mut c, &dev, &board, 12, GAP);
     run_for(&mut c, 100);
     assert!(rig.moves_sent().is_empty());
