@@ -562,4 +562,27 @@ TestCase {
         verify(!H.find(g, "export-puzzle-pdf").visible);
         verify(H.find(g, "export-game-pdf").visible);
     }
+    // The fullest row: `Mistakes`, `Analyse` and `Export` are all there, nine buttons of 155 px.
+    function test_the_viewer_with_nine_buttons_cuts_no_label() {
+        const s = make(gameComponent, archived({
+                "analysis": {
+                    "state": "partial", "done": 7, "total": 7, "secondsLeft": null,
+                    "counts": { "inaccuracy": 0, "mistake": 0, "blunder": 1 },
+                    "marks": 1, "canStart": true, "evaluation": null,
+                    "markedPlies": [2], "markIndex": null
+                }
+            }));
+        const shown = H.find(s, "stepButtons").children.filter(c => c.visible);
+        compare(shown.length, 9);
+        let right = 0;
+        for (const c of shown) {
+            verify(c.x >= right - 0.5, c.objectName + " overlaps the one before");
+            right = c.x + c.width;
+            compare(c.width, 155);
+            const label = c.children.find(k => k.hasOwnProperty("truncated"));
+            verify(label.contentWidth <= label.width, c.objectName + " label is wider than the button");
+            verify(label.contentHeight <= label.height + 0.5, c.objectName + " label is cut off");
+        }
+        verify(right <= 1400);
+    }
 }
