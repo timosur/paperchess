@@ -845,3 +845,21 @@ fn a_move_that_failed_three_times_on_a_healthy_stream_is_sent_again_after_the_st
     );
     assert_eq!(rig.moves_sent().len(), 4, "the move is sent once more");
 }
+
+#[test]
+fn a_move_judged_while_the_stream_is_down_is_not_taken_back_before_the_next_game_full() {
+    let (_rig, mut c) = retried_and_refused("judged-down");
+    inject(&c, StreamEvent::Failed(NetError::Io));
+    drop(c.poll_net());
+    turn_later(&mut c, Duration::from_secs(6));
+    assert_eq!(
+        c.state()["lichess"]["pending"],
+        true,
+        "not judged without a stream"
+    );
+    assert_ne!(status(&c), "Lichess did not accept your move.");
+    inject_line(&mut c, full("e2e4", 590_000, 600_000));
+    assert_eq!(c.state()["lichess"]["pending"], false);
+    assert_eq!(status(&c), "Waiting for Bob…");
+    assert!(fen_board(&c).contains("4P3"), "the move stays played");
+}

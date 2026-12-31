@@ -304,6 +304,9 @@ impl Controller {
         self.play.user = Some(user);
         match LiveGame::from_full(full, user, now) {
             Ok(game) => {
+                if self.play.game.as_ref().map(LiveGame::plies) != Some(game.plies()) {
+                    self.play.notice = None;
+                }
                 self.play.bad = 0;
                 self.play.error = None;
                 self.play.game = Some(game);
@@ -672,10 +675,11 @@ impl Controller {
             .observe(wall, mono)
             .is_some();
         let mut changed = slept && self.play.game.is_some();
-        let judged = matches!(
-            self.play.pending.as_ref().map(|p| &p.stage),
-            Some(Stage::Judging { until }) if mono >= *until
-        );
+        let judged = self.play.connected
+            && matches!(
+                self.play.pending.as_ref().map(|p| &p.stage),
+                Some(Stage::Judging { until }) if mono >= *until
+            );
         if judged {
             self.revert(Notice::Refused);
         }
@@ -721,7 +725,9 @@ impl Controller {
                 let gate = self.flow.gate_remaining(now).unwrap_or(Duration::ZERO);
                 Some(at.saturating_duration_since(now).max(gate))
             }
-            Some(Stage::Judging { until }) => Some(until.saturating_duration_since(now)),
+            Some(Stage::Judging { until }) if self.play.connected => {
+                Some(until.saturating_duration_since(now))
+            }
             _ => None,
         };
         [self.play.clock_next(now), from_pending]
