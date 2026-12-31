@@ -58,6 +58,18 @@ Rectangle {
     readonly property bool offerShown: opponentOffers && !asking && !canDone
     readonly property string noticeText: offerShown ? info.info : (gameState && gameState.notice ? gameState.notice : "")
 
+    // A pawn rests on the last rank of the board: the picker is shown for it (`from` + `to`, or "").
+    readonly property string boardPromotion: info !== null && info.promotion ? info.promotion.from + info.promotion.to : ""
+    onBoardPromotionChanged: {
+        if (boardPromotion !== "") {
+            promotionPicker.from = boardPromotion.substring(0, 2);
+            promotionPicker.to = boardPromotion.substring(2, 4);
+            promotionPicker.visible = true;
+        } else {
+            promotionPicker.visible = false;
+        }
+    }
+
     // What the info strip shows: the question while one is asked, else the backend's text.
     readonly property string infoText: asking ? (confirm === "resign" ? Texts.gameResignQuestion : Texts.gameAbortQuestion) : (info !== null ? info.info : "")
 

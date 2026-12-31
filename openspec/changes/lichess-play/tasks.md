@@ -223,7 +223,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
   QueenByDefault)`; a `promotion needed` result; the position comes from `board_target()`. Tests: `chessnut-air: Offline
   behaviour is unchanged` (all existing recognition tests pass unmodified), `Stricter in a game`, `Reports in a burst`, `A pawn
   on the last rank`.
-- [ ] 7.2 Sending board moves: the conditions of design 13 (N reports and 700 ms, legal, the user's turn, nothing pending,
+- [x] 7.2 Sending board moves: the conditions of design 13 (N reports and 700 ms, legal, the user's turn, nothing pending,
   stream up), the promotion picker/status, the mismatch text with `Your clock is running.`, the status priority list, `Lichess
   did not accept your move. Move the pieces back to match.`, re-anchoring on mode changes. Tests from constructed report streams
   (as the offline tests): `lichess-board: A clean move`, `Reports in a burst`, `A reading that flickers`, `A piece put down and

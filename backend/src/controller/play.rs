@@ -15,6 +15,7 @@ use shakmaty::{CastlingMode, Chess, Color, EnPassantMode, Move, Position};
 
 use super::resume::{Candidate, Resume};
 use super::{Controller, Screen};
+use crate::board::recognition::BoardStatus;
 use crate::lichess::client::{ApiPath, NetError, Reply};
 use crate::lichess::clock;
 use crate::lichess::gate::{SleepDetector, SuspectSet};
@@ -218,6 +219,21 @@ impl Play {
         })
     }
 
+    /// The game stream is open and has sent the game.
+    pub(super) fn is_connected(&self) -> bool {
+        self.connected
+    }
+
+    /// A move of the user waits for the server.
+    pub(super) fn has_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// The user's side, once the game is known.
+    pub(super) fn user_colour(&self) -> Option<Color> {
+        self.game.as_ref().map(|g| g.user)
+    }
+
     /// The token was rejected: the game is stopped until a new sign-in.
     pub(super) fn unauthorized(&self) -> bool {
         self.unauthorized
@@ -383,6 +399,11 @@ impl Controller {
     // ---- the stream ----
 
     pub(super) fn on_game_stream(&mut self, event: StreamEvent, now: Instant) {
+        self.on_game_stream_inner(event, now);
+        self.play_board_sync();
+    }
+
+    fn on_game_stream_inner(&mut self, event: StreamEvent, now: Instant) {
         if !self.play.active {
             return;
         }
@@ -701,6 +722,12 @@ impl Controller {
 
     /// The answer to a move request. `true` when the request was one of ours.
     pub(super) fn on_play_response(&mut self, id: u64, result: &Result<Reply, NetError>) -> bool {
+        let handled = self.on_play_response_inner(id, result);
+        self.play_board_sync();
+        handled
+    }
+
+    fn on_play_response_inner(&mut self, id: u64, result: &Result<Reply, NetError>) -> bool {
         if let Some(at) = self.play.actions.iter().position(|(i, _)| *i == id) {
             let (_, act) = self.play.actions.remove(at);
             self.on_action_response(act, result);
@@ -969,6 +996,11 @@ impl Controller {
     /// that is due or being judged, a reconnect that is due, the clock boxes. `true` when what the
     /// screen shows changed.
     pub fn poll_game(&mut self, mono: Instant, wall_ms: u64) -> bool {
+        let changed = self.poll_game_inner(mono, wall_ms);
+        self.play_board_sync() | changed
+    }
+
+    fn poll_game_inner(&mut self, mono: Instant, wall_ms: u64) -> bool {
         if !self.play_active() {
             return false;
         }
@@ -1109,6 +1141,9 @@ impl Controller {
             Some(Notice::ActionFailed) => return texts::ACTION_FAILED.to_string(),
             None => {}
         }
+        if let Some(text) = self.play_board_status() {
+            return text;
+        }
         if let Some(g) = play
             .game
             .as_ref()
@@ -1118,9 +1153,47 @@ impl Controller {
         }
         match play.game.as_ref() {
             Some(g) if play.pending.is_some() => texts::waiting_for(&g.opponent().name),
+            Some(_) if play.can_move() && self.users_turn_on_the_lichess_board() => {
+                texts::YOUR_MOVE_ON_BOARD.to_string()
+            }
             Some(g) => g.status_line(),
             None if play.resuming => texts::RESUMING.to_string(),
-            None => String::new(),
+            None => self.board_notice.unwrap_or_default().to_string(),
+        }
+    }
+
+    /// A board is connected and has matched the game since the last change: a move can be made
+    /// on it (the prompt of the move says so).
+    fn users_turn_on_the_lichess_board(&self) -> bool {
+        self.lichess_board.is_some()
+            && self.recognizer.as_ref().is_some_and(|r| {
+                r.is_synced() && *r.status() == BoardStatus::Synced && !r.awaiting_engine_move()
+            })
+    }
+
+    /// The board's part of the status: the promotion text, the mismatch text and the opponent's
+    /// move that waits to be made on it (design 13, priorities 5, 6 and 7). `None` where the
+    /// board says nothing.
+    fn play_board_status(&self) -> Option<String> {
+        let recognizer = self
+            .recognizer
+            .as_ref()
+            .filter(|_| self.lichess_board.is_some())?;
+        let game = self.play.game.as_ref()?;
+        match recognizer.status() {
+            BoardStatus::PromotionNeeded { .. } => Some(texts::PROMOTION_PROMPT.to_string()),
+            BoardStatus::Mismatch(squares) => {
+                // The user's clock runs on their turn, also while the opponent's move is still to
+                // be made on the board.
+                let clock = !game.is_over() && game.plies() >= 2 && game.turn() == game.user;
+                Some(if clock {
+                    texts::board_differs_clock(squares)
+                } else {
+                    texts::board_differs(squares)
+                })
+            }
+            _ if recognizer.awaiting_engine_move() => Some(texts::MAKE_OPPONENT_MOVE.to_string()),
+            _ => None,
         }
     }
 
@@ -1183,8 +1256,8 @@ impl Controller {
             ("engine", json!("idle")),
             ("gameInProgress", json!(play.game.is_some() && !over)),
             ("promotionCorrection", Value::Null),
-            ("boardWait", json!("none")),
-            ("mismatchSquares", json!(Vec::<String>::new())),
+            ("boardWait", json!(self.board_wait())),
+            ("mismatchSquares", json!(self.mismatch_squares())),
         ]
     }
 
@@ -1232,6 +1305,7 @@ impl Controller {
             "opponentOffersDraw": act && play.opponent_offers(),
             "opponentGone": act && g.opponent_gone.is_some(),
             "signInAgain": play.unauthorized && !self.flow.is_signed_in(),
+            "promotion": self.promotion_needed().map(|(from, to)| json!({ "from": from, "to": to })),
             "canDone": g.is_over() || play.released.is_some() || play.error == Some(LiveError::Unsupported),
         })
     }

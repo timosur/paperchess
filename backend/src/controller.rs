@@ -48,6 +48,7 @@ use play::BoardTarget;
 mod analysis;
 mod lock;
 mod play;
+mod play_board;
 mod resume;
 mod seek;
 #[cfg(test)]
@@ -212,6 +213,11 @@ pub struct Controller {
     board: BoardLink,
     /// Reads the board's positions; there while a board is connected.
     recognizer: Option<Recognizer>,
+    /// In a Lichess game: the live position the recognizer was last aligned with. `Some` means
+    /// the recognizer is the game's (`Params::LICHESS`), not the offline game's.
+    lichess_board: Option<Chess>,
+    /// The game stream was down when the board was last looked at.
+    lichess_down: bool,
     /// The engine's move is lit on the board, waiting to be made.
     lights_on: bool,
     /// Events for the frontend (type 3), sent after the next state.
@@ -348,6 +354,8 @@ impl Controller {
             correction: None,
             board,
             recognizer: None,
+            lichess_board: None,
+            lichess_down: false,
             lights_on: false,
             events: Vec::new(),
             game_over_sent: false,
@@ -673,7 +681,9 @@ impl Controller {
             }
             "promote" if self.offline_mode() => self.promote(text("piece")),
             "move" if self.play_active() => {
-                self.play_move(text("from"), text("to"), text("promotion"))
+                self.play_move(text("from"), text("to"), text("promotion"));
+                // A move by touch (or the picker's) is the game's new position for the board.
+                self.play_board_sync();
             }
             "menu"
                 if matches!(
@@ -1235,10 +1245,15 @@ impl Controller {
         if self.board.phase() == Phase::Disconnected {
             // Unplugged, timed out or failed: touch play goes on, nothing is lit any more.
             changed |= self.recognizer.take().is_some();
+            self.lichess_board = None;
             self.lights_on = false;
             return changed;
         }
         let positions = self.board.take_positions();
+        if self.play_active() {
+            return changed | self.poll_lichess_board(positions);
+        }
+        changed |= self.leave_lichess_board();
         if self.board.phase() == Phase::Connected && self.recognizer.is_none() {
             self.recognizer = if self.screen == Screen::LocalPuzzle {
                 self.puzzle_recognizer()
@@ -1432,6 +1447,7 @@ impl Controller {
         self.clear_lights();
         self.board.disconnect();
         self.recognizer = None;
+        self.lichess_board = None;
         self.seen_board = Seen::Off;
         self.board_notice = None;
     }

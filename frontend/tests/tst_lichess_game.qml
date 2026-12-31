@@ -616,6 +616,51 @@ TestCase {
         compare(backend.state.lichess.running, "own");
     }
 
+    function test_a_pawn_resting_on_the_last_rank_of_the_board_shows_the_picker_that_sends_the_move() {
+        const screen = make({
+                "promotion": {
+                    "from": "e7",
+                    "to": "e8"
+                }
+            }, {
+                "status": "Promotion: put the new piece on the board, or pick it on the screen."
+            });
+        const picker = H.find(screen, "gamePromotionPicker");
+        verify(picker.visible);
+        compare(H.find(screen, "gameStatus").text, "Promotion: put the new piece on the board, or pick it on the screen.");
+        picker.chosen("r");
+        compare(screen.backend.commands, [{
+                "cmd": "move",
+                "from": "e7",
+                "to": "e8",
+                "promotion": "r"
+            }]);
+        // The piece was put down on the board: the state has no promotion any more, the picker goes.
+        screen.backend.state = H.gameState(H.gameInfo({}), {});
+        verify(!picker.visible);
+    }
+
+    function test_a_hostile_promotion_value_is_dropped() {
+        const backend = createTemporaryObject(backendComponent, testCase);
+        const loader = backend.children[0];
+        for (const bad of ["e7e8", {
+                "from": "e9",
+                "to": "e8"
+            }, {
+                "from": 7,
+                "to": "e8"
+            }, [1]]) {
+            loader.messageReceived(2, JSON.stringify(H.state({
+                        "screen": "game",
+                        "lichess": {
+                            "clocks": {},
+                            "promotion": bad
+                        }
+                    })));
+            compare(backend.state.lichess.promotion, null);
+        }
+    }
+
     function test_main_shows_the_game_screen_for_the_game_screen_only() {
         const main = createTemporaryObject(mainComponent, testCase);
         const game = H.find(main, "gameBoard");

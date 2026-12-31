@@ -379,6 +379,7 @@ function lichess(v) {
         "rated": v.rated === true,
         "back": v.back === true,
         "signInAgain": v.signInAgain === true,
+        "promotion": squarePair(v.promotion),
         "opponent": text(v.opponent).substring(0, MAX_NAME),
         "own": text(v.own).substring(0, MAX_NAME),
         "clocks": clocks(v.clocks),
