@@ -4394,6 +4394,25 @@ mod export_screen {
 
     // Spec scenario "Not during a Lichess game"
     #[test]
+    fn no_export_command_works_on_the_lichess_screens_or_starts_anything() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        c.game = long_game();
+        for screen in [Screen::Seek, Screen::Game] {
+            set_lichess_lock(&mut c, true);
+            c.screen = screen;
+            for kind in ["gamePdf", "gamePgn", "positionPdf", "puzzlePdf"] {
+                cmd(&mut c, json!({"cmd": "exportOpen"}));
+                export(&mut c, kind);
+            }
+            cmd(&mut c, json!({"cmd": "exportBack"}));
+            assert!(c.screen == screen);
+            assert_eq!(c.state()["exportAvailable"], false);
+        }
+        assert!(files_in(&dir).is_empty());
+    }
+
+    #[test]
     fn export_is_refused_while_a_lichess_game_is_open() {
         let dir = Dir::new();
         let mut c = start(&dir);
