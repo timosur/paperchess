@@ -1094,6 +1094,7 @@ impl Controller {
         if self.board.phase() == Phase::Disconnected {
             // Unplugged, timed out or failed: touch play goes on, nothing is lit any more.
             changed |= self.recognizer.take().is_some();
+            changed |= std::mem::take(&mut self.puzzle_board_wrong);
             self.lights_on = false;
             return changed;
         }
