@@ -21,6 +21,8 @@
 //!   move is read until the board has matched the game once, so a board that still shows the
 //!   old position is a mismatch and is never replayed.
 
+use std::time::{Duration, Instant};
+
 use shakmaty::{Board, Chess, Move, Position, Role, Square};
 
 #[cfg(test)]
@@ -39,6 +41,36 @@ pub const CASTLE_HOLD_REPORTS: u32 = 30;
 pub const MAX_IN_THE_AIR: usize = 2;
 /// The most squares a mismatch lists.
 pub const MAX_MISMATCH_SQUARES: usize = 8;
+
+/// What a mode asks of the recognizer (`local-puzzles` design decision 11; `lichess-play` adds its
+/// own). Everything else (pieces in the air, castle hold, the mismatch delay) is the same
+/// everywhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Params {
+    /// Reports in a row that make a position stable.
+    pub stable_reports: u32,
+    /// The least wall time of that stability, so that a burst of reports after a USB stall is not
+    /// a settled board. `None`: no minimum.
+    pub min_hold: Option<Duration>,
+    /// A pawn left on the last rank is played as a queen (offline); otherwise it is no move.
+    pub default_queen: bool,
+}
+
+impl Params {
+    /// The offline game: 3 reports, no minimum, a queen by default.
+    pub const OFFLINE: Params = Params {
+        stable_reports: STABLE_REPORTS,
+        min_hold: None,
+        default_queen: true,
+    };
+    /// A puzzle: 5 reports and at least 700 ms, never a default queen (the piece is put down, or
+    /// the move is made on the screen).
+    pub const PUZZLE: Params = Params {
+        stable_reports: 5,
+        min_hold: Some(Duration::from_millis(700)),
+        default_queen: false,
+    };
+}
 
 /// A move read from the board.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +102,9 @@ pub struct Recognizer {
     /// The last report and how many reports in a row were the same.
     last: Option<Board>,
     run: u32,
+    /// When the run of the same report began.
+    run_since: Option<Instant>,
+    params: Params,
     status: BoardStatus,
     /// Squares where this recognizer played a queen by default: a pawn left there still matches
     /// the game's queen. Cleared by [`Recognizer::forget_default_queens`].
@@ -92,11 +127,18 @@ impl Recognizer {
     /// Start with the game's position as the accepted one. A board just connected must match it
     /// before it can play a move.
     pub fn new(accepted: Board) -> Recognizer {
+        Recognizer::with_params(accepted, Params::OFFLINE)
+    }
+
+    /// [`Recognizer::new`] for a mode with its own parameters.
+    pub fn with_params(accepted: Board, params: Params) -> Recognizer {
         Recognizer {
             accepted,
             needs_sync: true,
             last: None,
             run: 0,
+            run_since: None,
+            params,
             status: BoardStatus::Synced,
             default_queens: Vec::new(),
             pending: None,
@@ -174,6 +216,16 @@ impl Recognizer {
     /// When a position is given and the board is in sync, it is the position the recognizer has
     /// accepted (checked in debug builds): the caller re-anchors after every change of the game.
     pub fn feed(&mut self, report: Board, position: Option<&Chess>) -> Option<BoardMove> {
+        self.feed_at(report, position, Instant::now())
+    }
+
+    /// [`Recognizer::feed`] with the time of the report (the tests give their own).
+    pub fn feed_at(
+        &mut self,
+        report: Board,
+        position: Option<&Chess>,
+        now: Instant,
+    ) -> Option<BoardMove> {
         // While the engine's move waits to be made, no board move is read.
         let position = if self.pending.is_some() {
             None
@@ -199,8 +251,9 @@ impl Recognizer {
         } else {
             self.last = Some(report.clone());
             self.run = 1;
+            self.run_since = Some(now);
         }
-        if self.run < STABLE_REPORTS {
+        if self.run < self.params.stable_reports {
             // Not settled: what was shown stays until a stable position replaces it.
             return None;
         }
@@ -224,7 +277,16 @@ impl Recognizer {
         }
         if !self.needs_sync {
             if let Some(position) = position {
-                if let Some(found) = find_move(position, &report) {
+                if let Some(found) = find_move(position, &report, self.params.default_queen) {
+                    // Held long enough? A burst of reports is not a settled board.
+                    let held = self.params.min_hold.is_none_or(|hold| {
+                        self.run_since
+                            .is_some_and(|since| now.saturating_duration_since(since) >= hold)
+                    });
+                    if !held {
+                        self.status = BoardStatus::Settling;
+                        return None;
+                    }
                     // A rook set down on its castling square is a rook move, and the first half
                     // of a castle: give the king time to follow before playing it.
                     if found.starts_a_castle && self.run < CASTLE_HOLD_REPORTS {
@@ -303,7 +365,7 @@ struct Found {
 }
 
 /// The legal move after which `position` shows `board`.
-fn find_move(position: &Chess, board: &Board) -> Option<Found> {
+fn find_move(position: &Chess, board: &Board, default_queen: bool) -> Option<Found> {
     let legal = position.legal_moves();
     for m in &legal {
         if after(position, m).board() == board {
@@ -318,7 +380,10 @@ fn find_move(position: &Chess, board: &Board) -> Option<Found> {
     }
     // A pawn left on the last rank: the user did not put a piece down. It is a queen, unless
     // the screen says otherwise.
-    for m in legal.iter().filter(|m| m.promotion() == Some(Role::Queen)) {
+    for m in legal
+        .iter()
+        .filter(|m| default_queen && m.promotion() == Some(Role::Queen))
+    {
         let mut shown = after(position, m).board().clone();
         if let Some(piece) = shown.piece_at(m.to()) {
             shown.set_piece_at(

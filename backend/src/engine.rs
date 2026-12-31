@@ -9,7 +9,7 @@
 //! makes it a poll.
 //!
 //! Everything the engine prints is untrusted: lines are length-capped, only `uciok`, `readyok`, the `UCI_Elo` option line
-//! and `bestmove` lines are kept (the stream of `info` lines is dropped in the reader), and a
+//! and `bestmove` lines are kept (the stream of `info` lines is dropped in the reader, except while an analysis runs: then the best one is kept), and a
 //! `bestmove` that is not a plausible move is a failure. Whether the move is legal is decided
 //! by the game ([`apply_event`]).
 
@@ -17,12 +17,16 @@ use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+use std::sync::Arc;
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use std::os::unix::process::CommandExt;
 
+use crate::analysis::uci::{checked_line, Collector, Info, Score};
+use crate::analysis::{DEPTH, MOVETIME_MS};
 use crate::game::{EngineState, Game, MoveError, Status};
 
 /// The status line while the engine is stopped (crashed, hung or refused).
@@ -129,6 +133,12 @@ fn parse_elo_range(line: &str) -> Option<(u16, u16)> {
     }
 }
 
+/// The configuration of the engine that analyses: no strength limit (`Skill Level` 20, `UCI_LimitStrength`
+/// off), whatever the last game was played at. The search limits are fixed in `analysis`.
+pub fn analysis_config(path: impl Into<PathBuf>) -> EngineConfig {
+    EngineConfig::new(path, Strength::Max)
+}
+
 /// The engine binary to use, or `None` (the caller says so and skips) when it is missing or
 /// hidden with `PAPERCHESS_NO_ENGINE=1`.
 pub fn available_engine(path: &str) -> Option<PathBuf> {
@@ -194,10 +204,32 @@ pub enum Failure {
     BadMove,
 }
 
+/// The second-best line of a two-line analysis search: its first move (legal in the position,
+/// different from the best move), its score from the side to move and its moves (all legal).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Alternative {
+    pub best: String,
+    pub score: Score,
+    pub pv: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineEvent {
     /// The engine's `bestmove` (not yet checked against the rules) for the search of `token`.
     BestMove { token: u64, uci: String },
+    /// The analysis search of `token` ended: the best move (legal in the position, checked
+    /// here), the score from the side to move and the first moves of the line (all legal, the
+    /// first one is `best`), at `depth`.
+    Scored {
+        token: u64,
+        best: String,
+        score: Score,
+        pv: Vec<String>,
+        depth: u32,
+        /// The second line of a two-line search ([`Engine::analyse_lines`]); `None` for a one-line
+        /// search, or when the engine gave no usable second line.
+        second: Option<Alternative>,
+    },
     /// The search of `token` failed; the process has been killed.
     Failed { token: u64, failure: Failure },
     /// The engine died while no search was in flight (it exited, or the handshake timed out);
@@ -207,6 +239,8 @@ pub enum EngineEvent {
 
 enum Msg {
     Line(String),
+    /// A `bestmove` line of an analysis search with the line to use (`None`: no line passed).
+    Best(String, Option<Info>, Option<Info>),
     Eof,
 }
 
@@ -218,8 +252,9 @@ enum Recv {
 }
 
 /// Lines the reader may have queued before it drops new ones. Only `uciok`, `readyok` and
-/// `bestmove` lines get here, so this is far more than a healthy engine ever queues; a
-/// misbehaving one that floods `bestmove` lines cannot make us hold more.
+/// `bestmove` lines get here, and at most one `UCI_Elo` line, just before `uciok`, so this is
+/// far more than a healthy engine ever queues; a misbehaving one that floods `bestmove` lines
+/// cannot make us hold more.
 const CHANNEL_CAPACITY: usize = 256;
 /// The longest wait honoured, so `Instant + wait` cannot overflow.
 const MAX_WAIT: Duration = Duration::from_secs(365 * 24 * 3600);
@@ -227,7 +262,14 @@ const MAX_WAIT: Duration = Duration::from_secs(365 * 24 * 3600);
 struct Search {
     token: u64,
     deadline: Instant,
+    /// The position of an analysis search (`go depth .. movetime ..`); `None` for play.
+    analysis: Option<String>,
+    /// The lines of an analysis search: 1 or 2.
+    lines: u8,
 }
+
+/// How long an analysis search has to answer `stop` before the engine is killed.
+const STOP_GRACE: Duration = Duration::from_secs(2);
 
 /// A Stockfish process.
 ///
@@ -258,6 +300,10 @@ pub struct Engine {
     died: Option<Failure>,
     /// The `UCI_Elo` range the engine reported in the handshake (or the default).
     elo_range: (u16, u16),
+    /// Tells the reader to keep the `info` lines (analysis) or drop them (play).
+    analysing: Arc<AtomicU8>,
+    /// A stopped analysis search must have answered by then, or the engine is killed.
+    stop_deadline: Option<Instant>,
 }
 
 impl Engine {
@@ -268,7 +314,9 @@ impl Engine {
         let (mut child, stdout) = spawn(&cfg).map_err(StartError::Spawn)?;
         let stdin = child.stdin.take();
         let (tx, rx) = mpsc::sync_channel(CHANNEL_CAPACITY);
-        std::thread::spawn(move || read_lines(stdout, tx));
+        let analysing = Arc::new(AtomicU8::new(0));
+        let reader_flag = Arc::clone(&analysing);
+        std::thread::spawn(move || read_lines(stdout, tx, reader_flag));
         let init_deadline = Instant::now() + cfg.startup_timeout.min(MAX_WAIT);
         let mut engine = Engine {
             cfg,
@@ -284,6 +332,8 @@ impl Engine {
             stale: 0,
             died: None,
             elo_range: DEFAULT_ELO_RANGE,
+            analysing,
+            stop_deadline: None,
         };
         if engine.send("uci").is_err() {
             engine.die(Failure::Crashed);
@@ -366,8 +416,26 @@ impl Engine {
         }
     }
 
+    /// Start the engine of an analysis while no other engine of the app runs: `other` (the
+    /// game's engine, when there is one) is killed and reaped first, so two engine processes
+    /// never exist at the same time. Call it on the controller thread.
+    pub fn start_exclusive(
+        cfg: EngineConfig,
+        other: Option<&mut Engine>,
+    ) -> Result<Engine, StartError> {
+        if let Some(other) = other {
+            other.kill();
+        }
+        Engine::start(cfg)
+    }
+
     pub fn pid(&self) -> Option<u32> {
         self.child.as_ref().map(|c| c.id())
+    }
+
+    /// A search that was stopped has not answered yet (its `bestmove` is still to be dropped).
+    pub fn stopping(&self) -> bool {
+        self.child.is_some() && self.stale > 0
     }
 
     pub fn is_alive(&self) -> bool {
@@ -397,25 +465,70 @@ impl Engine {
             ));
         }
         self.abort_search()?;
+        self.analysing.store(0, Ordering::Relaxed);
+        self.begin(token, fen, false, 1)
+    }
+
+    /// Score one position for the analysis: `position fen <fen>` and `go depth 12 movetime 2000`.
+    /// The answer is [`EngineEvent::Scored`] (the best move checked against the position, the
+    /// last exact `info` line, see `analysis::uci`), or `Failed { BadMove }` when the best move
+    /// is illegal or no `info` line was usable. Crash and hang as for [`Engine::go`], with the
+    /// same `hang_timeout`. Strength is whatever the engine was started with: start it with
+    /// [`analysis_config`].
+    pub fn analyse(&mut self, token: u64, fen: &str) -> io::Result<()> {
+        self.analyse_lines(token, fen, 1)
+    }
+
+    /// [`Engine::analyse`] with `lines` (1 or 2, other values are clamped into that range)
+    /// lines: with 2 the app sends `setoption name MultiPV value 2` before the search, with 1
+    /// `value 1` (so a reused engine never keeps the two lines), and the answer carries the second
+    /// line in `second` when the engine gave an exact one at the depth of the first.
+    pub fn analyse_lines(&mut self, token: u64, fen: &str, lines: u8) -> io::Result<()> {
+        let lines = lines.clamp(1, 2);
+        self.check_thread()?;
+        if fen.contains(['\n', '\r']) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "line break in FEN",
+            ));
+        }
+        self.abort_search()?;
+        self.analysing.store(lines, Ordering::Relaxed);
+        self.begin(token, fen, true, lines)
+    }
+
+    fn begin(&mut self, token: u64, fen: &str, analysis: bool, lines: u8) -> io::Result<()> {
+        let analysis = analysis.then(|| fen.to_string());
         if self.is_ready() {
-            self.send_go(fen);
+            self.send_go(fen, analysis.is_some(), lines);
             self.search = Some(Search {
                 token,
                 deadline: Instant::now() + self.cfg.hang_timeout.min(MAX_WAIT),
+                analysis,
+                lines,
             });
         } else {
             self.queued_fen = Some(fen.to_string());
             self.search = Some(Search {
                 token,
                 deadline: self.init_deadline + self.cfg.hang_timeout.min(MAX_WAIT),
+                analysis,
+                lines,
             });
         }
         Ok(())
     }
 
-    fn send_go(&mut self, fen: &str) {
-        let go = format!("go movetime {}", self.cfg.movetime_ms);
-        self.send_all(&[&format!("position fen {fen}"), &go]);
+    fn send_go(&mut self, fen: &str, analysis: bool, lines: u8) {
+        let position = format!("position fen {fen}");
+        if analysis {
+            let go = format!("go depth {DEPTH} movetime {MOVETIME_MS}");
+            let multipv = format!("setoption name MultiPV value {lines}");
+            self.send_all(&[&multipv, &position, &go]);
+        } else {
+            let go = format!("go movetime {}", self.cfg.movetime_ms);
+            self.send_all(&[&position, &go]);
+        }
     }
 
     /// Prepare for a new game at `strength`: `ucinewgame`, `UCI_LimitStrength` and the option of
@@ -445,11 +558,15 @@ impl Engine {
     /// Stop the search in flight, if any, and drop its answer. The engine keeps running.
     pub fn abort_search(&mut self) -> io::Result<()> {
         self.check_thread()?;
-        if self.search.take().is_some() {
+        if let Some(search) = self.search.take() {
             if self.queued_fen.take().is_some() {
                 // Not sent yet: nothing to stop.
             } else if self.send("stop").is_ok() {
                 self.stale += 1;
+                if search.analysis.is_some() {
+                    // The engine of an analysis has to answer `stop` quickly, or it goes.
+                    self.stop_deadline = Some(Instant::now() + STOP_GRACE);
+                }
             } else {
                 self.die(Failure::Crashed);
             }
@@ -516,16 +633,22 @@ impl Engine {
     /// The time the engine is next due: the handshake, or the search in flight.
     fn deadline(&self) -> Option<Instant> {
         self.child.as_ref()?;
-        if !self.is_ready() {
-            return Some(self.init_deadline);
+        let main = if self.is_ready() {
+            self.search.as_ref().map(|s| s.deadline)
+        } else {
+            Some(self.init_deadline)
+        };
+        match (main, self.stop_deadline) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
         }
-        self.search.as_ref().map(|s| s.deadline)
     }
 
     /// Handle one message. `Some(x)` means `next_event` returns `x`; `None` means go on.
     fn handle(&mut self, got: Recv) -> Option<Option<EngineEvent>> {
-        let line = match got {
-            Recv::Msg(Msg::Line(line)) => line,
+        let (line, info, second) = match got {
+            Recv::Msg(Msg::Line(line)) => (line, None, None),
+            Recv::Msg(Msg::Best(line, info, second)) => (line, info, second),
             Recv::Msg(Msg::Eof) | Recv::Closed => {
                 // An end of output after our own kill is no news.
                 let was_alive = self.child.is_some();
@@ -558,7 +681,11 @@ impl Engine {
                 self.awaiting_ready -= 1;
                 if self.is_ready() {
                     if let Some(fen) = self.queued_fen.take() {
-                        self.send_go(&fen);
+                        let (analysis, lines) = self
+                            .search
+                            .as_ref()
+                            .map_or((false, 1), |s| (s.analysis.is_some(), s.lines));
+                        self.send_go(&fen, analysis, lines);
                         if let Some(s) = self.search.as_mut() {
                             s.deadline = Instant::now() + self.cfg.hang_timeout.min(MAX_WAIT);
                         }
@@ -568,9 +695,15 @@ impl Engine {
         } else if let Some(rest) = line.strip_prefix("bestmove") {
             if self.stale > 0 {
                 self.stale -= 1;
+                if self.stale == 0 {
+                    self.stop_deadline = None;
+                }
             } else if self.queued_fen.is_none() {
                 if let Some(s) = self.search.take() {
-                    return Some(Some(parse_bestmove(s.token, rest)));
+                    return Some(Some(match s.analysis {
+                        Some(fen) => scored_event(s.token, &fen, rest, info, second),
+                        None => parse_bestmove(s.token, rest),
+                    }));
                 }
             }
         }
@@ -608,6 +741,7 @@ impl Engine {
         }
         self.queued_fen = None;
         self.stale = 0;
+        self.stop_deadline = None;
     }
 
     /// The stream ended: collect the exit status so no zombie stays.
@@ -630,6 +764,55 @@ impl Engine {
 impl Drop for Engine {
     fn drop(&mut self) {
         self.kill();
+    }
+}
+
+/// The second line, when its first move is legal in `fen` and is not `best`; its moves are cut at
+/// the first illegal one.
+fn alternative(fen: &str, best: &str, line: Info) -> Option<Alternative> {
+    let first = line.pv.first()?.clone();
+    if first == best {
+        return None;
+    }
+    let pv = checked_line(fen, &first, &line.pv)?;
+    Some(Alternative {
+        best: first,
+        score: line.score,
+        pv,
+    })
+}
+
+/// The event for the `bestmove` of an analysis search of `fen`: the move has to look like one, a
+/// usable `info` line has to exist, and the move has to be legal in `fen`.
+fn scored_event(
+    token: u64,
+    fen: &str,
+    rest: &str,
+    info: Option<Info>,
+    second: Option<Info>,
+) -> EngineEvent {
+    let failed = EngineEvent::Failed {
+        token,
+        failure: Failure::BadMove,
+    };
+    let best = match parse_bestmove(token, rest) {
+        EngineEvent::BestMove { uci, .. } => uci,
+        other => return other,
+    };
+    let Some(info) = info else { return failed };
+    match checked_line(fen, &best, &info.pv) {
+        Some(pv) => {
+            let second = second.and_then(|line| alternative(fen, &best, line));
+            EngineEvent::Scored {
+                token,
+                best,
+                score: info.score,
+                pv,
+                depth: info.depth,
+                second,
+            }
+        }
+        None => failed,
     }
 }
 
@@ -683,6 +866,8 @@ pub fn apply_event(game: &mut Game, engine: &mut Engine, event: EngineEvent) -> 
                 Applied::Stopped(Failure::BadMove)
             }
         },
+        // An analysis answer is none of the game's business.
+        EngineEvent::Scored { .. } => Applied::Dropped,
         EngineEvent::Failed { token, failure } => {
             if game.pending_reply() == Some(token) {
                 game.engine_stopped();
@@ -769,16 +954,56 @@ fn spawn(cfg: &EngineConfig) -> io::Result<(Child, ChildStdout)> {
 }
 
 /// The reader thread: capped lines in, the three kinds we need out.
-fn read_lines(stdout: ChildStdout, tx: SyncSender<Msg>) {
+fn read_lines(stdout: ChildStdout, tx: SyncSender<Msg>, analysing: Arc<AtomicU8>) {
     let mut reader = BufReader::new(stdout);
+    // While an analysis runs, the best `info` line of the search so far (see `analysis::uci`).
+    let mut collector = Collector::default();
+    // Only the last `UCI_Elo` line counts, and only before `uciok`. It is held here and sent
+    // just before `uciok`, so a flood of them cannot fill the channel and push `uciok` out.
+    let mut elo_line: Option<String> = None;
+    let mut seen_uciok = false;
     loop {
         match read_line_capped(&mut reader, MAX_LINE) {
             Ok(Some(line)) => {
-                if !line.truncated && wanted(&line.text) {
+                if line.truncated {
+                    continue;
+                }
+                if line.text.starts_with("info ") {
+                    let lines = analysing.load(Ordering::Relaxed);
+                    if lines > 0 {
+                        collector.offer_lines(line.text.as_bytes(), lines);
+                    }
+                    continue;
+                }
+                if !wanted(&line.text) {
+                    continue;
+                }
+                if line.text.starts_with("option name UCI_Elo ") {
+                    if !seen_uciok {
+                        elo_line = Some(line.text);
+                    }
+                    continue;
+                }
+                if line.text.starts_with("bestmove") {
+                    let (info, second) = std::mem::take(&mut collector).finish_lines();
+                    let msg = if analysing.load(Ordering::Relaxed) > 0 {
+                        Msg::Best(line.text, info, second)
+                    } else {
+                        Msg::Line(line.text)
+                    };
+                    if let Err(mpsc::TrySendError::Disconnected(_)) = tx.try_send(msg) {
+                        return;
+                    }
+                    continue;
+                }
+                let mut out = vec![line.text];
+                if out[0] == "uciok" && !seen_uciok {
+                    seen_uciok = true;
+                    out.splice(0..0, elo_line.take());
+                }
+                for text in out {
                     // Never block on a full channel; a line over capacity is dropped.
-                    if let Err(mpsc::TrySendError::Disconnected(_)) =
-                        tx.try_send(Msg::Line(line.text))
-                    {
+                    if let Err(mpsc::TrySendError::Disconnected(_)) = tx.try_send(Msg::Line(text)) {
                         return;
                     }
                 }

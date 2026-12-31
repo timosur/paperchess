@@ -23,20 +23,24 @@ use serde_json::{json, Value};
 use shakmaty::{Chess, Color, Position, Square};
 
 use crate::appload::{Endpoint, Error as AppError, Event};
+use crate::archive::{self, Entry};
 use crate::board::device::{DeviceOpener, UsbPaths, UsbfsOpener};
 use crate::board::link::{BoardLink, Phase, DEFAULT_BOARD_WAIT};
 use crate::board::position::encode_leds;
-use crate::board::recognition::{self, BoardStatus, Recognizer};
+use crate::board::recognition::{self, BoardStatus, Params, Recognizer};
 use crate::engine::{
     apply_event, available_engine, cleanup_if_over, request_pending, Applied, Engine, EngineConfig,
     Strength, DEFAULT_ENGINE_PATH, DEFAULT_STRENGTH,
 };
 use crate::game::{EngineState, Game, Status};
+use crate::puzzle::check::Step;
+use crate::puzzle::session::Puzzles;
 use crate::save::{self, Loaded};
 use crate::signals::{self, Signals};
 use crate::texts;
 use crate::usb_role::UsbRole;
 
+mod analysis;
 #[cfg(test)]
 mod tests;
 
@@ -91,6 +95,8 @@ pub struct Settings {
     pub role_available: bool,
     pub usb: UsbPaths,
     pub board_wait: Duration,
+    /// The bundled puzzle file (`PAPERCHESS_PUZZLES`, else `puzzles/bundled.tsv` of the package).
+    pub puzzles_path: PathBuf,
 }
 
 impl Settings {
@@ -115,6 +121,7 @@ impl Settings {
                 .and_then(|v| v.to_str().and_then(|s| s.parse::<u64>().ok()))
                 .map(|ms| Duration::from_millis(ms.clamp(MIN_BOARD_WAIT_MS, MAX_BOARD_WAIT_MS)))
                 .unwrap_or(DEFAULT_BOARD_WAIT),
+            puzzles_path: crate::puzzle::bundled::default_path(),
         }
     }
 }
@@ -141,6 +148,19 @@ fn packaged_engine(backend_dir: &std::path::Path) -> Option<PathBuf> {
 enum Screen {
     Menu,
     Offline,
+    /// The list of archived games.
+    Recent,
+    /// One archived game in the viewer.
+    Review,
+    /// The list of the marked moves of the game in the viewer.
+    Marks,
+    /// The opening catalogue: the list, and one opening on a board.
+    Openings,
+    Opening,
+    /// The choices of the puzzles (`local-puzzles`).
+    Puzzles,
+    /// A puzzle being solved.
+    LocalPuzzle,
 }
 
 pub struct Controller {
@@ -171,6 +191,50 @@ pub struct Controller {
     /// The text of a connection the user did not end, until the user acts: a move on the screen,
     /// a new game, connecting or disconnecting the board.
     board_notice: Option<&'static str>,
+    /// The entry of the game that ended could not be written (or the old game of a new game
+    /// could not be kept); cleared when the game goes on or a write works.
+    archive_failed: bool,
+    /// A new game waits for the answer to `Start without keeping the old game?`.
+    pending_new: Option<(Color, Strength)>,
+    /// The ply of the running game the user looks at (`Moves`); memory only, never saved. The game
+    /// goes on behind it.
+    look: Option<usize>,
+    /// The archived games, newest first, read at start and after each archive write.
+    recent: archive::Listing,
+    /// The page of the list (1 is the newest games).
+    recent_page: usize,
+    /// The text under the list after a row that could not be opened.
+    recent_notice: Option<&'static str>,
+    /// The archived game open in the viewer.
+    review: Option<Review>,
+    /// The puzzles: choices, progress, the puzzle on the screen. Never the game.
+    puzzles: Puzzles,
+    /// A wrong puzzle move was made on the board: the status says so until the pieces are back.
+    puzzle_board_wrong: bool,
+    /// The analysis engine and run of the game in the viewer.
+    analysis: analysis::Session,
+    /// A Lichess game, seek or puzzle is open (tests only: nothing opens one yet). The one guard
+    /// of the local engine, for the analysis and the puzzles.  See `lichess_open`.
+    #[cfg(test)]
+    lichess_lock: bool,
+    /// The opening catalogue (screens `Openings` and `Opening`).
+    catalogue: crate::openings::Catalogue,
+}
+
+/// The rows of one page of `Recent games`.
+const RECENT_PAGE_SIZE: usize = 8;
+
+/// An archived game in the viewer: its positions are worked out once, when it is opened.
+struct Review {
+    entry: Entry,
+    /// `positions[i]` is the position after `i` plies.
+    positions: Vec<Chess>,
+    /// The moves in SAN, for the move list.
+    sans: Vec<String>,
+    ply: usize,
+    orientation: Color,
+    /// What is known of the analysis of the game.
+    an: analysis::ReviewAnalysis,
 }
 
 /// The connection as `watch_board` last saw it.
@@ -213,6 +277,8 @@ impl Controller {
             settings.board_wait,
             settings.role_available,
         );
+        let settings_puzzles = settings.puzzles_path.clone();
+        let settings_dir = settings.data_dir.clone();
         let (game, notice) = match save::load(&settings.data_dir) {
             Loaded::Restored { game, message } => (game, message),
             Loaded::NewGame { message } => (save::default_game(), message),
@@ -232,7 +298,23 @@ impl Controller {
             game_over_sent: false,
             seen_board: Seen::Off,
             board_notice: None,
+            archive_failed: false,
+            pending_new: None,
+            look: None,
+            recent: archive::Listing::default(),
+            recent_page: 1,
+            recent_notice: None,
+            review: None,
+            puzzles: Puzzles::new(settings_puzzles, &settings_dir),
+            puzzle_board_wrong: false,
+            analysis: analysis::Session::default(),
+            #[cfg(test)]
+            lichess_lock: false,
+            catalogue: Default::default(),
         };
+        archive::remove_leftovers(&c.settings.data_dir);
+        c.recent = archive::list(&c.settings.data_dir);
+        c.clean_analysis();
         // The crash-after-the-user's-move case: the engine's turn after a restore.
         c.settle();
         c
@@ -274,6 +356,11 @@ impl Controller {
     /// After a change of the game: end the engine when the game is over, and ask it for its move
     /// when a reply is pending. An engine that cannot be reached stops the game's engine.
     fn settle(&mut self) {
+        // The analysis owns the engine: nothing of the game can need it meanwhile (the viewer
+        // ignores game commands), and a second process must never start.
+        if self.analysis.owns_engine() {
+            return;
+        }
         if self.game.status() != Status::Playing {
             if let Some(engine) = self.engine.as_mut() {
                 cleanup_if_over(&self.game, engine);
@@ -300,15 +387,21 @@ impl Controller {
     fn changed(&mut self) {
         self.correction = None;
         self.startup_notice = None;
-        // Once per game, after the move that ended it.
+        // Once per game, after the move that ended it. The entry of the archive is written
+        // first, then the save: a crash between the two leaves the game in the save as it was,
+        // and the same id makes the second try replace the entry.
         match self.game.status_text() {
             Some(text) if !self.game_over_sent => {
                 self.game_over_sent = true;
+                self.archive_failed = !self.archive_game();
                 self.events
                     .push(json!({ "event": "gameOver", "text": text }));
             }
             Some(_) => {}
-            None => self.game_over_sent = false,
+            None => {
+                self.game_over_sent = false;
+                self.archive_failed = false;
+            }
         }
         match save::save(&self.settings.data_dir, &self.game) {
             Ok(()) => self.save_failed = false,
@@ -318,6 +411,25 @@ impl Controller {
             }
         }
         self.settle();
+    }
+
+    /// Write the entry of the game as it stands (an ended game, or one left behind with at least
+    /// one move). `true` when it is written or there is nothing to keep.
+    fn archive_game(&mut self) -> bool {
+        let Some(entry) = Entry::from_game(&self.game, now_secs()) else {
+            return true;
+        };
+        match archive::store(&self.settings.data_dir, &entry) {
+            Ok(()) => {
+                self.recent = archive::list(&self.settings.data_dir);
+                self.clean_analysis();
+                true
+            }
+            Err(e) => {
+                eprintln!("paperchess: archiving failed: {}", e.kind());
+                false
+            }
+        }
     }
 
     /// Save once more at the end; the same rules as after a change.
@@ -364,13 +476,147 @@ impl Controller {
             eprintln!("paperchess: ignored a command without `cmd`");
             return;
         };
+        // While the user looks at an earlier move, only stepping and flipping do anything: the
+        // taps, `takeBack`, `resign`, `newGame` and `menu` are not reachable on that screen.
+        if self.look.is_some() && !matches!(cmd, "state" | "look" | "flip") {
+            eprintln!("paperchess: ignored {:?} while looking back", short(cmd));
+            self.watch_board();
+            return;
+        }
+        // The list, the viewer and the list of marks take their own commands, and `menu`; nothing
+        // of the game.
+        if matches!(self.screen, Screen::Recent | Screen::Review | Screen::Marks)
+            && !matches!(
+                cmd,
+                "state"
+                    | "menu"
+                    | "recent"
+                    | "recentPage"
+                    | "openGame"
+                    | "look"
+                    | "flip"
+                    | "analyse"
+                    | "analysisStop"
+                    | "marksList"
+                    | "marksPage"
+                    | "marksOpen"
+                    | "marksStep"
+                    | "marksClose"
+            )
+        {
+            eprintln!("paperchess: ignored {:?} outside the game", short(cmd));
+            return;
+        }
+        // The puzzle screens take their own commands; the puzzle commands work nowhere else.
+        let puzzle_cmd = matches!(
+            cmd,
+            "puzzles"
+                | "puzzleChoose"
+                | "puzzleStart"
+                | "puzzleNext"
+                | "puzzleRetry"
+                | "puzzleHint"
+                | "puzzleBack"
+        );
+        let allowed = match self.screen {
+            Screen::Puzzles => matches!(cmd, "state" | "menu" | "puzzleChoose" | "puzzleStart"),
+            Screen::LocalPuzzle => matches!(
+                cmd,
+                "state"
+                    | "move"
+                    | "puzzleNext"
+                    | "puzzleRetry"
+                    | "puzzleHint"
+                    | "puzzleBack"
+                    | "flip"
+            ),
+            Screen::Menu => !puzzle_cmd || cmd == "puzzles",
+            _ => !puzzle_cmd,
+        };
+        if !allowed {
+            eprintln!("paperchess: ignored {:?} on this screen", short(cmd));
+            return;
+        }
+        // The catalogue takes its own commands, and `menu`; nothing of the game.
+        if matches!(self.screen, Screen::Openings | Screen::Opening)
+            && !matches!(
+                cmd,
+                "state" | "menu" | "openings" | "openingsSide" | "openOpening" | "openingPly"
+            )
+        {
+            eprintln!("paperchess: ignored {:?} in the catalogue", short(cmd));
+            return;
+        }
+        if cmd != "state" {
+            self.recent_notice = None;
+        }
+        // The question about a new game is answered by the next command that is not a request
+        // for the state; only `confirmNewGame` uses it.
+        if cmd != "state" && cmd != "confirmNewGame" {
+            self.pending_new = None;
+        }
         match cmd {
             "state" => {}
+            "move" if self.screen == Screen::LocalPuzzle => {
+                self.puzzle_move(text("from"), text("to"), text("promotion"))
+            }
             "move" => self.user_move(text("from"), text("to"), text("promotion")),
+            "puzzles" => self.open_puzzles(),
+            "puzzleChoose" => self.puzzle_choose(&command),
+            "puzzleStart" | "puzzleNext" => {
+                if self.puzzles.start() {
+                    self.screen = Screen::LocalPuzzle;
+                    self.puzzle_board_start();
+                }
+            }
+            "puzzleRetry" => {
+                self.puzzles.retry();
+                self.puzzle_board_follow();
+            }
+            "puzzleHint" => self.puzzles.hint(),
+            "puzzleBack" => {
+                self.puzzles.leave();
+                self.screen = Screen::Puzzles;
+                self.puzzle_board_leave();
+            }
             "promote" => self.promote(text("piece")),
-            "menu" => self.screen = Screen::Menu,
+            "menu" => {
+                self.screen = Screen::Menu;
+                self.leave_review();
+                self.puzzles.leave();
+                self.catalogue.close();
+            }
+            "analyse" => self.analyse_command(),
+            "analysisStop" => self.analysis_stop(),
+            "marksList" | "marksPage" | "marksOpen" | "marksStep" | "marksClose" => {
+                self.marks_command(cmd, &command)
+            }
+            "openings" => self.open_openings(),
+            "openingsSide" if self.screen == Screen::Openings => {
+                self.catalogue.choose_side(text("side"))
+            }
+            "openOpening" if self.screen == Screen::Openings => {
+                if self.catalogue.open(text("id")) {
+                    self.screen = Screen::Opening;
+                }
+            }
+            "openingPly" if self.screen == Screen::Opening => {
+                self.catalogue.set_ply(command.get("ply"))
+            }
+            "openingsSide" | "openOpening" | "openingPly" => {
+                eprintln!("paperchess: ignored {:?} on this screen", short(cmd))
+            }
+            "recent" => self.open_recent(),
+            "recentPage" => self.recent_page_command(command.get("page")),
+            "openGame" => self.open_game(text("id")),
             "continueGame" => self.continue_game(),
             "newGame" => self.new_game(text("colour"), command.get("strength")),
+            "confirmNewGame" => {
+                if let Some((colour, strength)) = self.pending_new.take() {
+                    self.begin_game(colour, strength);
+                }
+            }
+            "cancelNewGame" => {}
             "takeBack" => self.take_back(),
             "resign" => {
                 if self.game.resign().is_ok() {
@@ -378,7 +624,14 @@ impl Controller {
                     self.follow_with_board(Cause::Reset);
                 }
             }
-            "flip" => self.game.flip(),
+            "flip" => match self.review.as_mut() {
+                Some(r) if self.screen == Screen::Review => r.orientation = !r.orientation,
+                _ if self.screen == Screen::Offline => self.game.flip(),
+                _ if self.screen == Screen::LocalPuzzle => self.puzzles.flip(),
+                _ => {}
+            },
+            "look" if self.screen == Screen::Review => self.review_look(command.get("to")),
+            "look" => self.look_command(command.get("to")),
             "restartEngine" => self.restart_engine(),
             "connectBoard" => {
                 self.board_notice = None;
@@ -429,6 +682,114 @@ impl Controller {
         }
     }
 
+    /// No local engine while a Lichess game, seek or puzzle is open or a lock marker exists.
+    /// The one guard for the analysis and the puzzles. `lichess-play` is not merged yet: until it
+    /// is, nothing opens one outside the tests, and this is where its check goes.
+    fn lichess_open(&self) -> bool {
+        #[cfg(test)]
+        {
+            self.lichess_lock
+        }
+        #[cfg(not(test))]
+        {
+            false
+        }
+    }
+
+    /// `puzzles` from the menu: the choices screen, and the bundled file is read now (its first
+    /// need). Not while a Lichess game is open: then nothing is read.
+    fn open_puzzles(&mut self) {
+        if self.lichess_open() {
+            eprintln!("paperchess: ignored `puzzles` while a Lichess game is open");
+            return;
+        }
+        self.puzzles.ensure_loaded();
+        self.screen = Screen::Puzzles;
+    }
+
+    /// `puzzleChoose {source, difficulty, theme}`: any of the three, each one of its names. A
+    /// command with a name that is not one changes nothing at all.
+    fn puzzle_choose(&mut self, command: &serde_json::Map<String, Value>) {
+        let before = self.puzzles.choices;
+        let mut ok = true;
+        for (key, set) in [
+            (
+                "source",
+                Puzzles::set_source as fn(&mut Puzzles, &str) -> bool,
+            ),
+            ("difficulty", Puzzles::set_difficulty),
+            ("theme", Puzzles::set_theme),
+        ] {
+            if let Some(value) = command.get(key) {
+                ok &= value
+                    .as_str()
+                    .is_some_and(|name| set(&mut self.puzzles, name));
+            }
+        }
+        if !ok {
+            self.puzzles.choices = before;
+            eprintln!("paperchess: ignored `puzzleChoose` with a bad choice");
+        }
+    }
+
+    /// A move on the screen in a puzzle: judged against the stored solution; the game, the
+    /// engine and the save are not touched.
+    fn puzzle_move(&mut self, from: Option<&str>, to: Option<&str>, promotion: Option<&str>) {
+        let (Some(from), Some(to)) = (from, to) else {
+            eprintln!("paperchess: ignored a puzzle move without `from` and `to`");
+            return;
+        };
+        if from.len() != 2 || to.len() != 2 || promotion.is_some_and(|p| p.len() != 1) {
+            eprintln!("paperchess: ignored a malformed puzzle move");
+            return;
+        }
+        self.puzzles
+            .play(&format!("{from}{to}{}", promotion.unwrap_or("")));
+        // A move on the screen never changes the board: it is a mismatch until the pieces
+        // follow, and nothing is lit.
+        self.puzzle_board_follow();
+    }
+
+    /// A puzzle was chosen: a connected board is compared with its position (new recognizer
+    /// with the puzzle's parameters).
+    fn puzzle_board_start(&mut self) {
+        self.clear_lights();
+        self.puzzle_board_wrong = false;
+        self.recognizer = self.puzzle_recognizer();
+    }
+
+    /// The puzzle changed by something other than a board move (the screen, `Try again`): the
+    /// board has to match it again, and nothing is lit.
+    fn puzzle_board_follow(&mut self) {
+        self.clear_lights();
+        self.puzzle_board_wrong = false;
+        let Some((pos, _)) = self.puzzles.solver_position() else {
+            return;
+        };
+        if let Some(r) = self.recognizer.as_mut() {
+            r.reanchor(pos.board().clone());
+        }
+    }
+
+    /// Back from a puzzle: the board is compared with the saved game again, not the puzzle; the
+    /// game itself was never touched.
+    fn puzzle_board_leave(&mut self) {
+        self.clear_lights();
+        self.puzzle_board_wrong = false;
+        if self.board.phase() == Phase::Connected {
+            self.recognizer = Some(Recognizer::new(self.game.position().board().clone()));
+        }
+    }
+
+    /// A recognizer for the puzzle on the screen, when a board is connected.
+    fn puzzle_recognizer(&self) -> Option<Recognizer> {
+        if self.board.phase() != Phase::Connected {
+            return None;
+        }
+        let (pos, _) = self.puzzles.solver_position()?;
+        Some(Recognizer::with_params(pos.board().clone(), Params::PUZZLE))
+    }
+
     fn promote(&mut self, piece: Option<&str>) {
         let Some(piece) = piece.and_then(|p| p.chars().next().filter(|_| p.len() == 1)) else {
             eprintln!("paperchess: ignored `promote` without a piece");
@@ -467,7 +828,50 @@ impl Controller {
             eprintln!("paperchess: ignored `newGame` with a bad strength");
             return;
         };
+        if !self.keep_old_game() {
+            // The user is asked; the old game stays where it is until they say so.
+            self.pending_new = Some((colour, strength));
+            return;
+        }
+        self.begin_game(colour, strength);
+    }
+
+    /// The old game goes into the archive before a new one replaces it: an ended game that is
+    /// not there yet (its write failed, or the app died first), or one in progress with at least
+    /// one move (`Not finished`). A game that ended and whose entry says the same writes nothing.
+    /// `false` when the entry could not be written.
+    fn keep_old_game(&mut self) -> bool {
+        let ended = self.game.status() != Status::Playing;
+        // Only an entry that says what the game says counts: an older one of the same game (before
+        // a take back) does not.
+        let there = ended && !self.archive_failed && self.stored_entry_matches_game();
+        if there || self.archive_game() {
+            self.archive_failed = false;
+            return true;
+        }
+        self.archive_failed = true;
+        false
+    }
+
+    /// The archive holds an entry of this game with the same moves, result and reason.
+    fn stored_entry_matches_game(&self) -> bool {
+        let (Some(mut mine), Some(mut stored)) = (
+            Entry::from_game(&self.game, 0),
+            archive::load(&self.settings.data_dir, self.game.id()),
+        ) else {
+            return false;
+        };
+        stored.ended_at = 0;
+        mine.ended_at = 0;
+        mine == stored
+    }
+
+    /// Replace the game by a new one.
+    fn begin_game(&mut self, colour: Color, strength: Strength) {
         self.board_notice = None;
+        self.pending_new = None;
+        self.archive_failed = false;
+        self.look = None;
         self.screen = Screen::Offline;
         self.game = Game::new(colour, strength.number());
         // A running engine starts the game over; a stopped or ended one is started fresh.
@@ -482,15 +886,147 @@ impl Controller {
         self.follow_with_board(Cause::Reset);
     }
 
-    /// Show the game screen. A board that was left alone in the menu must match the game once
-    /// before a move is read from it, unless the engine's move still waits to be made on it.
-    fn continue_game(&mut self) {
-        self.screen = Screen::Offline;
+    /// `look {to}` in the running game: `"back"` (enters, one move before the end), `"start"`,
+    /// `"forward"`, `"end"` and `"close"` (both leave), or the number of a ply. Anything else, and
+    /// a ply outside the game, changes nothing. The game, the engine and the save are not touched.
+    fn look_command(&mut self, to: Option<&Value>) {
+        if self.screen != Screen::Offline {
+            return;
+        }
+        let total = self.game.uci_moves().len();
+        let target = match (to, self.look) {
+            (Some(Value::String(s)), cur) => match (s.as_str(), cur) {
+                ("back", cur) => cur.unwrap_or(total).checked_sub(1).map(Some),
+                ("start", Some(_)) => Some(Some(0)),
+                ("forward", Some(c)) => Some(Some((c + 1).min(total))),
+                ("end" | "close", Some(_)) => Some(None),
+                _ => None,
+            },
+            (Some(n @ Value::Number(_)), _) => n
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .filter(|n| *n <= total && total > 0)
+                .map(Some),
+            _ => None,
+        };
+        match target {
+            Some(Some(ply)) => self.look = Some(ply),
+            Some(None) => self.leave_look(),
+            None => eprintln!("paperchess: ignored a `look` outside the game"),
+        }
+    }
+
+    /// `openings`: the catalogue's list, from the menu or back from an opening; nothing from the
+    /// game or the archive screens.
+    fn open_openings(&mut self) {
+        if matches!(self.screen, Screen::Menu | Screen::Opening) {
+            self.catalogue.show_list();
+            self.screen = Screen::Openings;
+        }
+    }
+
+    /// `recent`: the list, from the menu (first page) or back from the viewer (the page it was
+    /// on).
+    fn open_recent(&mut self) {
+        match self.screen {
+            Screen::Menu => self.recent_page = 1,
+            Screen::Review | Screen::Recent | Screen::Marks => {}
+            Screen::Offline
+            | Screen::Openings
+            | Screen::Opening
+            | Screen::Puzzles
+            | Screen::LocalPuzzle => return,
+        }
+        self.leave_review();
+        self.recent_page = self.recent_page.clamp(1, self.recent_pages());
+        self.screen = Screen::Recent;
+    }
+
+    /// `recentPage {page}`: a page number from 1 to the last; anything else changes nothing.
+    fn recent_page_command(&mut self, page: Option<&Value>) {
+        if self.screen != Screen::Recent {
+            return;
+        }
+        let page = page
+            .and_then(Value::as_u64)
+            .and_then(|p| usize::try_from(p).ok())
+            .filter(|p| (1..=self.recent_pages()).contains(p));
+        match page {
+            Some(p) => self.recent_page = p,
+            None => eprintln!("paperchess: ignored `recentPage` outside the list"),
+        }
+    }
+
+    /// `openGame {id}`: a listed game is read again from its file, strictly. A file that has
+    /// become unreadable leaves the list, with a notice.
+    fn open_game(&mut self, id: Option<&str>) {
+        if self.screen != Screen::Recent {
+            return;
+        }
+        let Some(id) = id.filter(|id| self.recent.games.iter().any(|g| g.id == *id)) else {
+            eprintln!("paperchess: ignored `openGame` for a game that is not listed");
+            return;
+        };
+        match open_review(&self.settings.data_dir, id) {
+            Some(review) => {
+                self.review = Some(review);
+                self.screen = Screen::Review;
+            }
+            None => {
+                self.recent.games.retain(|g| g.id != id);
+                self.recent_page = self.recent_page.clamp(1, self.recent_pages());
+                self.recent_notice = Some(texts::GAME_UNREADABLE);
+            }
+        }
+    }
+
+    /// `look {to}` in the viewer: `"start"`, `"back"`, `"forward"`, `"end"` or a ply number. A
+    /// step outside the game, a ply outside it and anything else change nothing.
+    fn review_look(&mut self, to: Option<&Value>) {
+        let Some(r) = self.review.as_mut() else {
+            return;
+        };
+        let total = r.entry.moves.len();
+        let target = match to {
+            Some(Value::String(s)) => match s.as_str() {
+                "start" => Some(0),
+                "back" => r.ply.checked_sub(1),
+                "forward" => Some(r.ply + 1).filter(|p| *p <= total),
+                "end" => Some(total),
+                _ => None,
+            },
+            Some(n @ Value::Number(_)) => n
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .filter(|n| *n <= total),
+            _ => None,
+        };
+        match target {
+            Some(ply) => r.ply = ply,
+            None => eprintln!("paperchess: ignored a `look` outside the game"),
+        }
+    }
+
+    /// Back to the live position. The board has to match the game once before a move is read
+    /// from it, unless the engine's move still waits to be made on it.
+    fn leave_look(&mut self) {
+        self.look = None;
+        self.reanchor_board();
+    }
+
+    fn reanchor_board(&mut self) {
         if let Some(r) = self.recognizer.as_mut() {
             if !r.awaiting_engine_move() {
                 r.reanchor(self.game.position().board().clone());
             }
         }
+    }
+
+    /// Show the game screen. A board that was left alone in the menu must match the game once
+    /// before a move is read from it, unless the engine's move still waits to be made on it.
+    fn continue_game(&mut self) {
+        self.screen = Screen::Offline;
+        self.reanchor_board();
     }
 
     fn take_back(&mut self) {
@@ -516,6 +1052,11 @@ impl Controller {
 
     /// Hand every engine event that is ready to the game; `true` when the state changed.
     pub fn poll_engine(&mut self) -> bool {
+        let changed = self.poll_game_engine();
+        self.pump_analysis() || changed
+    }
+
+    fn poll_game_engine(&mut self) -> bool {
         let mut changed = false;
         loop {
             let Some(engine) = self.engine.as_mut() else {
@@ -558,10 +1099,22 @@ impl Controller {
         }
         let positions = self.board.take_positions();
         if self.board.phase() == Phase::Connected && self.recognizer.is_none() {
-            self.recognizer = Some(Recognizer::new(self.game.position().board().clone()));
+            self.recognizer = if self.screen == Screen::LocalPuzzle {
+                self.puzzle_recognizer()
+            } else {
+                Some(Recognizer::new(self.game.position().board().clone()))
+            };
         }
-        // In the menu the pieces may be set up for another game: no position is a move.
-        if self.screen == Screen::Menu {
+        // A puzzle is compared with its own position; the game and the engine are not involved.
+        if self.screen == Screen::LocalPuzzle {
+            for position in positions {
+                changed |= self.read_puzzle_position(position);
+            }
+            return changed;
+        }
+        // In the menu, or while looking back, the pieces may be set up for something else: no
+        // position is a move, and the lights stay as they are.
+        if self.screen != Screen::Offline || self.look.is_some() {
             return changed;
         }
         for position in positions {
@@ -605,6 +1158,76 @@ impl Controller {
             );
         self.recognizer = Some(recognizer);
         changed
+    }
+
+    /// One position from the board while a puzzle is on the screen: a move of the user is judged
+    /// like one made on the screen; a correct one lights the reply to be made, a wrong one is a
+    /// mismatch until the pieces are back (and the mark is already `f`).
+    fn read_puzzle_position(&mut self, report: shakmaty::Board) -> bool {
+        let Some(mut recognizer) = self.recognizer.take() else {
+            return false;
+        };
+        let before = (
+            recognizer.status().clone(),
+            recognizer.awaiting_engine_move(),
+        );
+        let was_wrong = self.puzzle_board_wrong;
+        let position = self.puzzles.solver_position();
+        let wanted = position.as_ref().filter(|(_, open)| *open).map(|(p, _)| p);
+        let found = recognizer.feed(report, wanted);
+        let mut changed = false;
+        if let Some(found) = found {
+            changed = true;
+            let outcome = self.puzzles.play(&found.uci);
+            match outcome {
+                Some(o) if o.step == Step::Wrong => {
+                    self.puzzle_board_wrong = true;
+                    if let Some((pos, _)) = &position {
+                        recognizer.reanchor(pos.board().clone());
+                    }
+                }
+                Some(o) => {
+                    if let Some(reply) = o.reply {
+                        recognizer.expect_engine_move(reply.before, reply.after.board().clone());
+                        self.light_uci(&reply.uci);
+                    }
+                }
+                None => {
+                    if let Some((pos, _)) = &position {
+                        recognizer.reanchor(pos.board().clone());
+                    }
+                }
+            }
+        }
+        if recognizer.take_engine_move_made() {
+            self.clear_lights();
+            changed = true;
+        }
+        if self.puzzle_board_wrong
+            && recognizer.is_synced()
+            && *recognizer.status() == BoardStatus::Synced
+        {
+            self.puzzle_board_wrong = false;
+        }
+        changed |= was_wrong != self.puzzle_board_wrong
+            || before
+                != (
+                    recognizer.status().clone(),
+                    recognizer.awaiting_engine_move(),
+                );
+        self.recognizer = Some(recognizer);
+        changed
+    }
+
+    /// Light the two squares of a move in UCI (the opponent's reply in a puzzle).
+    fn light_uci(&mut self, uci: &str) {
+        let squares: Vec<Square> = [uci.get(0..2), uci.get(2..4)]
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s.parse().ok())
+            .collect();
+        self.lights_on = self.board.write(&encode_leds(&squares));
+        self.watch_board();
     }
 
     /// The game changed by something other than a board move: the board follows it. A board that
@@ -686,6 +1309,8 @@ impl Controller {
     /// Safe to call again.
     pub fn shutdown(&mut self) {
         self.board.shutdown();
+        // A running analysis is stopped and its finished positions are written.
+        self.end_run_for_shutdown();
         if let Some(mut engine) = self.engine.take() {
             engine.kill();
         }
@@ -694,7 +1319,15 @@ impl Controller {
 
     /// How long the loop may wait for the socket.
     pub fn wait(&self) -> Duration {
-        match self.engine.as_ref().and_then(Engine::due_in) {
+        if self.analysis.busy() {
+            return analysis::SEARCH_WAIT;
+        }
+        match self
+            .engine
+            .as_ref()
+            .and_then(Engine::due_in)
+            .or_else(|| self.analysis.due_in())
+        {
             Some(due) => due.min(MAX_WAIT),
             None => MAX_WAIT,
         }
@@ -706,6 +1339,9 @@ impl Controller {
     }
 
     fn status_str(&self) -> Cow<'static, str> {
+        if let Some(ply) = self.look {
+            return Owned(texts::looking_at(ply, self.game.uci_moves().len()));
+        }
         if let Some(over) = self.game.status_text() {
             return Borrowed(over);
         }
@@ -741,6 +1377,9 @@ impl Controller {
     /// The notice line: at most two of a failed save, a damaged save, the USB port and the board's
     /// connection, in this order.
     fn notice_text(&self) -> String {
+        if self.look.is_some() {
+            return self.look_notice();
+        }
         let connection = match self.board.phase() {
             Phase::Connecting { .. } => Some(texts::BOARD_CONNECTING),
             _ => self.board_notice,
@@ -749,6 +1388,7 @@ impl Controller {
             .then_some(texts::USB_NOT_SWITCHED);
         let all = [
             self.save_failed.then_some(texts::SAVE_FAILED),
+            self.archive_failed.then_some(texts::ARCHIVE_FAILED),
             self.startup_notice,
             usb,
             connection,
@@ -758,6 +1398,28 @@ impl Controller {
             .take(2)
             .collect::<Vec<_>>()
             .join(texts::NOTICE_SEPARATOR)
+    }
+
+    /// The notice line while looking back: what waits in the live game, then a failed save or
+    /// archive write (the board's own notices come back after `Close`).
+    fn look_notice(&self) -> String {
+        let waiting = if self.lights_on && self.board.phase() == Phase::Connected {
+            Some(texts::WAITING_ENGINE_MOVE)
+        } else if self.game.status() == Status::Playing && self.game.turn() == self.game.user() {
+            Some(texts::WAITING_YOUR_MOVE)
+        } else {
+            None
+        };
+        [
+            waiting,
+            self.save_failed.then_some(texts::SAVE_FAILED),
+            self.archive_failed.then_some(texts::ARCHIVE_FAILED),
+        ]
+        .into_iter()
+        .flatten()
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(texts::NOTICE_SEPARATOR)
     }
 
     /// The user can move now, and the board has matched the game. Until it has (right after connect,
@@ -795,14 +1457,190 @@ impl Controller {
 
     /// The state message (design decision 9).
     pub fn state(&self) -> Value {
+        let mut state = self.game_state();
+        let Some(map) = state.as_object_mut() else {
+            return state;
+        };
+        let screen = match self.screen {
+            Screen::Menu => "menu",
+            Screen::Offline => "offline",
+            Screen::Recent => "recent",
+            Screen::Review => "review",
+            Screen::Puzzles => "puzzles",
+            Screen::LocalPuzzle => "localPuzzle",
+            Screen::Marks => "marks",
+            Screen::Openings => "openings",
+            Screen::Opening => "opening",
+        };
+        map.insert("screen".into(), json!(screen));
+        for (key, value) in self.catalogue.state(self.screen == Screen::Openings) {
+            map.insert(key.into(), value);
+        }
+        let (solved, failed) = self.puzzles.menu_counts();
+        map.insert(
+            "puzzleMenu".into(),
+            json!({
+                "available": !self.lichess_open(),
+                "notice": if self.lichess_open() { texts::PUZZLES_NOT_AVAILABLE } else { "" },
+                "progress": texts::puzzle_progress(solved, failed),
+            }),
+        );
+        map.insert(
+            "puzzles".into(),
+            if self.screen == Screen::Puzzles {
+                self.puzzles.screen_state()
+            } else {
+                Value::Null
+            },
+        );
+        if self.screen == Screen::LocalPuzzle {
+            for (key, value) in self.puzzles.puzzle_fields().unwrap_or_default() {
+                map.insert(key.into(), value);
+            }
+            if let Some(text) = self.puzzle_board_status() {
+                map.insert("status".into(), json!(text));
+            }
+        }
+        map.insert("recentCount".into(), json!(self.recent.games.len()));
+        map.insert("recentUnreadable".into(), json!(self.recent.unreadable));
+        map.insert(
+            "recent".into(),
+            if self.screen == Screen::Recent {
+                self.recent_state()
+            } else {
+                Value::Null
+            },
+        );
+        if self.screen == Screen::Recent {
+            map.insert("notice".into(), json!(self.recent_notice.unwrap_or("")));
+        }
+        if let (Screen::Review | Screen::Marks, Some(r)) = (self.screen, &self.review) {
+            for (key, value) in self.review_fields(r) {
+                map.insert(key.into(), value);
+            }
+        }
+        self.analysis_fields(map);
+        state
+    }
+
+    /// The status line of a puzzle when the board has something to say: a wrong move made on it,
+    /// or a position that is not the puzzle's. The screen's own status comes through otherwise.
+    fn puzzle_board_status(&self) -> Option<String> {
+        if self.puzzle_board_wrong {
+            return Some(texts::NOT_THE_SOLUTION_ON_BOARD.to_string());
+        }
+        let solved = self
+            .puzzles
+            .solver_position()
+            .is_some_and(|(_, open)| !open);
+        if solved {
+            return None;
+        }
+        self.recognizer
+            .as_ref()
+            .and_then(|r| recognition::status_text(r.status()))
+    }
+
+    /// What the viewer shows instead of the running game's fields.
+    fn review_fields(&self, r: &Review) -> Vec<(&'static str, Value)> {
+        let side = |c: Color| if c == Color::White { "white" } else { "black" };
+        let pos = &r.positions[r.ply];
+        let plies = r.entry.moves.len();
+        let result = (r.ply == plies)
+            .then(|| texts::result_status(&r.entry.summary()))
+            .flatten();
+        // The result comes first, also for a game resigned before its first move.
+        let status = match result {
+            Some(text) => text.to_string(),
+            None if r.ply == 0 => texts::START_POSITION.to_string(),
+            None => texts::move_of(r.ply, plies),
+        };
+        let last_move = r
+            .ply
+            .checked_sub(1)
+            .and_then(|i| r.entry.moves.get(i))
+            .map(|uci| json!({ "from": uci.get(0..2), "to": uci.get(2..4) }));
+        let check = pos
+            .is_check()
+            .then(|| pos.board().king_of(pos.turn()))
+            .flatten();
+        let strength = Strength::from_number(r.entry.strength).unwrap_or(DEFAULT_STRENGTH);
+        vec![
+            ("fen", json!(fen_of(pos))),
+            ("orientation", json!(side(r.orientation))),
+            ("turn", json!(side(pos.turn()))),
+            ("userColour", json!(side(r.entry.colour.color()))),
+            ("legalMoves", json!(Vec::<String>::new())),
+            ("moves", json!(r.sans)),
+            ("lastMove", json!(last_move)),
+            ("status", json!(status)),
+            ("notice", json!("")),
+            (
+                "opponent",
+                json!(texts::opponent_played(
+                    &strength.label(),
+                    r.entry.colour.color() == Color::White
+                )),
+            ),
+            ("strength", json!(r.entry.strength)),
+            ("gameOver", json!(false)),
+            ("check", json!(check.map(|sq| sq.to_string()))),
+            ("engine", json!("idle")),
+            ("boardWait", json!("none")),
+            ("mismatchSquares", json!(Vec::<String>::new())),
+            ("promotionCorrection", Value::Null),
+            (
+                "view",
+                json!({ "kind": "archive", "ply": r.ply, "plies": plies }),
+            ),
+        ]
+    }
+
+    /// The page of the list that is shown.
+    fn recent_state(&self) -> Value {
+        let now = now_secs();
+        let pages = self.recent_pages();
+        let page = self.recent_page.clamp(1, pages);
+        let rows: Vec<Value> = self
+            .recent
+            .games
+            .iter()
+            .skip((page - 1) * RECENT_PAGE_SIZE)
+            .take(RECENT_PAGE_SIZE)
+            .map(|s| {
+                json!({
+                    "id": s.id,
+                    "title": texts::row_result(s),
+                    "detail": texts::row_detail(s, now),
+                })
+            })
+            .collect();
+        json!({
+            "count": self.recent.games.len(),
+            "page": page,
+            "pages": pages,
+            "unreadable": self.recent.unreadable,
+            "rows": rows,
+        })
+    }
+
+    fn recent_pages(&self) -> usize {
+        self.recent.games.len().div_ceil(RECENT_PAGE_SIZE).max(1)
+    }
+
+    /// The running game's fields (the menu, the game screen, and the base of the others).
+    fn game_state(&self) -> Value {
         let g = &self.game;
         let side = |c: Color| if c == Color::White { "white" } else { "black" };
         let playing = g.status() == Status::Playing;
         let thinking = g.engine() == EngineState::Thinking;
         let in_progress = playing && (!g.moves().is_empty() || thinking);
-        let last_move = g
-            .uci_moves()
-            .last()
+        let ucis = g.uci_moves();
+        let look = self.look.filter(|l| *l <= ucis.len());
+        let shown = look.unwrap_or(ucis.len());
+        let last_move = shown
+            .checked_sub(1)
+            .and_then(|i| ucis.get(i))
             .map(|uci| json!({ "from": uci.get(0..2), "to": uci.get(2..4) }));
         let opponent = texts::opponent(
             &Strength::from_number(g.strength())
@@ -810,28 +1648,25 @@ impl Controller {
                 .label(),
             g.user() == Color::White,
         );
-        let pos = g.position();
+        let pos = g.position_at(shown).unwrap_or_else(|| g.position());
         let check = pos
             .is_check()
             .then(|| pos.board().king_of(pos.turn()))
             .flatten();
         json!({
-            "screen": match self.screen {
-                Screen::Menu => "menu",
-                Screen::Offline => "offline",
-            },
-            "fen": g.fen(),
+            "fen": if look.is_some() { fen_of(pos) } else { g.fen() },
             "orientation": side(g.orientation()),
-            "turn": side(g.turn()),
+            "turn": side(pos.turn()),
             "userColour": side(g.user()),
-            "legalMoves": g.legal_uci_moves(),
+            "legalMoves": if look.is_some() { Vec::new() } else { g.legal_uci_moves() },
+            "view": look.map(|ply| json!({ "kind": "live", "ply": ply, "plies": ucis.len() })),
             "moves": g.moves(),
             "lastMove": last_move,
             "status": self.status_text(),
             "notice": self.notice_text(),
             "opponent": opponent,
             "strength": g.strength(),
-            "gameOver": !playing,
+            "gameOver": !playing && look.is_none(),
             "check": check.map(|sq| sq.to_string()),
             "engine": match g.engine() {
                 EngineState::Idle => "idle",
@@ -847,6 +1682,7 @@ impl Controller {
             "boardWait": self.board_wait(),
             "mismatchSquares": self.mismatch_squares(),
             "battery": self.board.battery().map(|b| json!({ "percent": b.percent, "charging": b.charging })),
+            "keepFailed": self.pending_new.is_some(),
             "gameInProgress": in_progress,
             "promotionCorrection": self
                 .correction
@@ -854,6 +1690,39 @@ impl Controller {
                 .map(|(square, piece)| json!({ "square": square, "piece": piece.to_string() })),
         })
     }
+}
+
+/// Read an archived game again from its file and work out its positions. `None` when the file
+/// is not a good entry any more.
+fn open_review(dir: &std::path::Path, id: &str) -> Option<Review> {
+    let entry = archive::load(dir, id)?;
+    let positions = entry.positions().ok()?;
+    let mut sans = Vec::with_capacity(entry.moves.len());
+    for (m, pos) in entry.moves.iter().zip(&positions) {
+        let uci: shakmaty::uci::UciMove = m.parse().ok()?;
+        let mv = uci.to_move(pos).ok()?;
+        let mut next = pos.clone();
+        sans.push(shakmaty::san::SanPlus::from_move_and_play_unchecked(&mut next, mv).to_string());
+    }
+    Some(Review {
+        ply: entry.moves.len(),
+        orientation: entry.colour.color(),
+        an: analysis::ReviewAnalysis::load(dir, &entry),
+        entry,
+        positions,
+        sans,
+    })
+}
+
+/// The FEN of a position.
+fn fen_of(pos: &Chess) -> String {
+    shakmaty::fen::Fen::from_position(pos, shakmaty::EnPassantMode::Legal).to_string()
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 fn short(text: &str) -> String {

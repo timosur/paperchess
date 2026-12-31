@@ -18,6 +18,8 @@ backend/paperchess       the backend, built for armv7-unknown-linux-gnueabihf or
 stockfish/stockfish      Stockfish sf_19 for 32-bit ARM or AArch64, the network embedded
 stockfish/Copying.txt    the GPL-3.0 text, from the Stockfish source
 stockfish/SOURCE         tag, commit, network, build command, where the source is
+puzzles/bundled.tsv       the bundled puzzles (3,000, CC0), identical in both folders
+puzzles/SOURCE           the Lichess puzzle database, its address, the download date, CC0, how it was built
 ```
 
 `scripts/package-test.sh <folder> <arch>` asserts exactly this file list, that the manifest `id` equals
@@ -27,7 +29,7 @@ or `AppLoad`, and the licence, source-offer and credit files. `scripts/package-t
 binaries and in the build lines of `SOURCE` and `stockfish/SOURCE` (`make package` runs it).
 `scripts/package-test.sh --sources` does the part that needs no build and is part of `make check`:
 the manifest, and the ELF and pair checks on tiny static programs built with the two cross compilers,
-including that an `armv7` binary in the `aarch64` folder fails and is named.
+including that an `armv7` binary in the `aarch64` folder fails and is named, and the puzzle checks (the committed `puzzles/` files are present, have a header and puzzle lines, and name the database, address, date and CC0; an empty or missing file fails and is named). The built-folder test also compares the two puzzle files with the repository byte for byte and looks for the credit in `THIRD_PARTY.md`. The part that needs the cross toolchain (`make package`) was not run in the sandbox.
 
 The backend finds the engine by itself: with `PAPERCHESS_ENGINE` unset it uses
 `../stockfish/stockfish` from the folder of its own executable (`backend/`), if that file exists,
@@ -176,7 +178,7 @@ checks.
 `make package` leaves exactly these files in each of `dist/armv7/paperchess/` and `dist/aarch64/paperchess/`: `LICENSE` (the repo's GPL-3.0),
 `SOURCE` (repository, commit with `-dirty` if the tree had changes, the backend build command and `rustc -V`; the repository comes from `PAPERCHESS_REPO_URL` in the `Makefile`), `licenses/LGPL-2.1.txt` and `licenses/glibc-copyright.txt` (the full licence text and glibc's notice), `THIRD_PARTY.md` (notices and
 versions for glibc, libstdc++ and libgcc, which are linked into both binaries, and where their
-source is, and the credit for the piece pictures), `manifest.json`, `icon.png`, `resources.rcc`, `backend/entry`, `backend/paperchess`,
+source is, and the credit for the piece pictures and for the opening catalogue), `manifest.json`, `icon.png`, `resources.rcc`, `backend/entry`, `backend/paperchess`,
 `stockfish/stockfish`, `stockfish/Copying.txt` and `stockfish/SOURCE`.
 
 - **Both binaries are static.** The backend is built by `package.sh` with

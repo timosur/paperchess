@@ -57,6 +57,10 @@ struct SaveFile {
     /// The game was resigned (resigning is not a move). Absent in older files: not resigned.
     #[serde(default)]
     resigned: bool,
+    /// The id of the game. Absent in older files: the game gets one when it is loaded and the
+    /// next save holds it.
+    #[serde(default, rename = "gameId")]
+    game_id: Option<String>,
 }
 
 /// Only the version, read first so that a file of another version is rejected for that reason
@@ -79,6 +83,8 @@ pub enum Damage {
     Strength,
     /// The moves do not replay.
     Replay(RestoreError),
+    /// A `gameId` that is not 16 lower-case hexadecimal characters.
+    GameId,
 }
 
 /// The bytes of the save file for `game`.
@@ -93,6 +99,7 @@ pub fn encode(game: &Game) -> io::Result<Vec<u8>> {
         start_fen: game.start_fen(),
         moves: game.moves().iter().map(|m| m.to_string()).collect(),
         resigned: game.status() == Status::Resigned,
+        game_id: Some(game.id().to_string()),
     };
     serde_json::to_vec(&file).map_err(io::Error::other)
 }
@@ -112,14 +119,21 @@ pub fn decode(bytes: &[u8]) -> Result<Game, Damage> {
         ColourName::White => Color::White,
         ColourName::Black => Color::Black,
     };
-    Game::from_san_moves(
+    let mut game = Game::from_san_moves(
         user,
         strength.number(),
         &file.start_fen,
         &file.moves,
         file.resigned,
     )
-    .map_err(Damage::Replay)
+    .map_err(Damage::Replay)?;
+    // A bad id is damage whatever else the file holds.
+    if let Some(id) = &file.game_id {
+        if !game.set_id(id) {
+            return Err(Damage::GameId);
+        }
+    }
+    Ok(game)
 }
 
 /// Save `game` in `dir`: create the directory if needed, write `save.tmp` and sync it, rotate
@@ -190,7 +204,7 @@ fn save_bytes(
 }
 
 /// Create the data directory; when it is new, sync its parent so the entry is on disk.
-fn create_data_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn create_data_dir(dir: &Path) -> io::Result<()> {
     if dir.is_dir() {
         return Ok(());
     }
@@ -202,7 +216,7 @@ fn create_data_dir(dir: &Path) -> io::Result<()> {
 }
 
 /// Write `bytes` to a new file at `path` (mode 0600; a leftover is removed first) and sync it.
-fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
     match fs::remove_file(path) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}

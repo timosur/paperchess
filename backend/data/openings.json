@@ -1,0 +1,194 @@
+[
+  {
+    "id": "italian-game",
+    "side": "white",
+    "name": "Italian Game",
+    "eco": "C50",
+    "san": ["e4", "e5", "Nf3", "Nc6", "Bc4"],
+    "idea": "The bishop lands on the active c4 square and eyes the f7 point, which only the king defends. Black usually answers with Bc5 or Nf6, and both sides castle early while the center is contested with d3 or c3."
+  },
+  {
+    "id": "ruy-lopez",
+    "side": "white",
+    "name": "Ruy Lopez",
+    "eco": "C60",
+    "san": ["e4", "e5", "Nf3", "Nc6", "Bb5"],
+    "idea": "The bishop on b5 presses the knight that guards the e5 pawn, a small but lasting pressure on the center. Black usually answers a6 or Nf6; White castles soon and keeps the pressure."
+  },
+  {
+    "id": "scotch-game",
+    "side": "white",
+    "name": "Scotch Game",
+    "eco": "C44",
+    "san": ["e4", "e5", "Nf3", "Nc6", "d4"],
+    "idea": "White strikes at the center at once with d4, before Black's setup can settle. After exd4 Nxd4 the knight stands well in the middle, White develops fast, and the game stays open and lively."
+  },
+  {
+    "id": "vienna-game",
+    "side": "white",
+    "name": "Vienna Game",
+    "eco": "C25",
+    "san": ["e4", "e5", "Nc3"],
+    "idea": "The knight on c3 guards the e4 pawn and prepares the f4 break, keeping the game in open, easy-to-play positions. White avoids the main theory of the Italian and the Ruy, and can follow with f4, Bc4 or Nf3."
+  },
+  {
+    "id": "kings-gambit",
+    "side": "white",
+    "name": "King's Gambit",
+    "eco": "C30",
+    "san": ["e4", "e5", "f4"],
+    "idea": "White offers the f-pawn to lure Black's e-pawn away from the center and open the f-file. After exf4 White develops quickly with Nf3 and Bc4; Black may keep the pawn or strike in the center."
+  },
+  {
+    "id": "bishops-opening",
+    "side": "white",
+    "name": "Bishop's Opening",
+    "eco": "C23",
+    "san": ["e4", "e5", "Bc4"],
+    "idea": "White puts the bishop on c4 at once, aiming at f7, and keeps every plan open: the knight can go to f3 for an Italian Game or to c3 for a Vienna. Black answers naturally with Nc6 or Nf6."
+  },
+  {
+    "id": "queens-gambit",
+    "side": "white",
+    "name": "Queen's Gambit",
+    "eco": "D06",
+    "san": ["d4", "d5", "c4"],
+    "idea": "White offers the c-pawn to loosen Black's grip on d5. It is no real sacrifice: after dxc4 White usually wins the pawn back or gains a strong center, and the pressure on d5 does not stop."
+  },
+  {
+    "id": "london-system",
+    "side": "white",
+    "name": "London System",
+    "eco": "A48",
+    "san": ["d4", "Nf6", "Nf3", "g6", "Bf4"],
+    "idea": "White builds a sturdy pyramid with pawns on d4, e3 and c3 and brings the dark-squared bishop out to f4 first. The setup works against almost any Black reply, keeps the plans simple and early mistakes rare."
+  },
+  {
+    "id": "catalan-opening",
+    "side": "white",
+    "name": "Catalan Opening",
+    "eco": "E00",
+    "san": ["d4", "Nf6", "c4", "e6", "g3"],
+    "idea": "White mixes the Queen's Gambit with a kingside fianchetto: the bishop on g2 will bear down the long diagonal on d5 and b7. If Black takes the c4 pawn, White usually wins it back with pressure on the queenside and a lead in development."
+  },
+  {
+    "id": "english-opening",
+    "side": "white",
+    "name": "English Opening",
+    "eco": "A10",
+    "san": ["c4"],
+    "idea": "White starts with the c-pawn, controls d5 from afar and keeps every piece's options open. The game often turns into symmetrical or reversed positions, and White picks the structure that fits after Black shows a plan."
+  },
+  {
+    "id": "reti-opening",
+    "side": "white",
+    "name": "Réti Opening",
+    "eco": "A09",
+    "san": ["Nf3", "d5", "c4"],
+    "idea": "White develops the knight, delays the d-pawn and then plays c4 to question the center. Nothing is committed early: White can transpose into an English Opening or build a slow, small advantage."
+  },
+  {
+    "id": "four-knights-game",
+    "side": "white",
+    "name": "Four Knights Game",
+    "eco": "C47",
+    "san": ["e4", "e5", "Nf3", "Nc6", "Nc3", "Nf6"],
+    "idea": "Both sides develop knights and fight for the center in the same calm way. The position stays balanced; White looks for a small edge with Bb5 or d4, while Black prepares d5 or Bb4."
+  },
+  {
+    "id": "sicilian-najdorf",
+    "side": "black",
+    "name": "Sicilian Defense: Najdorf Variation",
+    "eco": "B90",
+    "san": ["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "a6"],
+    "idea": "Black meets e4 with c5, claims space from the side, and then plays a6, a useful move that keeps a knight off b5 and prepares queenside play. Black seeks counterplay on both wings; White often races on the kingside."
+  },
+  {
+    "id": "sicilian-dragon",
+    "side": "black",
+    "name": "Sicilian Defense: Dragon Variation",
+    "eco": "B70",
+    "san": ["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "g6"],
+    "idea": "Black fianchettos the bishop on g7, where it looks along the long diagonal at the d4 knight and the queenside. The game becomes a race: White usually storms the kingside with pawns while Black counterattacks on the queenside."
+  },
+  {
+    "id": "french-defense",
+    "side": "black",
+    "name": "French Defense",
+    "eco": "C00",
+    "san": ["e4", "e6"],
+    "idea": "Black answers e4 with e6 and prepares to hit the center with d5. The structure is asymmetric and solid; the light-squared bishop can be hemmed in by its own pawns, so Black develops it carefully or trades it."
+  },
+  {
+    "id": "caro-kann-defense",
+    "side": "black",
+    "name": "Caro-Kann Defense",
+    "eco": "B10",
+    "san": ["e4", "c6"],
+    "idea": "Black supports the coming d5 with c6 instead of taking the center at once. The structure stays sound; the light-squared bishop escapes to f5 or g4 before e6 is played, and Black develops without weaknesses."
+  },
+  {
+    "id": "scandinavian-defense",
+    "side": "black",
+    "name": "Scandinavian Defense",
+    "eco": "B01",
+    "san": ["e4", "d5"],
+    "idea": "Black challenges the e4 pawn at once with d5. After exd5 the queen usually recaptures and comes out early; the queen can be chased by Nc3, but Black gets free development with Nf6 and e6."
+  },
+  {
+    "id": "pirc-defense",
+    "side": "black",
+    "name": "Pirc Defense",
+    "eco": "B00",
+    "san": ["e4", "d6"],
+    "idea": "Black lets White build a large center and plans to undermine it later. The bishop comes to g7, the knights to f6 and d7, and the strike with c5 or e5 comes when White's pawns stand too far forward."
+  },
+  {
+    "id": "alekhine-defense",
+    "side": "black",
+    "name": "Alekhine Defense",
+    "eco": "B02",
+    "san": ["e4", "Nf6"],
+    "idea": "Black attacks the e4 pawn with the knight and dares White to chase it forward. The pushed pawns can become targets: Black undermines them with pawns and pieces while White tries to hold the center."
+  },
+  {
+    "id": "petrovs-defense",
+    "side": "black",
+    "name": "Petrov's Defense",
+    "eco": "C42",
+    "san": ["e4", "e5", "Nf3", "Nf6"],
+    "idea": "Black mirrors White's development: after Nf3 hits e5, Nf6 hits the e4 pawn in turn. It is a solid, symmetrical defense; White usually tries d4 or Nxe5 for a small edge, and Black answers calmly."
+  },
+  {
+    "id": "queens-gambit-declined",
+    "side": "black",
+    "name": "Queen's Gambit Declined",
+    "eco": "D30",
+    "san": ["d4", "d5", "c4", "e6"],
+    "idea": "Black keeps the center standing by defending d5 with e6. The position is solid and hard to break; the light-squared bishop is shut in at first, so Black frees it with b6 and Bb7, and strikes with c5 or e5 at the right moment."
+  },
+  {
+    "id": "slav-defense",
+    "side": "black",
+    "name": "Slav Defense",
+    "eco": "D10",
+    "san": ["d4", "d5", "c4", "c6"],
+    "idea": "Black defends d5 with c6 rather than e6, so the light-squared bishop stays free. It can come out to f5 or g4 before e6 is played. The defense is solid, keeps the pawn structure intact and rarely makes weaknesses."
+  },
+  {
+    "id": "kings-indian-defense",
+    "side": "black",
+    "name": "King's Indian Defense",
+    "eco": "E61",
+    "san": ["d4", "Nf6", "c4", "g6", "Nc3"],
+    "idea": "Black lets White build a big center and prepares a counterattack: the bishop goes to g7, then the central breaks e5 or c5. Often White attacks on the queenside while Black storms the kingside with f5, f4 and g5."
+  },
+  {
+    "id": "nimzo-indian-defense",
+    "side": "black",
+    "name": "Nimzo-Indian Defense",
+    "eco": "E20",
+    "san": ["d4", "Nf6", "c4", "e6", "Nc3", "Bb4"],
+    "idea": "Black pins the c3 knight with the bishop, so White's e4 push is hard to achieve and Bxc3 can double White's pawns. White often answers e3, or Qc2 to take back with the queen; Black aims for quick development and pressure on e4."
+  }
+]

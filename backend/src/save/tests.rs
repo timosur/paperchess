@@ -832,3 +832,85 @@ fn the_default_game_is_white_at_1800() {
     assert_eq!(g.user(), White);
     assert_eq!(g.strength(), 1800);
 }
+
+// ---- the id of a game (game-archive) ----
+
+fn id_of(bytes: &[u8]) -> Option<String> {
+    let json: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+    json["gameId"].as_str().map(str::to_string)
+}
+
+#[test]
+fn a_new_game_gets_an_id_that_stays_over_moves_and_take_back() {
+    let tmp = Tmp::new();
+    let mut g = Game::new(White, 1800);
+    g.user_move_uci("e2e4").unwrap();
+    save(tmp.dir(), &g).unwrap();
+    let id = id_of(&tmp.read("save")).expect("the save holds an id");
+    assert!(crate::game::is_game_id(&id));
+    assert_eq!(id, g.id());
+    g.engine_move_uci(g.pending_reply().unwrap(), "e7e5")
+        .unwrap();
+    save(tmp.dir(), &g).unwrap();
+    assert_eq!(id_of(&tmp.read("save")), Some(id.clone()));
+    g.take_back().unwrap();
+    save(tmp.dir(), &g).unwrap();
+    assert_eq!(id_of(&tmp.read("save")), Some(id.clone()));
+    let (r, _) = restored(load(tmp.dir()));
+    assert_eq!(r.id(), id);
+}
+
+#[test]
+fn every_new_game_has_its_own_id() {
+    let ids: std::collections::HashSet<String> = (0..200)
+        .map(|_| Game::new(White, 1800).id().to_string())
+        .collect();
+    assert_eq!(ids.len(), 200);
+    assert!(ids.iter().all(|i| crate::game::is_game_id(i)));
+}
+
+#[test]
+fn an_older_save_without_an_id_loads_and_gets_one_on_the_next_save() {
+    let tmp = Tmp::new();
+    tmp.write("save", valid_json(r#""e4","e5""#, "").as_bytes());
+    let (r, message) = restored(load(tmp.dir()));
+    assert_eq!(message, None);
+    assert_eq!(r.moves(), vec!["e4", "e5"]);
+    save(tmp.dir(), &r).unwrap();
+    assert_eq!(id_of(&tmp.read("save")), Some(r.id().to_string()));
+    let (again, _) = restored(load(tmp.dir()));
+    assert_eq!(again.id(), r.id());
+}
+
+#[test]
+fn an_id_that_is_not_valid_is_damaged() {
+    for bad in [
+        "",
+        "abc",
+        "0123456789abcde",
+        "0123456789abcdef0",
+        "0123456789ABCDEF",
+        "0123456789abcdeg",
+        "../../save/0000000",
+        "0123456789abcdé",
+    ] {
+        let json = valid_json("", &format!(r#","gameId":"{bad}""#));
+        assert_eq!(
+            decode(json.as_bytes()).err(),
+            Some(Damage::GameId),
+            "{bad:?}"
+        );
+    }
+    let json = valid_json("", r#","gameId":12"#);
+    assert_eq!(decode(json.as_bytes()).err(), Some(Damage::Syntax));
+    let tmp = Tmp::new();
+    tmp.write("save", valid_json("", r#","gameId":"nope""#).as_bytes());
+    assert_eq!(new_game(load(tmp.dir())), Some(MSG_NEW));
+    assert!(tmp.file("save.damaged").exists());
+}
+
+#[test]
+fn a_valid_id_is_kept() {
+    let json = valid_json(r#""e4""#, r#","gameId":"9f2c41d07ab3e655""#);
+    assert_eq!(decode(json.as_bytes()).unwrap().id(), "9f2c41d07ab3e655");
+}

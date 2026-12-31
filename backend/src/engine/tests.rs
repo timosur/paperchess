@@ -2,7 +2,7 @@ use super::*;
 use shakmaty::Color::{Black, White};
 use std::io::Cursor;
 use std::os::unix::fs::PermissionsExt;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// The real engine, or `None` after printing the explicit skip message.
 fn real_engine() -> Option<PathBuf> {
@@ -312,10 +312,26 @@ fn an_engine_without_a_readable_range_gets_the_default_range() {
 
 #[test]
 fn a_flood_of_elo_lines_does_not_stop_the_handshake() {
-    // Only the last line counts; lines over the channel's capacity are dropped, not queued.
-    let flood = format!("for i in $(seq 1 600); do echo '{ELO_LINE}'; done");
-    let log = play_one_move(Strength::Elo(1320), &flood);
-    assert_eq!(log[4], "setoption name UCI_Elo value 1400");
+    // Only the last line counts. The engine prints more Elo lines than the channel holds while
+    // nothing reads it (the test waits before it asks); `uciok` must still get through.
+    // A first line with another range comes before the flood: the last line must win.
+    let first = "echo 'option name UCI_Elo type spin default 1500 min 1500 max 2800'";
+    let flood = format!("{first}; for i in $(seq 1 600); do echo '{ELO_LINE}'; done");
+    let (fake, mut cfg) = Fake::with_uci(r#"echo "bestmove e7e5""#, &flood);
+    cfg.strength = Strength::Elo(1320);
+    let mut engine = Engine::start(cfg).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    let g = pending_game();
+    let token = ask(&g, &mut engine);
+    let ev = engine.next_event(Duration::from_secs(5)).unwrap();
+    assert_eq!(
+        ev,
+        EngineEvent::BestMove {
+            token,
+            uci: "e7e5".into()
+        }
+    );
+    assert_eq!(fake.log()[4], "setoption name UCI_Elo value 1400");
 }
 
 #[test]
@@ -782,7 +798,16 @@ fn helper_backend_with_engine() {
     let mut game = Game::new(White, 11);
     game.user_move_uci("e2e4").unwrap();
     engine.cfg.movetime_ms = 60_000;
-    engine.go(1, &game.fen()).unwrap();
+    if std::env::var_os("PAPERCHESS_HELPER_ANALYSE").is_some() {
+        engine.analyse(1, &game.fen()).unwrap();
+        // Let the handshake finish so the analysis search is really on its way.
+        let end = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < end {
+            engine.next_event(Duration::from_millis(20));
+        }
+    } else {
+        engine.go(1, &game.fen()).unwrap();
+    }
     println!("ENGINE_PID={}", engine.pid().unwrap());
     std::thread::sleep(Duration::from_secs(120));
 }
@@ -870,6 +895,22 @@ fn backend_killed_kills_an_engine_that_ignores_end_of_input() {
         ("PAPERCHESS_HELPER_LOG", log.as_os_str()),
     ]);
     assert!(gone, "engine {pid} survived its backend");
+}
+
+#[test]
+fn backend_killed_during_an_analysis_kills_the_engine() {
+    let (fake, _cfg) = Fake::new("while true; do sleep 1; done");
+    let script = fake.dir.join("engine.sh");
+    let log = fake.dir.join("log");
+    let (pid, gone) = kill_backend_and_check(&[
+        ("PAPERCHESS_HELPER_SCRIPT", script.as_os_str()),
+        ("PAPERCHESS_HELPER_LOG", log.as_os_str()),
+        ("PAPERCHESS_HELPER_ANALYSE", std::ffi::OsStr::new("1")),
+    ]);
+    assert!(gone, "analysis engine {pid} survived its backend");
+    // It was asked for the analysis search, not for a move.
+    let sent = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(sent.contains(GO_LINE), "{sent}");
 }
 
 #[test]
@@ -1340,4 +1381,586 @@ fn saved_numbers_read_old_levels_as_the_closest_new_strength() {
     for n in [2, 6, 11, 16] {
         assert_eq!(Strength::from_number(n), None, "{n}");
     }
+}
+
+// ---- analysis: one position at a time ----
+
+const AFTER_E4: &str = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+const GO_LINE: &str = "go depth 12 movetime 2000";
+/// What a healthy fake engine prints for `AFTER_E4`.
+const SCORED_GO: &str = r#"echo "info depth 11 seldepth 14 multipv 1 score cp 30 lowerbound nodes 9 pv e7e5"; echo "info depth 12 seldepth 14 multipv 1 score cp 25 nodes 9 pv e7e5 g1f3"; echo "bestmove e7e5 ponder g1f3""#;
+
+fn analysis_fake(on_go: &str) -> (Fake, EngineConfig) {
+    let (fake, mut cfg) = Fake::new(on_go);
+    cfg.strength = Strength::Max;
+    (fake, cfg)
+}
+
+fn scored(token: u64) -> EngineEvent {
+    EngineEvent::Scored {
+        token,
+        best: "e7e5".into(),
+        score: Score::Cp(25),
+        pv: vec!["e7e5".into(), "g1f3".into()],
+        depth: 12,
+        second: None,
+    }
+}
+
+#[test]
+fn a_position_is_scored_by_the_real_engine() {
+    let Some(path) = real_engine() else { return };
+    let mut engine = Engine::start(analysis_config(path)).unwrap();
+    engine.analyse(7, AFTER_E4).unwrap();
+    let ev = engine.next_event(Duration::from_secs(15)).unwrap();
+    let EngineEvent::Scored {
+        token,
+        best,
+        score,
+        pv,
+        depth,
+        second: _,
+    } = ev
+    else {
+        panic!("{ev:?}");
+    };
+    assert_eq!(token, 7);
+    assert!(matches!(score, Score::Cp(v) if v.abs() <= 150), "{score:?}");
+    assert!(depth >= 1);
+    assert_eq!(pv[0], best);
+    // The best move is legal for Black in that position.
+    assert!(checked_line(AFTER_E4, &best, &pv).is_some());
+    // The engine goes on: a second position, from the same process.
+    let pid = engine.pid().unwrap();
+    engine
+        .analyse(
+            8,
+            "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        )
+        .unwrap();
+    assert!(matches!(
+        engine.next_event(Duration::from_secs(15)),
+        Some(EngineEvent::Scored { token: 8, .. })
+    ));
+    assert_eq!(engine.pid(), Some(pid));
+}
+
+#[test]
+fn a_position_that_is_over_fails_as_no_usable_line_on_the_real_engine() {
+    let Some(path) = real_engine() else { return };
+    let mut engine = Engine::start(analysis_config(path)).unwrap();
+    // Fool's mate: White is checkmated, the engine prints `info depth 0 score mate 0`.
+    engine
+        .analyse(
+            1,
+            "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3",
+        )
+        .unwrap();
+    assert_eq!(
+        engine.next_event(Duration::from_secs(10)),
+        Some(EngineEvent::Failed {
+            token: 1,
+            failure: Failure::BadMove
+        })
+    );
+}
+
+#[test]
+fn the_analysis_sends_exactly_the_position_and_the_go_line() {
+    let (fake, cfg) = analysis_fake(SCORED_GO);
+    // Asked before the handshake is done: the search is queued and sent at `readyok`.
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse(3, AFTER_E4).unwrap();
+    assert_eq!(engine.next_event(Duration::from_secs(5)), Some(scored(3)));
+    let log = fake.log();
+    let at = log.iter().position(|l| l.starts_with("position")).unwrap();
+    assert_eq!(log[at], format!("position fen {AFTER_E4}"));
+    assert_eq!(log[at + 1], GO_LINE);
+    assert_eq!(log.iter().filter(|l| l.starts_with("go")).count(), 1);
+    // `Hash` and `Threads` as for play.
+    assert!(log.contains(&"setoption name Hash value 16".to_string()));
+    assert!(log.contains(&"setoption name Threads value 1".to_string()));
+}
+
+#[test]
+fn the_analysis_engine_has_no_strength_limit() {
+    // The last game was played at the weakest level; the analysis engine is its own process
+    // with its own options.
+    let (fake, game_cfg) = Fake::new(SCORED_GO);
+    let mut game_cfg = game_cfg;
+    game_cfg.strength = Strength::Elo(1320);
+    let mut game_engine = Engine::start(game_cfg).unwrap();
+    let (fake2, mut cfg) = analysis_fake(SCORED_GO);
+    let acfg = analysis_config("/bin/bash");
+    assert_eq!(acfg.strength, Strength::Max);
+    cfg.strength = acfg.strength;
+    let mut engine = Engine::start_exclusive(cfg, Some(&mut game_engine)).unwrap();
+    engine.analyse(1, AFTER_E4).unwrap();
+    assert_eq!(engine.next_event(Duration::from_secs(5)), Some(scored(1)));
+    let log = fake2.log();
+    let skill = log
+        .iter()
+        .position(|l| l == "setoption name Skill Level value 20")
+        .expect("Skill Level 20");
+    let first_go = log.iter().position(|l| l.starts_with("go")).unwrap();
+    assert!(skill < first_go);
+    assert!(log.contains(&"setoption name UCI_LimitStrength value false".to_string()));
+    assert!(!log.iter().any(|l| l.contains("UCI_Elo value")));
+    drop(fake);
+}
+
+#[test]
+fn an_illegal_best_move_fails_the_position() {
+    let (_fake, cfg) =
+        analysis_fake(r#"echo "info depth 12 score cp 25 pv e2e5"; echo "bestmove e2e5""#);
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse(4, START_FEN).unwrap();
+    assert_eq!(
+        engine.next_event(Duration::from_secs(5)),
+        Some(EngineEvent::Failed {
+            token: 4,
+            failure: Failure::BadMove
+        })
+    );
+}
+
+const START_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+#[test]
+fn no_usable_info_line_fails_the_position() {
+    for on_go in [
+        // Only a bound.
+        r#"echo "info depth 12 score cp 25 lowerbound pv e2e4"; echo "bestmove e2e4""#,
+        // Nothing at all.
+        r#"echo "bestmove e2e4""#,
+        // Hostile lines only.
+        r#"echo "info depth 12 score cp 99999999999 pv e2e4"; echo "info string hi"; echo "bestmove e2e4""#,
+        // Not a move.
+        r#"echo "info depth 12 score cp 25 pv e2e4"; echo "bestmove (none)""#,
+    ] {
+        let (_fake, cfg) = analysis_fake(on_go);
+        let mut engine = Engine::start(cfg).unwrap();
+        engine.analyse(5, START_FEN).unwrap();
+        assert_eq!(
+            engine.next_event(Duration::from_secs(5)),
+            Some(EngineEvent::Failed {
+                token: 5,
+                failure: Failure::BadMove
+            }),
+            "{on_go}"
+        );
+    }
+}
+
+#[test]
+fn lines_of_an_earlier_search_do_not_leak_into_the_next_answer() {
+    // The second search prints no usable line: it must not get the first one's.
+    let (_fake, cfg) = analysis_fake(
+        r#"if [ -e "$LOG.go1" ]; then echo "bestmove e2e4"; else touch "$LOG.go1"; echo "info depth 12 score cp 25 pv e2e4"; echo "bestmove e2e4"; fi"#,
+    );
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse(1, START_FEN).unwrap();
+    assert!(matches!(
+        engine.next_event(Duration::from_secs(5)),
+        Some(EngineEvent::Scored { token: 1, .. })
+    ));
+    engine.analyse(2, START_FEN).unwrap();
+    assert_eq!(
+        engine.next_event(Duration::from_secs(5)),
+        Some(EngineEvent::Failed {
+            token: 2,
+            failure: Failure::BadMove
+        })
+    );
+}
+
+#[test]
+fn a_line_that_is_cut_to_its_legal_part_is_scored() {
+    let (_fake, cfg) = analysis_fake(
+        r#"echo "info depth 12 score cp 25 pv e7e5 g1f3 g1f3"; echo "bestmove e7e5""#,
+    );
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse(1, AFTER_E4).unwrap();
+    assert_eq!(engine.next_event(Duration::from_secs(5)), Some(scored(1)));
+}
+
+#[test]
+fn a_game_does_not_take_an_analysis_answer() {
+    let mut g = pending_game();
+    let (_fake, cfg) = Fake::new("true");
+    let mut engine = Engine::start(cfg).unwrap();
+    let before = g.fen();
+    assert_eq!(
+        apply_event(&mut g, &mut engine, scored(1)),
+        Applied::Dropped
+    );
+    assert_eq!(g.fen(), before);
+    assert_eq!(g.engine(), EngineState::Thinking);
+}
+
+#[test]
+fn an_engine_that_exits_during_an_analysis_is_a_crash() {
+    let (_fake, cfg) = analysis_fake("exit 0");
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse(23, AFTER_E4).unwrap();
+    let pid = engine.pid().unwrap();
+    assert_eq!(
+        engine.next_event(Duration::from_secs(5)),
+        Some(EngineEvent::Failed {
+            token: 23,
+            failure: Failure::Crashed
+        })
+    );
+    assert!(wait_gone(pid, 5));
+    // A new engine takes the same position.
+    let (_fake2, cfg2) = analysis_fake(SCORED_GO);
+    let mut fresh = Engine::start(cfg2).unwrap();
+    fresh.analyse(23, AFTER_E4).unwrap();
+    assert_eq!(fresh.next_event(Duration::from_secs(5)), Some(scored(23)));
+}
+
+#[test]
+fn an_engine_that_never_answers_an_analysis_is_killed_after_the_limit() {
+    let (_fake, mut cfg) = analysis_fake("true");
+    cfg.hang_timeout = Duration::from_millis(300);
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse(9, AFTER_E4).unwrap();
+    let pid = engine.pid().unwrap();
+    let t = Instant::now();
+    assert_eq!(
+        engine.next_event(Duration::from_secs(10)),
+        Some(EngineEvent::Failed {
+            token: 9,
+            failure: Failure::Hung
+        })
+    );
+    assert!(t.elapsed() < Duration::from_secs(4));
+    assert!(wait_gone(pid, 5));
+    assert!(!engine.is_alive());
+}
+
+#[test]
+fn a_stopped_analysis_answers_and_the_next_position_is_scored() {
+    // The first go is silent; `stop` makes the fake answer, and that answer is thrown away.
+    let (fake, mut cfg) = Fake::with_stop(
+        &format!(r#"if [ -e "$LOG.go1" ]; then {SCORED_GO}; else touch "$LOG.go1"; fi"#),
+        r#"echo "info depth 5 score cp -300 pv a2a3"; echo "bestmove a2a3""#,
+    );
+    cfg.strength = Strength::Max;
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse(1, AFTER_E4).unwrap();
+    while !fake.log().iter().any(|l| l.starts_with("go ")) {
+        engine.next_event(Duration::from_millis(20));
+    }
+    engine.abort_search().unwrap();
+    assert!(!engine.is_searching());
+    engine.analyse(2, AFTER_E4).unwrap();
+    assert_eq!(engine.next_event(Duration::from_secs(5)), Some(scored(2)));
+    assert_eq!(engine.next_event(Duration::from_millis(300)), None);
+    assert!(engine.is_alive(), "an engine that answers `stop` is kept");
+}
+
+#[test]
+fn an_engine_that_ignores_stop_during_an_analysis_is_killed_within_two_seconds() {
+    let (fake, cfg) = analysis_fake("true");
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse(1, AFTER_E4).unwrap();
+    let pid = engine.pid().unwrap();
+    while !fake.log().iter().any(|l| l.starts_with("go ")) {
+        engine.next_event(Duration::from_millis(20));
+    }
+    engine.abort_search().unwrap();
+    let t = Instant::now();
+    assert_eq!(
+        engine.next_event(Duration::from_secs(10)),
+        Some(EngineEvent::Died {
+            failure: Failure::Hung
+        })
+    );
+    assert!(
+        // The deadline in the engine is exactly 2 s after the stop; the rest is scheduling, which
+        // the other tests running in parallel can delay by more than half a second.
+        t.elapsed() < Duration::from_millis(4000),
+        "{:?}",
+        t.elapsed()
+    );
+    assert!(
+        t.elapsed() >= Duration::from_millis(1800),
+        "{:?}",
+        t.elapsed()
+    );
+    assert!(wait_gone(pid, 5));
+}
+
+#[test]
+fn a_stopped_game_search_has_no_stop_deadline() {
+    // Play is unchanged: only an analysis search has to answer `stop` in time.
+    let (fake, cfg) = Fake::new("true");
+    let mut engine = Engine::start(cfg).unwrap();
+    let g = pending_game();
+    ask(&g, &mut engine);
+    while !fake.log().iter().any(|l| l.starts_with("go ")) {
+        engine.next_event(Duration::from_millis(20));
+    }
+    engine.abort_search().unwrap();
+    assert!(engine.stop_deadline.is_none());
+}
+
+/// The engine processes whose command line names one of the `dirs`.
+fn engines_of(dirs: &[PathBuf]) -> usize {
+    let Ok(read) = std::fs::read_dir("/proc") else {
+        return 0;
+    };
+    read.flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .bytes()
+                .all(|b| b.is_ascii_digit())
+        })
+        .filter(|e| {
+            let Ok(cmd) = std::fs::read(e.path().join("cmdline")) else {
+                return false;
+            };
+            let cmd = String::from_utf8_lossy(&cmd).into_owned();
+            let alive = !pid_gone(e.file_name().to_string_lossy().parse().unwrap_or(0));
+            alive && dirs.iter().any(|d| cmd.contains(d.to_str().unwrap()))
+        })
+        .count()
+}
+
+#[test]
+fn the_analysis_engine_starts_only_after_the_game_engine_is_gone() {
+    let (a, acfg) = Fake::new("true");
+    let (b, bcfg) = analysis_fake(SCORED_GO);
+    let dirs = vec![a.dir.clone(), b.dir.clone()];
+    let mut game_engine = Engine::start(acfg).unwrap();
+    let old = game_engine.pid().unwrap();
+    // Let the game's engine get ready, as an idle engine of a game is.
+    let end = Instant::now() + Duration::from_secs(5);
+    while !game_engine.ready() && Instant::now() < end {
+        game_engine.next_event(Duration::from_millis(20));
+    }
+    assert_eq!(engines_of(&dirs), 1);
+    let stop = Arc::new(AtomicBool::new(false));
+    let most = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let sampler = {
+        let (stop, most, dirs) = (Arc::clone(&stop), Arc::clone(&most), dirs.clone());
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                most.fetch_max(engines_of(&dirs), Ordering::Relaxed);
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        })
+    };
+    let mut engine = Engine::start_exclusive(bcfg, Some(&mut game_engine)).unwrap();
+    // At the return the old process is gone and reaped, the new one runs.
+    assert!(!game_engine.is_alive());
+    assert!(pid_gone(old));
+    assert_ne!(engine.pid(), Some(old));
+    engine.analyse(1, AFTER_E4).unwrap();
+    assert_eq!(engine.next_event(Duration::from_secs(5)), Some(scored(1)));
+    stop.store(true, Ordering::Relaxed);
+    sampler.join().unwrap();
+    assert!(most.load(Ordering::Relaxed) <= 1, "two engines at once");
+    assert_eq!(engines_of(&dirs), 1);
+}
+
+#[test]
+fn starting_the_analysis_engine_without_a_game_engine_works() {
+    let (_fake, cfg) = analysis_fake(SCORED_GO);
+    let mut engine = Engine::start_exclusive(cfg, None).unwrap();
+    engine.analyse(1, AFTER_E4).unwrap();
+    assert_eq!(engine.next_event(Duration::from_secs(5)), Some(scored(1)));
+}
+
+#[test]
+fn the_analysis_refuses_a_line_break_and_another_thread() {
+    let (_fake, cfg) = analysis_fake(SCORED_GO);
+    let mut engine = Engine::start(cfg).unwrap();
+    assert!(engine.analyse(1, "a\nquit").is_err());
+    assert!(!engine.is_searching());
+    let handle = std::thread::spawn(move || {
+        let r = engine.analyse(1, AFTER_E4).is_err();
+        (r, engine)
+    });
+    assert!(handle.join().unwrap().0);
+}
+
+#[test]
+fn a_second_go_stops_the_search_in_flight() {
+    let (fake, cfg) = Fake::with_stop("true", "echo bestmove a2a3");
+    let mut engine = Engine::start(cfg).unwrap();
+    while !engine.ready() {
+        engine.next_event(Duration::from_millis(20));
+    }
+    let fen = pending_game().fen();
+    engine.go(1, &fen).unwrap();
+    engine.go(2, &fen).unwrap();
+    assert_eq!(engine.next_event(Duration::from_millis(300)), None);
+    let log = fake.log();
+    let from = log.iter().position(|l| l.starts_with("go ")).unwrap();
+    assert_eq!(log[from + 1], "stop", "{log:?}");
+}
+
+// ---- analysis: two lines (`local-puzzles` section 9) ----
+
+/// What a healthy fake engine prints for a two-line search of `AFTER_E4`.
+const SCORED_TWO: &str = r#"echo "info depth 12 seldepth 14 multipv 1 score cp 25 nodes 9 pv e7e5 g1f3"; echo "info depth 12 seldepth 14 multipv 2 score cp -40 nodes 9 pv c7c5 g1f3"; echo "bestmove e7e5 ponder g1f3""#;
+
+fn next(engine: &mut Engine) -> Option<EngineEvent> {
+    engine.next_event(Duration::from_secs(10))
+}
+
+#[test]
+fn two_lines_send_multipv_2_before_the_search_and_give_the_second_line() {
+    let (fake, cfg) = analysis_fake(SCORED_TWO);
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse_lines(4, AFTER_E4, 2).unwrap();
+    assert_eq!(
+        next(&mut engine),
+        Some(EngineEvent::Scored {
+            token: 4,
+            best: "e7e5".into(),
+            score: Score::Cp(25),
+            pv: vec!["e7e5".into(), "g1f3".into()],
+            depth: 12,
+            second: Some(Alternative {
+                best: "c7c5".into(),
+                score: Score::Cp(-40),
+                pv: vec!["c7c5".into(), "g1f3".into()],
+            }),
+        })
+    );
+    let log = fake.log();
+    let at = |needle: &str| log.iter().position(|l| l == needle).unwrap();
+    assert!(at("setoption name MultiPV value 2") < at(&format!("position fen {AFTER_E4}")));
+    // The next one-line search sets it back.
+    engine.analyse(5, AFTER_E4).unwrap();
+    assert!(matches!(
+        next(&mut engine),
+        Some(EngineEvent::Scored {
+            token: 5,
+            second: None,
+            ..
+        })
+    ));
+    assert_eq!(
+        fake.log().last().map(String::as_str),
+        Some(GO_LINE),
+        "the go line comes last"
+    );
+    assert!(fake
+        .log()
+        .contains(&"setoption name MultiPV value 1".to_string()));
+}
+
+#[test]
+fn a_two_line_search_without_a_usable_second_line_gives_none() {
+    for second in [
+        // Missing.
+        "",
+        // A bound.
+        r#"echo "info depth 12 multipv 2 score cp -40 lowerbound pv c7c5";"#,
+        // A third line only.
+        r#"echo "info depth 12 multipv 3 score cp -40 pv c7c5";"#,
+        // The same move as the first line.
+        r#"echo "info depth 12 multipv 2 score cp -40 pv e7e5";"#,
+        // An illegal move.
+        r#"echo "info depth 12 multipv 2 score cp -40 pv e2e4";"#,
+        // Another depth.
+        r#"echo "info depth 11 multipv 2 score cp -40 pv c7c5";"#,
+    ] {
+        let go = format!(
+            r#"echo "info depth 12 multipv 1 score cp 25 pv e7e5 g1f3"; {second} echo "bestmove e7e5""#
+        );
+        let (_fake, cfg) = analysis_fake(&go);
+        let mut engine = Engine::start(cfg).unwrap();
+        engine.analyse_lines(1, AFTER_E4, 2).unwrap();
+        assert!(
+            matches!(
+                next(&mut engine),
+                Some(EngineEvent::Scored { second: None, .. })
+            ),
+            "{second}"
+        );
+    }
+}
+
+#[test]
+fn a_second_line_in_a_one_line_search_is_dropped() {
+    let (_fake, cfg) = analysis_fake(SCORED_TWO);
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse(1, AFTER_E4).unwrap();
+    // The fake prints both lines whatever was asked: the second one is refused.
+    let Some(EngineEvent::Scored { second, best, .. }) = next(&mut engine) else {
+        panic!("not scored");
+    };
+    assert_eq!((second, best.as_str()), (None, "e7e5"));
+}
+
+#[test]
+fn a_two_line_search_that_crashes_or_hangs_fails_like_a_one_line_search() {
+    let (_fake, cfg) = analysis_fake("exit 1");
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse_lines(3, AFTER_E4, 2).unwrap();
+    assert_eq!(
+        next(&mut engine),
+        Some(EngineEvent::Failed {
+            token: 3,
+            failure: Failure::Crashed
+        })
+    );
+    let (_fake, mut cfg) = analysis_fake("sleep 30");
+    cfg.hang_timeout = Duration::from_millis(300);
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse_lines(4, AFTER_E4, 2).unwrap();
+    assert_eq!(
+        next(&mut engine),
+        Some(EngineEvent::Failed {
+            token: 4,
+            failure: Failure::Hung
+        })
+    );
+}
+
+#[test]
+fn a_number_of_lines_outside_one_and_two_is_clamped() {
+    let (fake, cfg) = analysis_fake(SCORED_TWO);
+    let mut engine = Engine::start(cfg).unwrap();
+    engine.analyse_lines(1, AFTER_E4, 200).unwrap();
+    assert!(matches!(
+        next(&mut engine),
+        Some(EngineEvent::Scored { .. })
+    ));
+    engine.analyse_lines(2, AFTER_E4, 0).unwrap();
+    assert!(matches!(
+        next(&mut engine),
+        Some(EngineEvent::Scored { .. })
+    ));
+    let log = fake.log();
+    assert!(log.contains(&"setoption name MultiPV value 2".to_string()));
+    assert!(log.contains(&"setoption name MultiPV value 1".to_string()));
+    assert!(!log.iter().any(|l| l.contains("value 200")));
+}
+
+#[test]
+fn the_real_engine_gives_two_lines_and_the_only_move_of_a_mate_in_one() {
+    let Some(path) = real_engine() else { return };
+    let mut engine = Engine::start(analysis_config(path)).unwrap();
+    let fen = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4";
+    engine.analyse_lines(1, fen, 2).unwrap();
+    let Some(EngineEvent::Scored {
+        best,
+        score,
+        second,
+        ..
+    }) = engine.next_event(Duration::from_secs(15))
+    else {
+        panic!("not scored");
+    };
+    assert_eq!((best.as_str(), score), ("h5f7", Score::Mate(1)));
+    let second = second.expect("a second line");
+    assert_ne!(second.best, best);
+    assert!(checked_line(fen, &second.best, &second.pv).is_some());
 }

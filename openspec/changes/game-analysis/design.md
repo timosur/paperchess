@@ -42,7 +42,7 @@ go depth 12 movetime 2000
 
 ### 2. Classification
 
-Win probability, as Lichess computes it (the formula and the three thresholds are from memory of `lila` and are **unverified**; task 1.2 reads them from the source and fixes the numbers here if they differ):
+Win probability, as Lichess computes it (**verified** 2026-12-30 against `lichess-org/scalachess` `core/src/main/scala/eval.scala` at commit 952c527 (`WinPercent.winningChances`: multiplier `-0.00368208`, `Cp.CEILING` 1000) and `lichess-org/lila` `modules/tree/src/main/Advice.scala` at commit afb84c4 (`CpAdvice`). **Deviation:** lila marks on the difference of *winning chances* (range −1…1), with thresholds 0.1/0.2/0.3; that is 5/10/15 points of win% (0…100), the same numbers. Lila also has a separate `MateAdvice` for mate created/lost with cp-based thresholds (−999/−700, 999/700), not used here: a mate is 100/0 and the same three thresholds apply; this is simpler and differs only in mate cases):
 
 ```text
 cp is clamped to [-1000, 1000]
@@ -64,7 +64,7 @@ mark   = Blunder     if drop ≥ 15
 
 and **no mark** when the played move equals the best move found in `Pi` (search noise must not make the engine's own choice a mistake), or when `Pi` or `Pi+1` has no evaluation (not analysed yet).
 
-Numbers (to be seen as a table, tested): at an equal position a loss of about 130 cp is a blunder (≈ 15 points), 90 cp a mistake, 45 cp an inaccuracy. At +600 cp (92 %) dropping to +300 cp (80 %) is a mistake, not a blunder; the same drop from 0 to −300 is a blunder. Missing a mate that leaves +800 cp gives 100 → 95: an inaccuracy. Walking into a mate gives a drop to 0: a blunder.
+Numbers (computed from the verified formula, tested in `analysis/score/tests.rs`): at an equal position the first losses that are marked are **55 cp** (inaccuracy, 5.05 points), **111 cp** (mistake) and **169 cp** (blunder); the earlier figures −45/−90/−130 of the first draft were too small (45 cp is 4.1 points, 90 cp 8.2, 130 cp 11.7). At +600 cp (90.1 %) dropping to +300 cp (75.1 %) is 14.995 points: a mistake, just under the blunder line; the same drop from 0 to −300 is 25 points, a blunder. +900 to +700 (3.6 points) is not marked, +900 to +600 (6.4) is an inaccuracy. Missing a mate (100) that leaves +700 gives an inaccuracy (7.1), leaving +800 does not (4.99). Walking into a mate gives a drop to 0: a blunder.
 
 *Why win probability and not centipawns:* 150 cp lost when ahead by +1000 changes nothing; 150 cp lost at 0 can decide the game. A fixed cp threshold marks the first and misses the second. The same function is also what the user sees on Lichess for the same game, so the two are comparable.
 
@@ -80,6 +80,9 @@ Constants in one place, `analysis/mod.rs`: `DEPTH = 12`, `MOVETIME_MS = 2000`, `
 | 40 moves each side | 81 | 80 s | 162 s |
 | 80 moves each side | 161 | 160 s | 322 s |
 
+*Measured in the sandbox (task 1.3, x86-64, Stockfish 17.1, `Threads 1`, `Hash 16`, `Skill Level 20`, `go depth 12 movetime 2000`, a recorded 40-move game of 81 positions, `backend/tests/analysis_measure.rs`)*: every position reached depth 12 long before the cap; total 7.9 s, average 98 ms, median 83 ms, 90th percentile 169 ms, worst 349 ms; nodes: minimum 1,842, median 13,527, maximum 98,972. The test `analysis_measure.rs` sends each position as a FEN (as the analysis will; no game history) and on a second run measured total 4.1 s, average 50 ms, median 34 ms, 90th percentile 87 ms, worst 469 ms, nodes median 13,757, maximum 147,750; the numbers vary from run to run with the load. The cap was never reached, so on this machine `movetime` plays no role. On the tablet a factor of 10 to 30 (a guess) gives 1 to 3 s average and a worst case above 2 s, where the cap decides; M1 measures it.
+
+*Recorded engine output (task 1.1, `backend/tests/fixtures/analysis/`)*: the grammar of decision 6 matches what Stockfish 17.1 prints. Seen: `info depth 0 score mate 0` plus `bestmove (none)` for a checkmated position, `info depth 0 score cp 0` for a stalemate (both rejected by depth 1..127: no usable line), `upperbound` lines at the end of a long search (rejected), `multipv 2` and `3` lines with `MultiPV` set (rejected), `bestmove X ponder Y`, `info string NNUE …` lines. A position with one legal move still gets a normal depth 12 line (`one_legal_move.txt` is a mated-in-1 position with one reply). Real lines carry `seldepth`, `nodes`, `nps`, `hashfull`, `tbhits`, `time`, `multipv`, all handled; `wdl`, `currline`, `refutation` and `showrefutations` are not printed by default and make a line `None` if they ever are.
 Unverified: the "typical" column assumes 1 s per position on average; Manual M1 measures it with a real game on the tablet and the constants are set from the result (open question 1). Game-over positions cost nothing, and a game that ends in mate saves one search.
 
 *Progress.* The notice line of the viewer shows `Analysing… 23 of 81 · about 60 s left`; the time left is the average time per finished position times the positions left, rounded up to 10 s, shown from the third finished position on. It is sent in the state (`analysis: {state, done, total, secondsLeft}`) after each position, but the frontend redraws that line only when the text changed (so at most once per position, never the board).
@@ -169,7 +172,7 @@ mark:     {…one of the marks…} | null          # the one the viewer shows
 
 *Viewer (screen `review`)* — all of this lives in the viewer of `game-archive`; the rows and sizes below replace that change's row only for games that can be analysed.
 
-- **Button row.** Seven buttons of 200 × 150 px: `Recent games`, `Start`, `Back`, `Forward`, `End`, `Flip board`, and the analysis button. It reads `Analyse` (state none, partial, stopped, failed), `Stop` (running) or `Mistakes` (done, also while partial with at least one mark). It is inactive for a game of 0 moves, no engine, or the guard of decision 4.
+- **Button row.** Seven buttons of 200 × 150 px: `Recent games`, `Start`, `Back`, `Forward`, `End`, `Flip board`, and the analysis button. It reads `Analyse` (state none, partial, stopped, failed), `Stop` (running) or `Mistakes` (done). It is inactive for a game of 0 moves, no engine, or the guard of decision 4.
 - **Progress** in the notice line (decision 3), the game screen's status line stays `Move 12 of 31`.
 - **Marks in the move list.** The user's marked moves get the symbol after the SAN (`Qxf7??`) and a bold weight; the highlight of the current move (`game-archive`) is unchanged. Not colour only.
 - **Mistakes mode** (`view.mode = "mistakes"`, entered by `Mistakes` from the viewer or by a row of the list): the button row turns into seven buttons: `Close`, `List`, `Previous`, `Next`, `Back`, `Forward`, `Flip board`. `Close` returns to the normal viewer at the same ply. `Previous`/`Next` go to the previous/next mark (inactive at the ends); `Back`/`Forward` step one ply as in the viewer, so the user can see the played move and what follows; leaving the marked ply hides the arrows, returning to it shows them again. `List` opens the list.
@@ -194,8 +197,39 @@ All texts are in `texts.rs` and `Texts.js`: `Analyse`, `Stop`, `Mistakes`, `List
 - **Speed is a guess.** Decision 3's numbers are not measured on the tablet. The caps bound the worst case (2 s a position) and everything else is a constant; Manual M1 decides.
 - **Depth 12 is shallow.** Marks near the threshold can differ from a deeper analysis (Lichess uses far more). Accepted: it finds the clear errors, which is what is useful to learn from, and a cap on time is the price of a 32-bit ARM tablet. The file records depth and time.
 - **`movetime` makes results load-dependent.** The same game analysed twice may differ by a few centipawns. It is analysed once and cached, so the user sees one consistent result.
-- **Lichess thresholds from memory.** Marked unverified; task 1.2 checks them before any code relies on them.
+- **Lichess thresholds** were checked against the source of `scalachess` and `lila` (decision 2); only the mate cases are simplified.
 - **Dependency on two open changes.** `game-archive` and `lichess-play` are not merged. The viewer's layout is re-checked when `game-archive` is merged; the guard is a one-line function until the marker exists.
 - **One engine owner** costs the user a short wait ("Try again in a moment") in one rare case: viewing an archived game while the engine still plays a reply in a game in progress.
 - **The evaluation bar and the arrows cost QML work** that has to be tested without the tablet (`qmltestrunner`) and looks right only on the tablet (Manual M2, M3).
 - **Disk:** at most 50 files of ≤ 256 KiB; in practice about 6 KB each.
+
+## Notes from the implementation (round 2)
+
+- `EngineConfig::new(path, 20)` of decision 5 is `analysis_config(path)` in `engine.rs`: `Strength::Max` (`UCI_LimitStrength` false and `Skill Level` 20, since `engine-elo` replaced the level numbers).
+- `Engine::analyse(token, fen)` keeps the last exact `info` line in the reader thread (only while an analysis runs; play still drops every `info` line) and checks the best move and the line against the FEN in the engine (`analysis::uci::checked_line`) before it emits `EngineEvent::Scored`. An illegal best move and "no usable line" are both `Failure::BadMove` (no new failure kind); a game ignores `Scored` (`apply_event` returns `Dropped`).
+- A stopped analysis search has 2 s to answer `stop` (`STOP_GRACE`); then the engine is killed and `next_event` reports `Died { Hung }`. Play is unchanged.
+- `Engine::start_exclusive(cfg, Some(&mut game_engine))` kills and reaps the game's engine before the analysis engine is spawned; the controller uses it at the start of an analysis.
+
+## Notes from the implementation (round 3, the backend wiring)
+
+- **The Lichess guard.** `lichess-play` is not merged, so `Controller::engine_allowed()` is `!lichess_open()`, and `lichess_open()` is a private function that is always false outside the unit tests, where a test-only field (`lichess_lock`) switches it on. It is asked in the `analyse` command, before every `go` (a lock that appears stops the run, saves, and kills the engine) and in `blocker()` for the state. `lichess-play` replaces the body of `lichess_open()`.
+- **Where the code is.** `controller/analysis.rs` holds the commands, the per-loop `pump_analysis` (one `go` per turn, `next_event(ZERO)`: the loop never waits for the engine; while a search is in flight the loop waits at most 20 ms for the socket, `SEARCH_WAIT`), the saves (every 10 positions, at the end, on `Stop`, on leaving, on a failure, on shutdown) and the state fields. `controller.rs` only has the field, the new screen, the dispatch and the guards.
+- **State.** New top-level fields: `analysis` (`state`, `done`, `total`, `secondsLeft`, `counts`, `marks`, `canStart`, `evaluation {text, percent}` in Mistakes mode, `markedPlies`), `marks`, `mark` (only at the marked ply of Mistakes mode) and `marksView` (the page of the list on screen `marks`: `page`, `pages`, `count`, `rows [{index, title, detail}]`, `empty`). `view.mode` is `viewer` or `mistakes` for an archived game. `moves` of the viewer carry the symbols (`Qxf7??`), `analysis.markedPlies` says which. The key count of the state is 31. `canStart` is false while running, when done, with no move, with no engine, behind the Lichess guard and while the game's engine is computing its reply; the reason is in the `notice`.
+- **Progress.** While running the line shows the number of the position being searched (`Analysing… 1 of 81`, the position after 22 finished ones is `23 of 81`); after `Stop` it shows how many are finished (`Analysis stopped at 40 of 81`).
+- **Engine name.** The file records `Stockfish`, not the engine's `id name`: the reader drops those lines and a hostile flood of them would need the same care as the `UCI_Elo` lines for little use.
+- **`Stop`.** The engine gets `stop` and stays until it has answered (or the 2 s grace of round 2 has passed), then goes; leaving the viewer and shutdown kill it at once.
+- **Orphans** are removed at start and after every write of the archive (which prunes), never when the archive could not be read.
+- **Not tested at controller level:** the 20 s hang (the limit is not injectable through `Settings`; the engine-level test covers it) and a real `serve` loop (the controller methods are driven directly, as the other controller tests do).
+
+## Notes from the implementation (round 4, the viewer)
+
+- **`analysis.markIndex`** (a whole number in Mistakes mode once a mark was opened, else null) is new in the state: `Previous` and `Next` go from the mark opened last, also after the user stepped away from its ply, so the frontend needs it to draw them inactive at the ends. Test: `black_as_the_user_gets_marks_on_black_moves_with_a_black_move_number`.
+- **The button reads `Mistakes` only for `done`** (review round 6: a partial result with a mark could never be finished, since nothing else sends `analyse`). A partial, stopped or failed result reads `Analyse`, and the notice of a partial result says `Analysis stopped at N of T. Tap Analyse to go on.`; the marks found so far stay in the move list. The button is also drawn inactive when the state has no `analysis` block.
+- **The arrow head is two bars** from the tip (a chevron), not a filled triangle: a triangle made from a clipped, turned square is not drawn right in a turned item (seen in an offscreen render), and `QtQuick.Shapes`/`Canvas` may be missing from the tablet's Qt. The played move is a hollow double-line shaft with thin bars, the better one a thick solid shaft with thick bars. The look on the tablet is manual check M2/M3.
+- **The dirty set of an arrow** is the rectangle of its two squares (old and new arrows both), added to the squares whose piece or mark changed; a flipped board redraws all squares as before. `Board.snapshot` has two more fields, `arrows` and `bar`, and the `buttons` key of the row now includes the analysis button and the ends of the marks.
+- **`State.js` allows `?` and `!` in a SAN** (up to 14 characters) so that `Qxf7??` is not replaced by `?`.
+
+## Notes from the review (round 6)
+
+- **Deferred (A11):** the state's `marks` array is sent on every message although the frontend only uses its length (for `Next`); it is bounded and small, and a later change may replace it by a count.
+- The test `A finished Lichess game` is added by `lichess-play`, which introduces the Lichess source of an archived game.

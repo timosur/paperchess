@@ -1,0 +1,6 @@
+Lichess puzzle database: https://database.lichess.org/#puzzles
+File: https://database.lichess.org/lichess_db_puzzle.csv.zst
+Downloaded: 2026-12-30
+Licence: Creative Commons CC0 (https://database.lichess.org/: "Database exports are released under the Creative Commons CC0 license")
+Built with: curl -sS --fail https://database.lichess.org/lichess_db_puzzle.csv.zst | <zstd decompress> | cargo run --release --example make_puzzles -- --out puzzles/bundled.tsv --date 2026-12-30
+Selection: see docs/puzzles.md

@@ -216,4 +216,71 @@ TestCase {
         // The panel does not cover the notice line.
         verify(panel(screen).y >= notice.y + notice.height);
     }
+
+    // Spec scenario "New game and the old game cannot be kept", from a rematch
+    function test_the_question_when_the_finished_game_cannot_be_kept() {
+        const screen = makeScreen(over({}));
+        const ask = H.find(screen, "confirmKeepFailed");
+        verify(!ask.visible);
+        screen.backend.state = over({
+                "keepFailed": true
+            });
+        verify(ask.visible);
+        compare(H.find(ask, "confirmQuestion").text, "Start without keeping the old game?");
+        mouseClick(H.find(ask, "confirmYes"));
+        mouseClick(H.find(ask, "confirmCancel"));
+        compare(screen.backend.commands, [{
+                    "cmd": "confirmNewGame"
+                }, {
+                    "cmd": "cancelNewGame"
+                }]);
+    }
+
+    function looking(overrides) {
+        return playing(Object.assign({
+                "view": {
+                    "kind": "live",
+                    "ply": 2,
+                    "plies": 4
+                },
+                "legalMoves": []
+            }, overrides));
+    }
+
+    // Review R2: a game that ended while the user looked shows its panel on `End`
+    function test_a_game_that_ended_while_looking_opens_the_panel_when_the_look_ends() {
+        const screen = makeScreen(playing({}));
+        screen.backend.state = looking({});
+        screen.backend.state = looking({});
+        verify(!panel(screen).visible, "not while looking");
+        // The backend reports gameOver false while looking; `End` brings the result.
+        screen.backend.state = over({});
+        verify(panel(screen).visible);
+        compare(H.find(screen, "gameOverResult").text, mate);
+    }
+
+    // After `Look at the board` the panel stays closed over a look and its end
+    function test_the_panel_stays_closed_after_look_at_the_board_and_a_look() {
+        const screen = makeScreen(playing({}));
+        screen.backend.state = over({});
+        verify(panel(screen).visible);
+        tap(screen, "gameOverLook");
+        verify(!panel(screen).visible);
+        screen.backend.state = looking({});
+        screen.backend.state = over({});
+        verify(!panel(screen).visible);
+    }
+
+    // A finished game opened from the menu does not open it either
+    function test_the_panel_stays_closed_for_a_finished_game_opened_from_the_menu() {
+        const screen = makeScreen(over({
+                "screen": "menu"
+            }));
+        screen.backend.state = over({});
+        verify(!panel(screen).visible);
+        // And not on the way back from a look of that game.
+        screen.backend.state = looking({});
+        screen.backend.state = over({});
+        verify(!panel(screen).visible);
+    }
 }

@@ -120,7 +120,7 @@ TestCase {
 
     // Spec scenarios "A tablet without the role file" and "A reMarkable 2"
     function test_button_row_shares_its_width_by_the_visible_buttons() {
-        const cases = [[true, "idle", 5, 280.8], [false, "idle", 4, 351], [false, "stopped", 5, 280.8], [true, "stopped", 6, 234]];
+        const cases = [[true, "idle", 6, 234], [false, "idle", 5, 280.8], [false, "stopped", 6, 234], [true, "stopped", 7, 1404 / 7]];
         for (const [available, engine, count, width] of cases) {
             const screen = makeScreen(H.state({
                     "boardAvailable": available,
@@ -128,7 +128,7 @@ TestCase {
                 }));
             compare(H.find(screen, "button-board").visible, available);
             let shown = 0;
-            for (const name of ["menu", "takeBack", "resign", "flip", "board", "restartEngine"]) {
+            for (const name of ["menu", "moves", "takeBack", "resign", "flip", "board", "restartEngine"]) {
                 const b = H.find(screen, "button-" + name);
                 if (!b.visible)
                     continue;
@@ -146,7 +146,7 @@ TestCase {
                 "engine": "stopped",
                 "gameInProgress": true
             }));
-        for (const name of ["button-menu", "button-takeBack", "button-resign", "button-flip", "button-board", "button-restartEngine"]) {
+        for (const name of ["button-menu", "button-moves", "button-takeBack", "button-resign", "button-flip", "button-board", "button-restartEngine"]) {
             const b = H.find(screen, name);
             verify(b !== null, name);
             verify(b.visible, name);

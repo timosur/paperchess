@@ -95,15 +95,21 @@ rcc --binary -o "$build/resources.rcc" "$build/resources.qrc"
 
 # ---- the folder ----
 rm -rf "$out"
-mkdir -p "$out/backend" "$out/stockfish"
+mkdir -p "$out/backend" "$out/stockfish" "$out/puzzles"
 cp package/manifest.json package/icon.png "$out/"
 cp "$build/resources.rcc" "$out/resources.rcc"
 cp backend/entry "$out/backend/entry"
 cp "$backend_bin" "$out/backend/paperchess"
 cp "$engine" "$out/stockfish/stockfish"
 cp "$src/Copying.txt" "$out/stockfish/Copying.txt"
+# The bundled puzzles: the same bytes for both CPUs.
+[ -s puzzles/bundled.tsv ] || die "puzzles/bundled.tsv is missing or empty"
+[ -s puzzles/SOURCE ] || die "puzzles/SOURCE is missing or empty"
+cp puzzles/bundled.tsv puzzles/SOURCE "$out/puzzles/"
+puzzles_date=$(sed -n 's/^Downloaded: *//p' puzzles/SOURCE)
+[ -n "$puzzles_date" ] || die "puzzles/SOURCE has no Downloaded: line"
 chmod 755 "$out/backend/entry" "$out/backend/paperchess" "$out/stockfish/stockfish"
-chmod 644 "$out/manifest.json" "$out/icon.png" "$out/resources.rcc" "$out/stockfish/Copying.txt"
+chmod 644 "$out/manifest.json" "$out/icon.png" "$out/resources.rcc" "$out/stockfish/Copying.txt" "$out/puzzles/bundled.tsv" "$out/puzzles/SOURCE"
 
 cxx_version=$($CROSS_CXX --version | head -1)
 cat > "$out/stockfish/SOURCE" <<EOF
@@ -188,7 +194,18 @@ licensed GPL-2.0-or-later and used here under GPL-3.0 (`LICENSE`). They were ren
 the SVG files in `public/piece/cburnett/` of <https://github.com/lichess-org/lila> at commit
 `63d3e5025b18497003f2590959d7f00e48ebbd89`; those files are in `assets/pieces/` of the repository
 named in `SOURCE`.
+
+## Opening catalogue
+
+The names, ECO codes and move lines of the opening catalogue (`backend/data/openings.json`, inside
+`backend/paperchess`) were taken, for the chosen entries only, from the Lichess opening dataset
+`lichess-org/chess-openings` (<https://github.com/lichess-org/chess-openings>) at commit
+`468fab651fdf9d85683f1536b60a90c069b45c32`. The dataset is released under CC0 1.0 Universal (public
+domain dedication), which is compatible with the GPL-3.0. The texts on the ideas of the openings
+were written for this project and are GPL-3.0-or-later like the app.
 EOF
+# The puzzles (the date comes from puzzles/SOURCE, so it is not in the quoted text above).
+printf '\n## Puzzles\n\nThe bundled puzzles in `puzzles/bundled.tsv` are a selection from the Lichess puzzle database,\n<https://database.lichess.org/#puzzles>, downloaded on %s and released under CC0 (a public\ndomain dedication). `puzzles/SOURCE` says how the selection was made.\n' "$puzzles_date"
 } > "$out/THIRD_PARTY.md"
 
 # The LGPL-2.1 text and glibc's copyright notice, from the toolchain that linked it in.

@@ -25,14 +25,75 @@ Rectangle {
     // correction can be offered again later.
     property string dismissedCorrection: ""
 
+    // What is looked at: an earlier move of the running game (`live`) or an archived game
+    // (`archive`); null for the running game itself.
+    readonly property var view: gameState !== null && gameState.view ? gameState.view : null
+    readonly property string mode: view === null ? "live" : (view.kind === "archive" ? "archive" : "look")
+    readonly property int viewPly: view === null ? 0 : view.ply
+    readonly property int viewPlies: view === null ? 0 : view.plies
+    readonly property bool hasMoves: gameState !== null && gameState.moves.length > 0
+
+    // The analysis of an archived game (null elsewhere) and the Mistakes mode of the viewer.
+    readonly property var analysisInfo: gameState !== null && gameState.analysis ? gameState.analysis : null
+    readonly property bool mistakesMode: mode === "archive" && view.mode === "mistakes"
+    // The marked move on show (the position before it, with its arrows), or null.
+    readonly property var shownMark: mistakesMode && gameState.mark ? gameState.mark : null
+    readonly property var evaluation: mistakesMode && analysisInfo !== null ? analysisInfo.evaluation : null
+    // `Mistakes` where there is something to list, `Stop` while it runs, else `Analyse`.
+    readonly property string analysisButton: analysisKindOf(gameState)
+    // `Previous` and `Next` go from the mark opened last; they are inactive at the ends.
+    readonly property int markIndex: analysisInfo !== null && analysisInfo.markIndex !== null ? analysisInfo.markIndex : -1
+    readonly property int markCount: gameState !== null && gameState.marks ? gameState.marks.length : 0
+    readonly property int moveListTop: headerHeight + boardSize + buttonRowHeight
+    readonly property int barHeight: 36
     // The game-over panel opens when the game ends while this screen is shown. A game that
     // ended behind the menu, or a restart, does not open it: the result was just read there.
-    readonly property bool gameOver: gameState !== null && gameState.gameOver === true
-    readonly property bool onGameScreen: gameState !== null && gameState.screen === "offline"
-    onGameOverChanged: gameOverPanel.visible = gameOver && onGameScreen
-    onOnGameScreenChanged: {
-        if (!onGameScreen)
+    // `gameOver` of the last state that was not a look: the backend reports false while the user
+    // looks, so the end of a look is a change from the value before it (a game that ended while
+    // looking opens the panel on `End`; one that was over before the look does not). It is
+    // decided from the state message itself, because `gameOver` and `view` change together.
+    property bool lastOver: false
+    function updatePanel(): void {
+        const s = gameState;
+        const over = s !== null && s.gameOver === true;
+        const looking = s !== null && !!s.view;
+        const onGame = s !== null && s.screen === "offline" && !looking;
+        if (!onGame || !over)
             gameOverPanel.visible = false;
+        else if (!lastOver)
+            gameOverPanel.visible = true;
+        if (!looking)
+            lastOver = over;
+    }
+
+    // Read from the state itself, like the dirty set below.
+    function analysisKindOf(s: var): string {
+        const a = s !== null && s.analysis ? s.analysis : null;
+        if (a === null)
+            return "analyse";
+        if (a.state === "running")
+            return "stop";
+        return a.state === "done" ? "mistakes" : "analyse";
+    }
+
+    // What the row of buttons shows, as text: the row is redrawn when it changes.
+    function buttonsKeyOf(s: var): string {
+        if (s === null || !s.view)
+            return "live";
+        if (s.view.kind !== "archive")
+            return "look";
+        const a = s.analysis ? s.analysis : null;
+        if (s.view.mode === "mistakes") {
+            const i = a !== null && a.markIndex !== null ? a.markIndex : -1;
+            const n = s.marks ? s.marks.length : 0;
+            return "mistakes:" + (i > 0) + ":" + (i >= 0 && i < n - 1);
+        }
+        const kind = analysisKindOf(s);
+        return "archive:" + kind + ":" + (kind !== "analyse" || (a !== null && a.canStart === true && s.moves.length > 0));
+    }
+
+    function arrowsKeyOf(s: var): string {
+        return s !== null && s.view && s.view.mode === "mistakes" && s.mark ? s.mark.playedUci + " " + s.mark.bestUci : "";
     }
 
     onCorrectionChanged: {
@@ -68,7 +129,7 @@ Rectangle {
     // Read from the state itself (not from the children, whose bindings may not have caught up).
     function snapshotNow(): var {
         const s = gameState;
-        return Board.snapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", s && s.moves ? s.moves : [], s && s.status ? s.status : "", s && s.opponent ? s.opponent : "", s && s.notice ? s.notice : "", Board.marks(s ? s.lastMove : null, s ? s.check : null));
+        return Board.snapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", s && s.moves ? s.moves : [], s && s.status ? s.status : "", s && s.opponent ? s.opponent : "", s && s.notice ? s.notice : "", Board.marks(s ? s.lastMove : null, s ? s.check : null), s && s.view ? s.view.ply : -1, buttonsKeyOf(s), arrowsKeyOf(s), s && s.view && s.view.mode === "mistakes" && s.analysis && s.analysis.evaluation ? s.analysis.evaluation.percent + " " + s.analysis.evaluation.text : "");
     }
 
     function markDirty(): void {
@@ -77,7 +138,10 @@ Rectangle {
         shown = now;
     }
 
-    onGameStateChanged: markDirty()
+    onGameStateChanged: {
+        updatePanel();
+        markDirty();
+    }
     Component.onCompleted: {
         // A game that is over at creation is not a game that just ended.
         gameOverPanel.visible = false;
@@ -160,7 +224,8 @@ Rectangle {
         fen: screen.gameState && screen.gameState.fen ? screen.gameState.fen : Board.START_FEN
         orientation: screen.gameState && screen.gameState.orientation === "black" ? "black" : "white"
         marks: Board.marks(screen.gameState ? screen.gameState.lastMove : null, screen.gameState ? screen.gameState.check : null)
-        legalMoves: screen.gameState && screen.gameState.legalMoves ? screen.gameState.legalMoves : []
+        interactive: screen.view === null
+        legalMoves: screen.view === null && screen.gameState && screen.gameState.legalMoves ? screen.gameState.legalMoves : []
         // A new position or new legal moves make a half-made choice stale.
         onFenChanged: promotionPicker.visible = false
         onLegalMovesChanged: promotionPicker.visible = false
@@ -182,11 +247,12 @@ Rectangle {
         objectName: "buttons"
         x: 0
         y: screen.headerHeight + screen.boardSize
+        visible: screen.view === null
         width: screen.width
         height: screen.buttonRowHeight
-        // The visible buttons share the row: four always, Connect board where the tablet can
+        // The visible buttons share the row: five always, Connect board where the tablet can
         // switch the USB port, and Restart engine while the engine is stopped.
-        readonly property real buttonWidth: width / (4 + (screen.boardAvailable ? 1 : 0) + (screen.engineStopped ? 1 : 0))
+        readonly property real buttonWidth: width / (5 + (screen.boardAvailable ? 1 : 0) + (screen.engineStopped ? 1 : 0))
 
         ScreenButton {
             objectName: "button-menu"
@@ -195,6 +261,19 @@ Rectangle {
             label: Texts.buttonMenu
             onClicked: screen.send({
                     "cmd": "menu"
+                })
+        }
+
+        // Inactive until a move was played.
+        ScreenButton {
+            objectName: "button-moves"
+            width: buttons.buttonWidth
+            height: buttons.height
+            label: Texts.buttonMoves
+            active: screen.hasMoves
+            onClicked: screen.send({
+                    "cmd": "look",
+                    "to": "back"
                 })
         }
 
@@ -251,14 +330,267 @@ Rectangle {
         }
     }
 
+    // While an earlier move or an archived game is shown: `Close` (or `Recent games`), the steps
+    // and `Flip board`. Inactive buttons are drawn inactive, not hidden, so nothing moves.
+    Row {
+        id: stepButtons
+
+        objectName: "stepButtons"
+        visible: screen.view !== null && !screen.mistakesMode
+        // An archived game has seven buttons of 200 px, centred; the look at the running game six
+        // that share the row.
+        readonly property real buttonWidth: screen.mode === "archive" ? 200 : screen.width / 6
+        x: screen.mode === "archive" ? (screen.width - 7 * buttonWidth) / 2 : 0
+        y: screen.headerHeight + screen.boardSize
+        width: screen.mode === "archive" ? 7 * buttonWidth : screen.width
+        height: screen.buttonRowHeight
+
+        ScreenButton {
+            objectName: "step-leave"
+            width: stepButtons.buttonWidth
+            height: stepButtons.height
+            label: screen.mode === "archive" ? Texts.buttonRecentGames : Texts.buttonClose
+            onClicked: screen.send(screen.mode === "archive" ? {
+                    "cmd": "recent"
+                } : {
+                    "cmd": "look",
+                    "to": "close"
+                })
+        }
+
+        ScreenButton {
+            objectName: "step-start"
+            width: stepButtons.buttonWidth
+            height: stepButtons.height
+            label: Texts.stepStart
+            active: screen.viewPly > 0
+            onClicked: screen.send({
+                    "cmd": "look",
+                    "to": "start"
+                })
+        }
+
+        ScreenButton {
+            objectName: "step-back"
+            width: stepButtons.buttonWidth
+            height: stepButtons.height
+            label: Texts.stepBack
+            active: screen.viewPly > 0
+            onClicked: screen.send({
+                    "cmd": "look",
+                    "to": "back"
+                })
+        }
+
+        ScreenButton {
+            objectName: "step-forward"
+            width: stepButtons.buttonWidth
+            height: stepButtons.height
+            label: Texts.stepForward
+            active: screen.viewPly < screen.viewPlies
+            onClicked: screen.send({
+                    "cmd": "look",
+                    "to": "forward"
+                })
+        }
+
+        // In the running game `End` also leaves, so it works at the last move too.
+        ScreenButton {
+            objectName: "step-end"
+            width: stepButtons.buttonWidth
+            height: stepButtons.height
+            label: Texts.stepEnd
+            active: screen.mode === "look" || screen.viewPly < screen.viewPlies
+            onClicked: screen.send({
+                    "cmd": "look",
+                    "to": "end"
+                })
+        }
+
+        ScreenButton {
+            objectName: "step-flip"
+            width: stepButtons.buttonWidth
+            height: stepButtons.height
+            label: Texts.buttonFlip
+            onClicked: screen.send({
+                    "cmd": "flip"
+                })
+        }
+
+        // The analysis of an archived game: start it, stop it, or look at the marked moves.
+        ScreenButton {
+            objectName: "step-analysis"
+            visible: screen.mode === "archive"
+            width: visible ? stepButtons.buttonWidth : 0
+            height: stepButtons.height
+            label: screen.analysisButton === "stop" ? Texts.analysisStop : (screen.analysisButton === "mistakes" ? Texts.analysisMistakes : Texts.analysisAnalyse)
+            active: screen.analysisInfo !== null && screen.viewPlies > 0 && (screen.analysisButton !== "analyse" || screen.analysisInfo.canStart)
+            onClicked: screen.send({
+                    "cmd": screen.analysisButton === "stop" ? "analysisStop" : (screen.analysisButton === "mistakes" ? "marksList" : "analyse")
+                })
+        }
+    }
+
+    // The viewer at a marked move: close, the list, the marks before and after, the steps and
+    // `Flip board`.
+    Row {
+        id: marksButtons
+
+        objectName: "marksButtons"
+        visible: screen.mistakesMode
+        x: (screen.width - 7 * 200) / 2
+        y: screen.headerHeight + screen.boardSize
+        width: 7 * 200
+        height: screen.buttonRowHeight
+
+        ScreenButton {
+            objectName: "marks-close"
+            width: 200
+            height: marksButtons.height
+            label: Texts.buttonClose
+            onClicked: screen.send({
+                    "cmd": "marksClose"
+                })
+        }
+
+        ScreenButton {
+            objectName: "marks-list"
+            width: 200
+            height: marksButtons.height
+            label: Texts.marksList
+            onClicked: screen.send({
+                    "cmd": "marksList"
+                })
+        }
+
+        ScreenButton {
+            objectName: "marks-previous"
+            width: 200
+            height: marksButtons.height
+            label: Texts.marksPrevious
+            active: screen.markIndex > 0
+            onClicked: screen.send({
+                    "cmd": "marksStep",
+                    "to": "previous"
+                })
+        }
+
+        ScreenButton {
+            objectName: "marks-next"
+            width: 200
+            height: marksButtons.height
+            label: Texts.marksNext
+            active: screen.markIndex >= 0 && screen.markIndex < screen.markCount - 1
+            onClicked: screen.send({
+                    "cmd": "marksStep",
+                    "to": "next"
+                })
+        }
+
+        ScreenButton {
+            objectName: "marks-back"
+            width: 200
+            height: marksButtons.height
+            label: Texts.stepBack
+            active: screen.viewPly > 0
+            onClicked: screen.send({
+                    "cmd": "look",
+                    "to": "back"
+                })
+        }
+
+        ScreenButton {
+            objectName: "marks-forward"
+            width: 200
+            height: marksButtons.height
+            label: Texts.stepForward
+            active: screen.viewPly < screen.viewPlies
+            onClicked: screen.send({
+                    "cmd": "look",
+                    "to": "forward"
+                })
+        }
+
+        ScreenButton {
+            objectName: "marks-flip"
+            width: 200
+            height: marksButtons.height
+            label: Texts.buttonFlip
+            onClicked: screen.send({
+                    "cmd": "flip"
+                })
+        }
+    }
+
+    // The evaluation of the position shown, for the user: black from the left for their share of
+    // the win probability, the number at its end. Only in Mistakes mode.
+    Rectangle {
+        id: evalBar
+
+        objectName: "evalBar"
+        visible: screen.evaluation !== null
+        x: 0
+        y: screen.moveListTop
+        width: screen.width
+        height: screen.barHeight
+        color: "white"
+        border.width: 3
+        border.color: "black"
+        readonly property real fill: screen.evaluation === null ? 0 : (width - 6) * screen.evaluation.percent / 100
+        readonly property bool inside: fill >= number.width + 16
+
+        Rectangle {
+            objectName: "evalFill"
+            x: 3
+            y: 3
+            width: evalBar.fill
+            height: evalBar.height - 6
+            color: "black"
+        }
+
+        // The number: in a white box at the end of the fill when it fits there, else after it.
+        Rectangle {
+            id: numberBox
+
+            objectName: "evalNumber"
+            x: evalBar.inside ? 3 + evalBar.fill - number.width - 14 : 3 + evalBar.fill + 6
+            y: 5
+            width: number.width + 8
+            height: evalBar.height - 10
+            color: "white"
+
+            Text {
+                id: number
+
+                anchors.centerIn: parent
+                font.pixelSize: 24
+                font.bold: true
+                text: screen.evaluation === null ? "" : screen.evaluation.text
+            }
+        }
+    }
+
+    // The arrows of the marked move, over the board; they take no touch.
+    ArrowLayer {
+        objectName: "arrows"
+        x: 0
+        y: screen.headerHeight
+        width: screen.boardSize
+        height: screen.boardSize
+        orientation: board.orientation
+        played: screen.shownMark !== null ? screen.shownMark.playedUci : ""
+        better: screen.shownMark !== null ? screen.shownMark.bestUci : ""
+    }
+
     MoveList {
         id: moveList
-
+        current: screen.view === null ? -1 : screen.view.ply
+        marked: screen.mode === "archive" && screen.analysisInfo !== null ? screen.analysisInfo.markedPlies : []
         objectName: "moveList"
         x: 0
-        y: screen.headerHeight + screen.boardSize + screen.buttonRowHeight
+        y: screen.moveListTop + (screen.evaluation !== null ? screen.barHeight : 0)
         width: screen.width
-        height: screen.moveListHeight
+        height: screen.moveListHeight - (screen.evaluation !== null ? screen.barHeight : 0)
         moves: screen.gameState && screen.gameState.moves ? screen.gameState.moves : []
     }
 
@@ -343,5 +675,20 @@ Rectangle {
             });
         }
         onCancelled: visible = false
+    }
+
+    // The old game could not be added to Recent games: the backend waits for the answer.
+    ConfirmDialog {
+        objectName: "confirmKeepFailed"
+        anchors.fill: parent
+        visible: screen.gameState !== null && screen.gameState.keepFailed === true
+        question: Texts.confirmKeepFailed
+        yesLabel: Texts.confirmNewGameYes
+        onAccepted: screen.send({
+                "cmd": "confirmNewGame"
+            })
+        onCancelled: screen.send({
+                "cmd": "cancelNewGame"
+            })
     }
 }

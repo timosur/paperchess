@@ -21,7 +21,7 @@ Rectangle {
         id: backend
     }
 
-    // The backend names the screen; the menu shows for anything else and before the first state.
+    // The backend names the screen: `menu` (also before the first state), `recent`, `offline`, `review`, `marks`, `openings`, `opening`, `puzzles` or `localPuzzle`.
     MenuScreen {
         id: menuScreen
 
@@ -29,9 +29,43 @@ Rectangle {
         backend: backend
     }
 
+    RecentScreen {
+        anchors.fill: parent
+        backend: backend
+    }
+
+    // The game, and an archived game in the viewer, which draws the same board.
     GameScreen {
         anchors.fill: parent
-        visible: !menuScreen.open
+        visible: backend.state !== null && (backend.state.screen === "offline" || backend.state.screen === "review")
+        backend: backend
+    }
+
+    // The list of the marked moves of an archived game.
+    MarksScreen {
+        anchors.fill: parent
+        backend: backend
+    }
+
+    // The opening catalogue: the list and one opening on a board.
+    OpeningsScreen {
+        anchors.fill: parent
+        backend: backend
+    }
+
+    OpeningScreen {
+        anchors.fill: parent
+        backend: backend
+    }
+
+    // After the game screen: tests that look a square up by name find the game's board first.
+    PuzzlesScreen {
+        anchors.fill: parent
+        backend: backend
+    }
+
+    PuzzleScreen {
+        anchors.fill: parent
         backend: backend
     }
 }

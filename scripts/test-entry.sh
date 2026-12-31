@@ -152,7 +152,8 @@ case_socket_closed() {
 case_start() {
     start start
     [ -n "$backend" ] || { fail "start: the backend did not connect"; return; }
-    [ "$(cat "$role")" = gadget ] || fail "start: the role is $(cat "$role")"
+    # The backend writes gadget again after it connects (truncate, then write): wait for it.
+    wait_role gadget || { fail "start: the role is $(cat "$role")"; return; }
     kill -TERM "$wrapper"; wait "$wrapper"
     kill "$listener" 2>/dev/null
     pass "the port is gadget at start"
