@@ -244,6 +244,11 @@ impl Controller {
         marker.locked_for = now.saturating_sub(started).min(marker.limit());
         marker.seen_at = now.max(1);
         if self.replace_lock(marker).is_err() {
+            // A game that is over has no next `gameFull`: nothing is left to lock, the seek ends.
+            if full.state.status.is_over() {
+                self.release_lock();
+                return false;
+            }
             // The game goes on under the `seeking` marker; the next `gameFull` tries again.
             self.play.adopt_failed(Instant::now());
             return true;

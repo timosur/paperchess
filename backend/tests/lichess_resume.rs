@@ -1038,6 +1038,38 @@ fn a_failing_candidate_stream_after_the_seek_limit_does_not_flood_the_playing_li
     c.shutdown();
 }
 
+#[test]
+fn a_finished_candidate_game_with_a_failed_marker_write_ends_on_the_menu() {
+    let mut rig = Rig::new("candidate-finished");
+    rig.engine = false;
+    rig.seeking_marker(30);
+    rig.fake.on(
+        "GET",
+        PLAYING,
+        Reply::json(&listing(vec![entry(GAME, "lobby", false, "rapid")])),
+    );
+    rig.game_stream(full(
+        "f2f3 e7e5 g2g4 d8h4",
+        (600_000, 5000),
+        false,
+        json!(now_ms()),
+        "mate",
+    ));
+    let mut c = rig.start();
+    // The marker cannot be replaced (a folder is in its place), and is not tried again.
+    let path = rig.dir.join("lichess.json");
+    fs::remove_file(&path).expect("remove the marker");
+    fs::create_dir(&path).expect("a folder in its place");
+    until(&mut c, "the first stream request", |_| {
+        rig.requests(&stream_path()) >= 1
+    });
+    run_for(&mut c, 600);
+    let s = c.state();
+    assert_eq!(s["screen"], "menu", "{s}");
+    assert!(!c.lichess_mode(), "offline play is possible again");
+    c.shutdown();
+}
+
 // ---- `Sign in again` stays offered after `Cancel` (review F6, and F3 for a candidate) ----
 
 #[test]
