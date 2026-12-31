@@ -202,7 +202,12 @@ struct RawState {
 
 impl RawState {
     fn clean(self) -> Result<GameState, WireError> {
-        let text = self.moves.unwrap_or_default();
+        // What makes a game must be there: a line without it is not an empty running game.
+        let (Some(text), Some(status), Some(_), Some(_)) =
+            (self.moves, self.status.as_deref(), self.wtime, self.btime)
+        else {
+            return Err(WireError::Invalid);
+        };
         let moves: Vec<String> = text
             .split_ascii_whitespace()
             .take(MAX_PLIES + 1)
@@ -217,10 +222,7 @@ impl RawState {
             btime: clean_ms(self.btime),
             winc: clean_ms(self.winc),
             binc: clean_ms(self.binc),
-            status: self
-                .status
-                .as_deref()
-                .map_or(Status::Started, Status::parse),
+            status: Status::parse(status),
             winner: self.winner.as_deref().and_then(colour_of),
             wdraw: self.wdraw.unwrap_or(false),
             bdraw: self.bdraw.unwrap_or(false),
@@ -376,7 +378,7 @@ pub fn game_full(line: &str) -> Result<GameFull, WireError> {
             .created_at
             .filter(|v| v.is_finite() && *v > 0.0)
             .map(|v| v as u64),
-        state: raw.state.unwrap_or_default().clean()?,
+        state: raw.state.ok_or(WireError::Invalid)?.clean()?,
     })
 }
 

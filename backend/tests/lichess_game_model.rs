@@ -440,5 +440,58 @@ fn hostile_messages_are_errors_not_panics() {
     .expect("state");
     assert_eq!((s.wtime, s.btime, s.winc), (86_400_000, 0, 86_400_000));
     // unknown fields are ignored
-    assert!(wire::game_state(r#"{"type":"gameState","moves":"","novelty":{"a":1}}"#).is_ok());
+    assert!(wire::game_state(
+        r#"{"type":"gameState","moves":"","wtime":1,"btime":1,"status":"started","novelty":{"a":1}}"#
+    )
+    .is_ok());
+}
+
+/// lichess-network: Hostile lines (a message without what makes a game is not an empty game)
+#[test]
+fn a_message_without_moves_status_or_clocks_is_invalid_and_leaves_the_game() {
+    let mut game = game_of(&full_with("e2e4 e7e5", |_| {})).expect("game");
+    let fen = game.fen();
+    let good = json!({"type":"gameState","moves":"e2e4 e7e5","wtime":1000,"btime":2000,
+        "winc":0,"binc":0,"status":"started"});
+    for missing in ["moves", "status", "wtime", "btime"] {
+        for null in [false, true] {
+            let mut line = good.clone();
+            if null {
+                line[missing] = Value::Null;
+            } else {
+                line.as_object_mut().expect("object").remove(missing);
+            }
+            assert_eq!(
+                wire::game_state(&line.to_string()),
+                Err(WireError::Invalid),
+                "{missing} null={null}"
+            );
+        }
+    }
+    assert_eq!(
+        wire::game_state(r#"{"type":"gameState"}"#),
+        Err(WireError::Invalid)
+    );
+    // a gameFull needs its state, and the state its essentials
+    let mut no_state: Value = serde_json::from_str(&full_with("", |_| {})).expect("json");
+    no_state.as_object_mut().expect("object").remove("state");
+    assert_eq!(
+        wire::game_full(&no_state.to_string()),
+        Err(WireError::Invalid)
+    );
+    let mut null_moves: Value = serde_json::from_str(&full_with("", |_| {})).expect("json");
+    null_moves["state"]["moves"] = Value::Null;
+    assert_eq!(
+        wire::game_full(&null_moves.to_string()),
+        Err(WireError::Invalid)
+    );
+    // the optional fields keep their defaults
+    let mut lean = good.clone();
+    for key in ["winc", "binc"] {
+        lean.as_object_mut().expect("object").remove(key);
+    }
+    assert!(wire::game_state(&lean.to_string()).is_ok());
+    assert_eq!(game.fen(), fen);
+    assert_eq!(game.plies(), 2);
+    let _ = &mut game;
 }
