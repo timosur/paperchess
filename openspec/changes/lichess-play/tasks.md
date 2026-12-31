@@ -147,7 +147,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
   ended`; `lichess-game: The lock limits` (table 30/80/140/70/270 min), `An old seeking marker at start`, `An expired
   game marker at start, no network`, `The first state does not wait for the check` (a fake server that answers after 5 s: the first state message arrives within 200 ms, the result follows), `The clock is behind and there is no network`, `The clock jumps forward` (the pure clock with injected times; the deadline outcome is finished in 6.2), `Time counted while the app runs`.
 - [x] 4.2 Engine rule and the save guard: `ensure_engine`/`settle`/`restart_engine`/`newGame` guarded by
-  offline mode (`Menu`, `Offline`, `LichessMenu` or `SignIn`) and no locking marker; entering `seek` or `puzzle` kills the engine and keeps the offline reply
+  offline mode (`Menu`, `Offline`, `LichessMenu` or `SignIn`) and no locking marker; entering `seek` kills the engine and keeps the offline reply
   pending; leaving runs `settle()`; the startup path skips `settle()` while a locking marker exists; `shutdown()` and
   `save_now()` write only in offline mode and only when the offline game is dirty; a debug assertion in the loop.
   Extend `backend/tests/fake_engine.sh` (pid file `$ENGINE_PIDFILE`, removed by a trap; `go` lines in `$ENGINE_LOG`).
@@ -155,8 +155,8 @@ order (their specs are the base of the added requirements here). Task numbers ar
   off after a restart with a running game`, `start-menu: A running Lichess game opens before the menu`, `Offline commands are refused`, `Back to offline play`, `The lock ends`;
   `saved-game: A move in a Lichess game saves nothing offline`, `Closing the app during a Lichess game` (socket close and
   SIGTERM), `A failed offline save is still retried`. Also run the first with `/usr/games/stockfish` when present
-  (skipped with a message when missing). `The engine stays off for the whole game`, `A puzzle` and `Offline game and a
-  Lichess game` are finished in 6.3 and 8.3.
+  (skipped with a message when missing). `The engine stays off for the whole game` and `Offline game and a
+  Lichess game` are finished in 6.3.
 - [x] 4.3 The event stream and the seek: `seekBack` only before the seek request is sent; after it only `seekCancel`; test both. start order (marker, event stream `200`, then seek POST), the `Casual`/`Rated`
   choice sent as `rated=false|true`, the five time controls with the estimate test, `Cancel seek` through the stop flag,
   the late-match abort within 30 s, ignoring unrelated `gameStart`, the 5 s grace after the seek closes, the 20-minute
@@ -237,20 +237,6 @@ order (their specs are the base of the added requirements here). Task numbers ar
   mode, the USB port back to `gadget` (fake role file). Tests: `lichess-board: One opponent move`, `Several moves at once after a
   reconnect`, `Unplugged mid-game`, `Connecting a board mid-game`.
 
-## 8. Puzzles
-
-- [ ] 8.1 `lichess::puzzle`: parse and validate (design 16), the recent-id list, a pure checker (move i correct if it equals
-  `solution[2i]` as a chess move or mates), reply playing, retry. Tests: `lichess-puzzles: A puzzle starts` (fixture `ceUYj`),
-  `An unusable puzzle`, `Solving by touch`, `A wrong move`, `Another mating move`, `Castling in the solution`, `A puzzle seen
-  recently`, `Try again and next`.
-- [ ] 8.2 The request path and errors: `GET /api/puzzle/next?difficulty=normal` with the token, `The fetch fails`, `Not signed
-  in, token revoked, rate limited`, `Leaving` (`puzzleBack`), the `puzzle` mode in the controller (no marker, no save), `The app
-  closes mid-puzzle`. Tests as named.
-- [ ] 8.3 Puzzle on the board and the engine rule: stable 5 reports and 700 ms, reply lit, the state after a wrong move on the
-  board. Tests: `lichess-board: A puzzle on the board`, `lichess-puzzles: A wrong move on the board`, `engine: A puzzle`.
-- [ ] 8.4 Frontend: `PuzzleScreen.qml` (board 1404 px, buttons, info line, `Back`), texts, QML tests for the layout (design 14)
-  and the buttons.
-
 ## 9. Packaging
 
 - [ ] 9.1 `THIRD_PARTY.md` and `licenses/` gain the notices of every new crate (the list from `cargo tree --target
@@ -261,7 +247,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
 
 ## 10. README
 
-- [ ] 10.1 Update `README.md`: what is built (Lichess sign-in, casual or rated seeks, game with clocks, puzzles, the board in
+- [ ] 10.1 Update `README.md`: what is built (Lichess sign-in, casual or rated seeks, game with clocks, the board in
   Lichess), the first-time sign-in steps, the new files (`lichess-token`, `lichess.json`), the environment variable
   `PAPERCHESS_LICHESS_URL` (`http://127.0.0.1:<port>` only, tests), what is not built, the lock-out rule in one sentence, and the
   pointer to section 11 for the checks that need the tablet. Keep "The idea" as it is.
@@ -294,5 +280,3 @@ Each is done on the tablet, with the real Lichess, a phone or a board. None is r
 - [ ] 11.8 Manual: M8 — the e-ink screen: clock boxes (the minute, 5 s and 1 s bands) do not ghost or flash, the inverted box is readable,
   the 1296 board and the 162 px squares are comfortable, the in-place confirm view, the QR code scans, no overlap. Adjust the band table
   (design 15) if needed.
-- [ ] 11.9 Manual: M9 — a puzzle on screen and on the board: five puzzles, one wrong move (on the board too), one solved, one with a
-  promotion and one with castling if available; the opponent's reply is lit.

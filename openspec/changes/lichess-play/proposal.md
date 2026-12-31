@@ -5,8 +5,8 @@
 The offline version plays Stockfish by touch or on a Chessnut Air. The second step of the idea
 (`README.md`) is Lichess: the same screen and the same board, played against real people. This
 change adds the first Lichess version: sign in from a phone or computer, seek a Rapid or
-Classical game (casual or rated) against a random opponent, play it by touch or on the board with both clocks,
-and solve Lichess puzzles. A running game must survive closing the app, sleep and crashes,
+Classical game (casual or rated) against a random opponent, play it by touch or on the board with both clocks.
+A running game must survive closing the app, sleep and crashes,
 because on Lichess it keeps running on the server. A user is never locked out of offline play for
 good: the lock of a running game ends when the server says so or when both clocks could have run
 out.
@@ -17,8 +17,7 @@ out.
   short address and a QR code; the user logs in on Lichess in the browser of their phone or
   computer; the browser is redirected to a short-lived HTTP listener on the tablet, which gets the
   code and exchanges it for a token (`client_id` `paperchess`). Sign-in needs a second device and
-  has no fallback; puzzles need sign-in. Scopes: `board:play` and `puzzle:read` (the second
-  changes the puzzle response, so it stays; decision A in `design.md`). The token is kept in
+  has no fallback. Scopes: `board:play` and `puzzle:read` (`puzzle:read` was chosen for Lichess puzzles, which are now out of scope; it is still requested, and dropping it is a follow-up). The token is kept in
   a file only its owner can read, never logged, and revoked on sign-out.
 - **Network layer** (`lichess-network`): HTTPS client (`ureq` with `rustls`/`ring`, bundled CA
   roots), streaming NDJSON readers on their own threads with bounded hand-off to the existing
@@ -29,10 +28,7 @@ out.
 - **Game** (`lichess-game`): play the game over the Board API with both clocks (from the server's
   stream, interpolated for display only), resign, abort, offer and accept a draw; the game is
   found again after the app was closed, the tablet slept or the app crashed.
-- **Puzzles** (`lichess-puzzles`): fetch a puzzle, solve it by touch or on the board, moves
-  checked against the puzzle's solution (no engine), the opponent's replies played from the
-  solution.
-- **Board in Lichess** (`lichess-board`): the Chessnut Air works in games and puzzles from the
+- **Board in Lichess** (`lichess-board`): the Chessnut Air works in games from the
   start. Because a move on Lichess is final, a board move is sent only when it is legal and has
   been stable for 8 reports and at least 700 ms, with no confirm tap; a pawn left on the last rank is never sent as a default queen.
   Mismatches, the opponent's move (lights) and unplugging work as offline.
@@ -45,7 +41,7 @@ out.
   so the own resolver is dropped. Sign-in works over Wi-Fi only (board decision 2026-12-30): there is no
   USB address.
 - **Existing capabilities extended** (added requirements in `engine`, `game-screen`,
-  `chessnut-air`, `saved-game`): no local engine while a Lichess game, seek or puzzle is open; a
+  `chessnut-air`, `saved-game`): no local engine while a Lichess game or seek is open; a
   `Play on Lichess` button in the start menu and the Lichess screens; the offline game and its save file are never touched
   by Lichess play.
 
@@ -53,10 +49,10 @@ Out of scope, deliberately:
 
 - Playing Lichess's AI, challenges (sending or receiving), correspondence games, a list of
   ongoing games, Blitz and faster, chat, analysis, takebacks, claiming a win
-  when the opponent left (the status only says so), reporting puzzle results back to Lichess
-  (`puzzle:write`), Lichess account management.
+  when the opponent left (the status only says so), Lichess account management.
 - Publishing on Vellum, other tablets, other boards.
 - Sign-in without a second device (typing a token on the tablet), decided: no fallback.
+- Lichess puzzles: offline puzzles (local-puzzles) cover this for now.
 
 Works offline? **Yes, up to the first sign-in.** Before the user taps `Sign in to Lichess` the
 app opens no connection and listens on no port. Nothing is sent anywhere except to
@@ -74,8 +70,7 @@ Stockfish never needs the network and is never changed by this change.
 - `lichess-seek`: time-control choice, waiting, cancel, expiry.
 - `lichess-game`: the game over the Board API, clocks, resign/abort/draw, results, resume after
   restart, the saved Lichess state.
-- `lichess-puzzles`: fetch, solve, check against the solution, replies, solved/failed/next.
-- `lichess-board`: the Chessnut Air in Lichess games and puzzles.
+- `lichess-board`: the Chessnut Air in Lichess games.
 
 ### Modified Capabilities
 
@@ -83,7 +78,7 @@ Stockfish never needs the network and is never changed by this change.
 extensions below are written as **added requirements** (and one modified requirement of `start-menu`) in the capability names `offline-mvp`
 and `start-menu` use; they merge into those capabilities when this change is archived, which must happen after `start-menu`.
 
-- `engine`: no engine while a Lichess game, seek or puzzle is open, or while its lock lasts.
+- `engine`: no engine while a Lichess game or seek is open, or while its lock lasts.
 - `start-menu` (from the change `start-menu`): the `Play on Lichess` button, and a running Lichess
   game opening before the menu.
 - `game-screen`: the screens of this change (layout, targets, refresh,
@@ -96,7 +91,7 @@ and `start-menu` use; they merge into those capabilities when this change is arc
 ## Impact
 
 - New backend modules under `backend/src/lichess/` (client, NDJSON reader, OAuth listener, token
-  file, game, puzzle, QR); the controller gains a mode and a network inbox; `texts.rs` gains the
+  file, game, QR); the controller gains a mode and a network inbox; `texts.rs` gains the
   Lichess texts; the state message gains `lichess` and new values of `screen`; new QML screens.
 - New dependencies from crates.io: `ureq` 3.6 (no default features), `rustls` 0.23 (feature
   `ring`), `ring` 0.17, `webpki-roots` 1.0 (through `ureq`), `qrcodegen` 1.8. Licences are MIT, Apache-2.0, ISC and

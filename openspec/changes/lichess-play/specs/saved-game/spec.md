@@ -22,7 +22,7 @@ The files `save`, `save.prev`, `save.tmp` and `save.damaged` SHALL NOT be read f
 
 #### Scenario: Closing the app during a Lichess game
 
-- **WHEN** the socket closes, or SIGTERM arrives, while a Lichess game, seek or puzzle is open
+- **WHEN** the socket closes, or SIGTERM arrives, while a Lichess game or seek is open
 - **THEN** the `save` and `save.prev` files are byte- and mtime-identical to before, `gadget` is written, and `lichess.json` is left as it was
 
 #### Scenario: A failed offline save is still retried

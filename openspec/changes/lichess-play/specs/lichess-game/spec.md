@@ -261,7 +261,7 @@ The game with the stored id in `nowPlaying` SHALL be continued from `gameFull`.
 
 ### Requirement: A running seek or game cannot be left, until the lock ends
 
-While a seek is open, or a game is open and its lock has not ended, `lichessBack` SHALL be refused, no `Back to menu` button SHALL be shown and no offline command SHALL be accepted. A puzzle is left with `Back` first.
+While a seek is open, or a game is open and its lock has not ended, `lichessBack` SHALL be refused, no `Back to menu` button SHALL be shown and no offline command SHALL be accepted.
 
 #### Scenario: Leaving is refused
 

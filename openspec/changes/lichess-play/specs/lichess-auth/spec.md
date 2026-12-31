@@ -146,7 +146,7 @@ into the saved-game files, never into a log or an error text.
 
 - **WHEN** the exchange succeeds and `GET /api/account` returns the user name `Alice`
 - **THEN** the token file exists with mode `0600` and the menu shows `Signed in as Alice`, with
-  `Play a game`, `Puzzles`, `Sign out` and `Back to menu`
+  `Play a game`, `Sign out` and `Back to menu`
 
 #### Scenario: The exchange fails
 
@@ -202,7 +202,7 @@ game's marker SHALL stay until the user signs in again or out.
 
 ### Requirement: Sign-out revokes the token where possible
 
-`Sign out` SHALL be unavailable while a game, a seek or a puzzle is open. It SHALL send `DELETE
+`Sign out` SHALL be unavailable while a game or a seek is open. It SHALL send `DELETE
 /api/token`, delete the token file whether or not the request worked, and leave no stream or thread
 running.
 
