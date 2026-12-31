@@ -342,6 +342,23 @@ pub fn left_the_game(user_won: bool, name: &str) -> String {
     }
 }
 
+/// Lichess answered `4xx` to a resign, a draw answer or a draw offer.
+pub const ACTION_REFUSED: &str = "Lichess did not accept that.";
+/// Lichess answered `4xx` to an abort.
+pub const ABORT_REFUSED: &str = "Lichess did not accept that. Try Resign.";
+/// The info strip after the user offered a draw.
+pub const DRAW_OFFERED: &str = "Draw offered.";
+
+/// `Bob offers a draw.`
+pub fn offers_draw(name: &str) -> String {
+    format!("{name} offers a draw.")
+}
+
+/// `Bob has left the game.`
+pub fn has_left(name: &str) -> String {
+    format!("{name} has left the game.")
+}
+
 /// `Waiting for Bob…`
 pub fn waiting_for(name: &str) -> String {
     format!("Waiting for {name}…")

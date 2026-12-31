@@ -1168,8 +1168,7 @@ fn a_game_full_and_a_good_state_followed_by_a_bad_one_in_a_loop_start_few_stream
 #[test]
 fn a_move_that_the_server_never_takes_starts_few_streams() {
     let rig = Rig::new("backoff-unsent");
-    rig.fake
-        .on("POST", &move_path("e2e4"), Reply::status(502));
+    rig.fake.on("POST", &move_path("e2e4"), Reply::status(502));
     let mut c = started(&rig);
     tap(&mut c, "e2", "e4");
     for tries in 1..=3usize {

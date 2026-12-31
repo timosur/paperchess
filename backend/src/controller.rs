@@ -624,6 +624,12 @@ impl Controller {
             }
             "cancelNewGame" => {}
             "takeBack" if self.offline_mode() => self.take_back(),
+            "resign" if self.play_active() => self.play_act(play::Act::Resign),
+            "abort" if self.play_active() => self.play_act(play::Act::Abort),
+            "drawOffer" if self.play_active() => self.play_act(play::Act::Offer),
+            "drawAccept" if self.play_active() => self.play_act(play::Act::Accept),
+            "drawDecline" if self.play_active() => self.play_act(play::Act::Decline),
+            "done" => self.play_done(),
             "resign" if self.offline_mode() => {
                 if self.game.resign().is_ok() {
                     self.changed();

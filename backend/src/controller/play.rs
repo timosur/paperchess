@@ -64,10 +64,37 @@ struct Pending {
     failures: u32,
 }
 
+/// What the user asked of the game besides a move.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Act {
+    Resign,
+    Abort,
+    /// `draw/yes` while no offer of the opponent stands: the user offers a draw.
+    Offer,
+    /// `draw/yes` on the opponent's offer.
+    Accept,
+    Decline,
+}
+
+impl Act {
+    fn path(self) -> &'static str {
+        match self {
+            Act::Resign => "resign",
+            Act::Abort => "abort",
+            Act::Offer | Act::Accept => "draw/yes",
+            Act::Decline => "draw/no",
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Notice {
     Refused,
     NotPlayed,
+    /// Lichess said no to a resign or a draw request.
+    ActionRefused,
+    /// Lichess said no to an abort.
+    AbortRefused,
 }
 
 pub(super) struct Play {
@@ -90,6 +117,12 @@ pub(super) struct Play {
     unauthorized: bool,
     /// The ids of the move requests that have not answered yet.
     requests: Vec<u64>,
+    /// The resign, abort and draw requests that have not answered yet.
+    actions: Vec<(u64, Act)>,
+    /// The user offered a draw and no `gameState` has come since.
+    offered: bool,
+    /// The user answered the opponent's offer and no `gameState` has come since.
+    answered: bool,
     sleep: Option<SleepDetector>,
     /// The time slept when the last server event arrived.
     slept_base: Duration,
@@ -114,6 +147,9 @@ impl Play {
             notice: None,
             unauthorized: false,
             requests: Vec::new(),
+            actions: Vec::new(),
+            offered: false,
+            answered: false,
             sleep: None,
             slept_base: Duration::ZERO,
             clocks: [String::new(), String::new()],
@@ -145,6 +181,40 @@ impl Play {
             (None, Some(g)) => Some(g.position()),
             _ => None,
         }
+    }
+
+    /// The opponent's draw offer stands and the user has not answered it.
+    fn opponent_offers(&self) -> bool {
+        self.game.as_ref().is_some_and(|g| {
+            !g.is_over()
+                && !self.answered
+                && if g.user == Color::White {
+                    g.bdraw
+                } else {
+                    g.wdraw
+                }
+        })
+    }
+
+    /// The user's own draw offer stands.
+    fn user_offered(&self) -> bool {
+        self.game.as_ref().is_some_and(|g| {
+            !g.is_over()
+                && (self.offered
+                    || if g.user == Color::White {
+                        g.wdraw
+                    } else {
+                        g.bdraw
+                    })
+        })
+    }
+
+    /// Resign, abort and draws are allowed: a live game that is not over.
+    fn can_act(&self) -> bool {
+        self.active
+            && self.error.is_none()
+            && !self.unauthorized
+            && self.game.as_ref().is_some_and(|g| !g.is_over())
     }
 
     /// A move of the user is allowed now.
@@ -316,6 +386,8 @@ impl Controller {
         self.play.user = Some(user);
         match LiveGame::from_full(full, user, now) {
             Ok(game) => {
+                self.play.offered = false;
+                self.play.answered = false;
                 if self.play.game.as_ref().map(LiveGame::plies) != Some(game.plies()) {
                     self.play.notice = None;
                 }
@@ -326,6 +398,7 @@ impl Controller {
                 self.play.slept_base = self.play.slept();
                 self.resolve_pending(true, now);
                 self.refresh_clocks(now);
+                self.play_end_check();
                 self.net_changed = true;
             }
             Err(LiveError::Unsupported) => {
@@ -345,6 +418,8 @@ impl Controller {
             return self.bad_message(now);
         }
         let changed_plies = game.plies() != plies;
+        self.play.offered = false;
+        self.play.answered = false;
         self.play.bad = 0;
         self.play.slept_base = self.play.slept();
         if changed_plies {
@@ -352,6 +427,7 @@ impl Controller {
         }
         self.resolve_pending(false, now);
         self.refresh_clocks(now);
+        self.play_end_check();
         self.net_changed = true;
     }
 
@@ -546,6 +622,11 @@ impl Controller {
 
     /// The answer to a move request. `true` when the request was one of ours.
     pub(super) fn on_play_response(&mut self, id: u64, result: &Result<Reply, NetError>) -> bool {
+        if let Some(at) = self.play.actions.iter().position(|(i, _)| *i == id) {
+            let (_, act) = self.play.actions.remove(at);
+            self.on_action_response(act, result);
+            return true;
+        }
         let Some(at) = self.play.requests.iter().position(|r| *r == id) else {
             return false;
         };
@@ -588,6 +669,36 @@ impl Controller {
             Answer::Unauthorized => {}
         }
         true
+    }
+
+    /// The answer to a resign, abort or draw request. The state comes with the next `gameState`.
+    fn on_action_response(&mut self, act: Act, result: &Result<Reply, NetError>) {
+        let now = Instant::now();
+        self.net_changed = true;
+        match classify(result) {
+            Answer::Unauthorized => {
+                self.play_unauthorized();
+            }
+            Answer::Limited(secs) => {
+                self.flow.rate_limited(now, secs);
+                self.play.answered = false;
+            }
+            Answer::Accepted => {
+                if act == Act::Offer {
+                    self.play.offered = true;
+                }
+            }
+            Answer::Refused | Answer::Failed => {
+                self.play.answered = false;
+                if matches!(classify(result), Answer::Refused) {
+                    self.play.notice = Some(if act == Act::Abort {
+                        Notice::AbortRefused
+                    } else {
+                        Notice::ActionRefused
+                    });
+                }
+            }
+        }
     }
 
     fn play_unauthorized_answer(&mut self) -> bool {
@@ -667,6 +778,82 @@ impl Controller {
             Stage::Sent if full => self.revert(Notice::NotPlayed),
             _ => {}
         }
+    }
+
+    // ---- resign, abort, draws, the end ----
+
+    /// `resign`, `abort`, `drawOffer`, `drawAccept`, `drawDecline` on the game screen: one request
+    /// each, tracked by its id. What the game becomes comes with the next `gameState`.
+    pub(super) fn play_act(&mut self, act: Act) {
+        let allowed = self.play.can_act()
+            && match act {
+                Act::Resign | Act::Abort => true,
+                Act::Offer => !self.play.user_offered() && !self.play.opponent_offers(),
+                Act::Accept | Act::Decline => self.play.opponent_offers(),
+            };
+        if !allowed {
+            eprintln!("paperchess: refused a game request: not allowed now");
+            return;
+        }
+        let now = Instant::now();
+        if !self.flow.gate_open(now) {
+            eprintln!("paperchess: refused a game request: Lichess asked the app to wait");
+            return;
+        }
+        let Some(token) = self.flow.token().cloned() else {
+            return self.play_unauthorized();
+        };
+        let path = ApiPath::new(&format!("/api/board/game/{}/{}", self.play.id, act.path()));
+        let Ok(path) = path else { return };
+        let Ok(net) = self.ensure_net() else { return };
+        let sent = net.submit(Request {
+            priority: Priority::Action,
+            method: Method::PostForm(Vec::new()),
+            path,
+            token: Some(token),
+        });
+        let Ok(id) = sent else {
+            eprintln!("paperchess: refused a game request: the queue is full");
+            return;
+        };
+        if self.play.actions.len() >= REQUESTS_MAX {
+            self.play.actions.remove(0);
+        }
+        self.play.actions.push((id, act));
+        self.play.notice = None;
+        if matches!(act, Act::Accept | Act::Decline) {
+            self.play.answered = true;
+        }
+        self.net_changed = true;
+    }
+
+    /// The final state of the game has come (Lichess's `status`): the marker goes and the lock
+    /// with it. The screen stays on the result until `Done`.
+    fn play_end_check(&mut self) {
+        if self.play.game.as_ref().is_some_and(LiveGame::is_over) && self.lock.is_some() {
+            self.drop_lock();
+            self.net_changed = true;
+        }
+    }
+
+    /// `done`: leave a finished game (or one the app cannot play) for the Lichess menu. The
+    /// marker of a game that cannot be played goes here; the engine may run again.
+    pub(super) fn play_done(&mut self) {
+        let over = self.play.game.as_ref().is_some_and(LiveGame::is_over);
+        let unsupported = self.play.error == Some(LiveError::Unsupported);
+        if !self.play_active() || !(over || unsupported) {
+            return;
+        }
+        if self.lock.is_some() {
+            self.drop_lock();
+        }
+        self.seek_abandon();
+        self.stop_streams_after_lock();
+        self.play.reset();
+        self.flow.menu_opened();
+        self.screen = Screen::LichessMenu;
+        self.net_changed = true;
+        self.settle();
     }
 
     // ---- time ----
@@ -803,7 +990,16 @@ impl Controller {
             }
             Some(Notice::Refused) => return texts::MOVE_REFUSED.to_string(),
             Some(Notice::NotPlayed) => return texts::MOVE_NOT_PLAYED.to_string(),
+            Some(Notice::ActionRefused) => return texts::ACTION_REFUSED.to_string(),
+            Some(Notice::AbortRefused) => return texts::ABORT_REFUSED.to_string(),
             None => {}
+        }
+        if let Some(g) = play
+            .game
+            .as_ref()
+            .filter(|g| g.opponent_gone.is_some() && !g.is_over())
+        {
+            return texts::has_left(&g.opponent().name);
         }
         match play.game.as_ref() {
             Some(g) if play.pending.is_some() => texts::waiting_for(&g.opponent().name),
@@ -873,6 +1069,17 @@ impl Controller {
         ]
     }
 
+    /// The info strip: a draw offer, or the kind of game.
+    fn play_info(&self, g: &LiveGame) -> String {
+        if self.play.opponent_offers() {
+            texts::offers_draw(&g.opponent().name)
+        } else if self.play.user_offered() {
+            texts::DRAW_OFFERED.to_string()
+        } else {
+            g.info_line()
+        }
+    }
+
     /// The `lichess` object of the game screen: the players, the two clock boxes, the info strip.
     pub(super) fn play_lichess_state(&self) -> Value {
         let play = &self.play;
@@ -880,16 +1087,24 @@ impl Controller {
             return Value::Null;
         };
         let running = (!g.is_over() && g.plies() >= 2).then(|| g.turn());
+        let act = play.can_act();
         let own = usize::from(g.user == Color::Black);
         json!({
             "opponent": g.player_line(!g.user),
             "own": g.player_line(g.user),
             "clocks": { "opponent": play.clocks[1 - own], "own": play.clocks[own] },
             "running": running.map(|c| if c == g.user { "own" } else { "opponent" }),
-            "info": g.info_line(),
+            "info": self.play_info(g),
             "connected": play.connected,
             "pending": play.pending.is_some(),
             "timeUp": play.time_up,
+            "canAbort": act && g.plies() < 2,
+            "canResign": act && g.plies() >= 2,
+            "canOfferDraw": act && !play.user_offered() && !play.opponent_offers(),
+            "drawOffered": play.user_offered(),
+            "opponentOffersDraw": act && play.opponent_offers(),
+            "opponentGone": act && g.opponent_gone.is_some(),
+            "canDone": g.is_over() || play.error == Some(LiveError::Unsupported),
         })
     }
 }
