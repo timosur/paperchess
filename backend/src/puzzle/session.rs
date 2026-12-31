@@ -20,7 +20,7 @@ use crate::puzzle::mine::{self, Mine, MinePuzzle};
 use crate::puzzle::model::{resolve, start_position, Theme};
 use crate::puzzle::progress::{self, Attempt, AttemptEvent, Mark, Progress};
 use crate::puzzle::select::rand_shim::{Rng, SystemRng};
-use crate::puzzle::select::{choose, Candidate, Difficulty, Source, ThemeChoice};
+use crate::puzzle::select::{choose, Candidate, Difficulty, Source, ThemeChoice, RECENT};
 use crate::texts;
 
 /// The choices of the `Puzzles` screen (first visit: `Puzzles`, `Easy`, `Any`).
@@ -397,7 +397,7 @@ impl Puzzles {
                     .filter(|p| !self.bad.contains(&p.id))
                     .collect();
                 let fresh = |p: &&MinePuzzle| !self.recent.contains(&p.id);
-                let last = self.recent.last();
+                let last = self.recent.first();
                 let pick = (0..3)
                     .find_map(|c| {
                         newest_first
@@ -419,10 +419,8 @@ impl Puzzles {
                     None => return false,
                 }
             };
-            self.recent.push(id.clone());
-            if self.recent.len() > 20 {
-                self.recent.remove(0);
-            }
+            self.recent.insert(0, id.clone());
+            self.recent.truncate(RECENT);
             if self.show_mine(&id) {
                 return true;
             }

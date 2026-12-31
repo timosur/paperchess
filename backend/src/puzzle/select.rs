@@ -116,43 +116,26 @@ pub fn choose<'a>(
         Some(Mark::Solved) => 2,
         None => 0,
     };
-    for class in [0u8, 1, 2] {
-        let pool: Vec<Candidate<'a>> = matching
-            .iter()
-            .copied()
-            .filter(|c| class_of(c) == class)
-            .filter(|c| !recent.iter().any(|r| r == c.id))
-            .collect();
-        let pool = if pool.is_empty() {
-            // Every candidate of this class was shown recently: show one anyway rather than
-            // nothing, keeping the class order.
-            let all: Vec<Candidate<'a>> = matching
-                .iter()
-                .copied()
-                .filter(|c| class_of(c) == class)
-                .collect();
-            // …but never the one shown last, when there is another.
-            let others: Vec<Candidate<'a>> = all
-                .iter()
-                .copied()
-                .filter(|c| recent.first().map(String::as_str) != Some(c.id))
-                .collect();
-            if others.is_empty() {
-                all
-            } else {
-                others
-            }
-        } else {
-            pool
-        };
-        if !pool.is_empty() {
-            let pick = pool[rng.below(pool.len()) as usize];
-            recent.insert(0, pick.id.to_string());
-            recent.truncate(RECENT);
-            return Some(pick);
-        }
-    }
-    None
+    let pool_of = |keep: &dyn Fn(&Candidate) -> bool| -> Option<Vec<Candidate<'a>>> {
+        (0u8..3)
+            .map(|class| -> Vec<Candidate<'a>> {
+                matching
+                    .iter()
+                    .copied()
+                    .filter(|c| class_of(c) == class && keep(c))
+                    .collect()
+            })
+            .find(|pool| !pool.is_empty())
+    };
+    // The first class with a puzzle that was not among the last 20; when all were shown, the
+    // first class with one that is not the last one shown; else the only puzzle there is.
+    let pool = pool_of(&|c| !recent.iter().any(|r| r == c.id))
+        .or_else(|| pool_of(&|c| recent.first().map(String::as_str) != Some(c.id)))
+        .unwrap_or_else(|| matching.clone());
+    let pick = pool[rng.below(pool.len()) as usize];
+    recent.insert(0, pick.id.to_string());
+    recent.truncate(RECENT);
+    Some(pick)
 }
 
 /// The count line: `{n} puzzles · {s} solved · {f} failed`. `n` is the number of matching
