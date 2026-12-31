@@ -359,9 +359,15 @@ fn stop_keeps_the_finished_positions_and_tells_the_engine() {
         std::fs::read_to_string(dir.0.join("analysis").join(format!("{}.json", entry.id))).unwrap();
     let v: Value = serde_json::from_str(&file).unwrap();
     assert_eq!(v["positions"].as_array().unwrap().len() as u64, done);
-    // The engine was told to stop, and goes once it has answered.
-    pump(&mut c, |_| dir.alive() == 0);
+    // The engine was told to stop. Wait for its log before polling: the poll that takes its answer
+    // kills it, perhaps before it has read `stop`.
+    let end = Instant::now() + Duration::from_secs(5);
+    while !dir.lines().iter().any(|l| l == "stop") && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert!(dir.lines().iter().any(|l| l == "stop"));
+    // It goes once it has answered.
+    pump(&mut c, |_| dir.alive() == 0);
     assert!(!c.analysis.owns_engine());
     // Nothing more is scored.
     let gos = dir.gos();
