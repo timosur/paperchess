@@ -859,3 +859,70 @@ fn restart_without_a_token_opens_the_sign_in_screen_and_keeps_the_marker() {
     assert_eq!(rig.requests(PLAYING), 0, "nothing is asked without a token");
     c.shutdown();
 }
+
+// ---- a match found again from a `seeking` marker keeps trying (review F3) ----
+
+#[test]
+fn a_candidate_stream_that_fails_once_is_opened_again_and_ends_in_the_game() {
+    let mut rig = Rig::new("candidate-503");
+    rig.engine = false;
+    rig.seeking_marker(30);
+    rig.fake.on(
+        "GET",
+        PLAYING,
+        Reply::json(&listing(vec![entry(GAME, "lobby", false, "rapid")])),
+    );
+    rig.fake.on_seq(
+        "GET",
+        &stream_path(),
+        vec![
+            Reply::status(503),
+            Reply::stream(vec![Step::Line(
+                full("", (600_000, 5000), false, json!(now_ms()), "started").to_string(),
+            )])
+            .hold_open(),
+        ],
+    );
+    let mut c = rig.start();
+    until(&mut c, "the first stream request", |_| {
+        rig.requests(&stream_path()) >= 1
+    });
+    // The failure is handled and the retry waits: the loop is not told to spin.
+    for _ in 0..100 {
+        turn(&mut c);
+        if c.wait() > Duration::ZERO {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        c.wait() > Duration::ZERO,
+        "the loop would spin while the retry is pending"
+    );
+    until(&mut c, "the game", shows_the_game);
+    assert!(rig.requests(&stream_path()) >= 2);
+    assert_eq!(rig.marker().expect("marker").phase, Phase::Game);
+    c.shutdown();
+}
+
+#[test]
+fn a_failed_game_marker_write_is_tried_again_and_ends_in_the_game() {
+    let mut rig = Rig::new("candidate-write");
+    rig.engine = false;
+    rig.seeking_marker(30);
+    adoptable(&rig, json!(now_ms()));
+    let mut c = rig.start();
+    // The marker cannot be replaced now (a folder is in its place); it can later.
+    let path = rig.dir.join("lichess.json");
+    fs::remove_file(&path).expect("remove the marker");
+    fs::create_dir(&path).expect("a folder in its place");
+    until(&mut c, "the first stream request", |_| {
+        rig.requests(&stream_path()) >= 1
+    });
+    run_for(&mut c, 300);
+    assert!(!shows_the_game(&c), "the marker could not be written");
+    fs::remove_dir(&path).expect("remove the folder");
+    until(&mut c, "the game", shows_the_game);
+    assert_eq!(rig.marker().expect("marker").phase, Phase::Game);
+    c.shutdown();
+}

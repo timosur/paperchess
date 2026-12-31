@@ -204,7 +204,7 @@ impl Controller {
                 && g.speed.as_deref() == Some(speed)
         });
         match (fits.next(), fits.next()) {
-            (Some(game), None) if !self.play_active() => {
+            (Some(game), None) if !self.play.is_started() || self.play.unauthorized() => {
                 let (id, colour) = (game.id.clone(), game.colour);
                 self.play_begin(&id, colour);
                 self.play_candidate(candidate);
@@ -236,6 +236,7 @@ impl Controller {
         marker.seen_at = now.max(1);
         if self.replace_lock(marker).is_err() {
             // The game goes on under the `seeking` marker; the next `gameFull` tries again.
+            self.play.adopt_failed(Instant::now());
             return true;
         }
         self.play_adopted();

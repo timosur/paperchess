@@ -20,7 +20,6 @@ use crate::lichess::client::{ApiPath, NetError, Reply};
 use crate::lichess::clock;
 use crate::lichess::gate::{SleepDetector, SuspectSet};
 use crate::lichess::live::{self, LiveError, LiveGame};
-use crate::lichess::marker::Phase;
 use crate::lichess::net::{Method, Priority, QueueFull, Request, StreamEvent, StreamKind};
 use crate::lichess::wire::{self, GameEvent};
 use crate::texts;
@@ -146,6 +145,9 @@ pub(super) struct Play {
     released: Option<&'static str>,
     /// `Flip board`: the side at the bottom is the opponent's.
     flipped: bool,
+    /// The candidate of a `seeking` marker was found but the `game` marker could not be written:
+    /// the stream is opened again at this time, for a new `gameFull` to adopt.
+    adopt_retry: Option<Instant>,
 }
 
 impl Play {
@@ -177,6 +179,7 @@ impl Play {
             candidate: None,
             released: None,
             flipped: false,
+            adopt_retry: None,
         }
     }
 
@@ -222,6 +225,17 @@ impl Play {
     /// The game stream is open and has sent the game.
     pub(super) fn is_connected(&self) -> bool {
         self.connected
+    }
+
+    /// A game stream was started (a game on the screen, or a candidate of a `seeking` marker found
+    /// again, whatever the screen).
+    pub(super) fn is_started(&self) -> bool {
+        self.active
+    }
+
+    /// The `game` marker could not be written: try again with a new `gameFull` after a second.
+    pub(super) fn adopt_failed(&mut self, now: Instant) {
+        self.adopt_retry = Some(now + crate::lichess::seek::RETRY_WRITE);
     }
 
     /// A move of the user waits for the server.
@@ -622,9 +636,7 @@ impl Controller {
         // `Sign in again` of the game screen is the sign-in of a locked game: a new token goes back
         // to this game (`resume_signed_in`). The marker stays as it is.
         if let Some(lock) = self.lock.as_mut() {
-            if lock.marker.phase == Phase::Game {
-                lock.resume = Resume::SignIn;
-            }
+            lock.resume = Resume::SignIn;
         }
         self.net_changed = true;
     }
@@ -1001,7 +1013,7 @@ impl Controller {
     }
 
     fn poll_game_inner(&mut self, mono: Instant, wall_ms: u64) -> bool {
-        if !self.play_active() {
+        if !self.play.active {
             return false;
         }
         let mut changed_by_restart = false;
@@ -1018,6 +1030,13 @@ impl Controller {
         if !self.play.suspects.expired(mono).is_empty() && self.play.connected {
             self.restart_game_stream(mono);
             changed_by_restart = true;
+        }
+        if self.play.adopt_retry.is_some_and(|at| mono >= at) {
+            self.play.adopt_retry = None;
+            if self.play.connected {
+                self.restart_game_stream(mono);
+                changed_by_restart = true;
+            }
         }
         let mut changed = changed_by_restart || (slept && self.play.game.is_some());
         let judged = self.play.connected
@@ -1071,7 +1090,7 @@ impl Controller {
     /// How long the loop may wait for the game: until the running clock box changes, a move is
     /// due or its judgement ends.
     pub(super) fn play_due(&self, now: Instant) -> Option<Duration> {
-        if !self.play_active() {
+        if !self.play.active {
             return None;
         }
         let from_pending = match self.play.pending.as_ref().map(|p| &p.stage) {
@@ -1093,6 +1112,9 @@ impl Controller {
             from_pending,
             from_open,
             self.play.suspects.next_due(now),
+            self.play
+                .adopt_retry
+                .map(|at| at.saturating_duration_since(now)),
         ]
         .into_iter()
         .flatten()

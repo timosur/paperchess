@@ -867,6 +867,7 @@ impl Controller {
             || !self.seek.aborts.is_empty()
             || self.seek.events_open
             || self.screen == Screen::Game
+            || self.play.is_started()
     }
 
     // ---- the screen ----
