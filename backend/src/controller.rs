@@ -508,6 +508,7 @@ impl Controller {
                     | "marksOpen"
                     | "marksStep"
                     | "marksClose"
+                    | "exportOpen"
             )
         {
             eprintln!("paperchess: ignored {:?} outside the game", short(cmd));
@@ -540,6 +541,7 @@ impl Controller {
                     | "puzzleHint"
                     | "puzzleBack"
                     | "flip"
+                    | "exportOpen"
             ),
             Screen::Menu => !puzzle_cmd || cmd == "puzzles",
             _ => !puzzle_cmd,

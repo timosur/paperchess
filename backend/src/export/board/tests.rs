@@ -24,6 +24,7 @@ fn the_start_position_has_64_squares_and_32_pieces() {
         board: pos.board(),
         bottom: Color::White,
         last_move: None,
+        arrows: &[],
     });
     // 64 squares and the frame are rectangles.
     assert_eq!(lines_ending(&s, " re"), 65);
@@ -40,6 +41,7 @@ fn the_stream_is_balanced_and_uses_only_the_known_operators() {
         board: pos.board(),
         bottom: Color::Black,
         last_move: None,
+        arrows: &[],
     });
     let opens = s.lines().filter(|l| *l == "q").count();
     let closes = s.lines().filter(|l| *l == "Q").count();
@@ -55,6 +57,7 @@ fn black_at_the_bottom_turns_the_board_round() {
             board: pos.board(),
             bottom,
             last_move: None,
+            arrows: &[],
         });
         let mut lines = s.lines().skip_while(|l| *l != "% piece wR");
         lines.next();
@@ -77,6 +80,7 @@ fn coordinates_follow_the_orientation() {
             board: pos.board(),
             bottom,
             last_move: None,
+            arrows: &[],
         });
         s.lines()
             .filter(|l| l.starts_with("BT "))
@@ -95,6 +99,7 @@ fn the_last_move_is_framed_in_both_squares() {
         board: pos.board(),
         bottom: Color::White,
         last_move: Some((Square::E2, Square::E4)),
+        arrows: &[],
     });
     assert!(s.contains("% last move\n6 w\n"));
     assert_eq!(lines_ending(&s, " re"), 67);
@@ -110,6 +115,7 @@ fn only_the_pieces_on_the_board_are_drawn() {
         board: pos.board(),
         bottom: Color::White,
         last_move: None,
+        arrows: &[],
     });
     let pieces: Vec<&str> = s.lines().filter(|l| l.starts_with("% piece ")).collect();
     assert_eq!(pieces.len(), 3);
@@ -128,6 +134,7 @@ fn the_golden_stream_of_the_position_after_1_e4_has_not_changed() {
         board: pos.board(),
         bottom: Color::White,
         last_move: Some((Square::E2, Square::E4)),
+        arrows: &[],
     });
     let path = format!(
         "{}/tests/fixtures/export/board-after-e4.content",
@@ -138,4 +145,50 @@ fn the_golden_stream_of_the_position_after_1_e4_has_not_changed() {
     }
     let golden = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     assert!(s == golden, "the board stream differs from {path}; if the change is wanted, look at it on the tablet and rerun with UPDATE_GOLDEN=1");
+}
+
+#[test]
+fn arrows_are_drawn_from_square_centre_to_square_centre() {
+    let pos = start();
+    let arrows = [Arrow {
+        from: Square::G1,
+        to: Square::F3,
+        gray: 0.45,
+    }];
+    let s = stream(&View {
+        board: pos.board(),
+        bottom: Color::White,
+        last_move: None,
+        arrows: &arrows,
+    });
+    // g1 centre: x = 102 + 6.5 * 150 = 1077, y = 1652 - 7.5 * 150 = 527; the shaft ends 48 pt
+    // short of f3's centre (927, 827), on the way there.
+    assert!(s.contains("% arrow\n"), "{s}");
+    assert!(s.contains("1077 527 m\n"), "{s}");
+    assert!(s.contains("0.45 G\n"));
+    assert_eq!(
+        s.lines().filter(|l| *l == "q").count(),
+        s.lines().filter(|l| *l == "Q").count()
+    );
+    // No arrow, no arrow operators.
+    let plain = stream(&View {
+        board: pos.board(),
+        bottom: Color::White,
+        last_move: None,
+        arrows: &[],
+    });
+    assert!(!plain.contains("% arrow"));
+    // A zero-length arrow draws nothing.
+    let none = [Arrow {
+        from: Square::E4,
+        to: Square::E4,
+        gray: 0.0,
+    }];
+    let s = stream(&View {
+        board: pos.board(),
+        bottom: Color::White,
+        last_move: None,
+        arrows: &none,
+    });
+    assert!(!s.contains("% arrow"));
 }

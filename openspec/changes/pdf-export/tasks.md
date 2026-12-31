@@ -38,9 +38,9 @@ These are the tests of the PAPER-26 report and the open facts of PAPER-20. Their
 
 ## 5. Archive viewer and puzzles plug in (when they exist)
 
-- [ ] 5.1 Only when `game-archive` is merged: an `Export` button in its viewer opens the same screen for the archived game (the position shown is the one of `Position as PDF`). Test with a stored game. If it is not merged, skip and say so in the summary.
-- [ ] 5.2 Only when `game-analysis` is merged: mistake pages (`export: Marked mistakes`) from the stored analysis, at most 20, the drops largest first; with no analysis file the pages are absent. Test with a fixture analysis file.
-- [ ] 5.3 Only when `local-puzzles` is merged: `Puzzle as PDF` with solution on page 2 from a puzzle on the puzzle screen. Test with a fixture puzzle.
+- [x] 5.1 Only when `game-archive` is merged: an `Export` button in its viewer opens the same screen for the archived game (the position shown is the one of `Position as PDF`). Test with a stored game. If it is not merged, skip and say so in the summary.
+- [x] 5.2 Only when `game-analysis` is merged: mistake pages (`export: Marked mistakes`) from the stored analysis, at most 20, the drops largest first; with no analysis file the pages are absent. Test with a fixture analysis file.
+- [x] 5.3 Only when `local-puzzles` is merged: `Puzzle as PDF` with solution on page 2 from a puzzle on the puzzle screen. Test with a fixture puzzle.
 
 ## 6. The rmfakecloud client (needs the network layer of `lichess-play`)
 

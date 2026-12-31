@@ -218,3 +218,60 @@ fn a_40_move_game_is_a_small_file() {
     eprintln!("PDF of a 40-move game: {} bytes", bytes.len());
     assert!(bytes.len() < 100_000);
 }
+
+fn mistake(drop: f64) -> crate::export::MistakePage {
+    crate::export::MistakePage {
+        number: drop as usize,
+        black: false,
+        class: "Mistake".into(),
+        symbol: "?".into(),
+        san: "Nf3".into(),
+        best_san: "d4".into(),
+        eval_before: "+0.4".into(),
+        eval_after: "\u{2212}1.8".into(),
+        played_uci: "g1f3".into(),
+        best_uci: "d2d4".into(),
+        fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
+        drop,
+    }
+}
+
+#[test]
+fn at_most_20_mistake_pages_come_largest_drop_first() {
+    let marks: Vec<_> = (1..=30).map(|i| mistake(f64::from(i))).collect();
+    let pages = mistake_pages(&marks, Color::White);
+    assert_eq!(pages.len(), MAX_MISTAKE_PAGES);
+    let bytes = finish(pages).unwrap();
+    let texts = page_texts(&bytes);
+    assert_eq!(texts.len(), 20);
+    assert!(
+        texts[0].contains(&"Mistake 30. Nf3 ?".to_string()),
+        "{:?}",
+        texts[0]
+    );
+    assert!(texts[19].contains(&"Mistake 11. Nf3 ?".to_string()));
+    // The minus sign becomes a hyphen: the file stays ASCII.
+    assert!(texts[0].contains(&"Evaluation before +0.4, after -1.8".to_string()));
+}
+
+#[test]
+fn a_mistake_with_a_bad_position_or_move_is_left_out_and_none_means_no_pages() {
+    assert!(mistake_pages(&[], Color::White).is_empty());
+    let mut bad = mistake(5.0);
+    bad.fen = "nonsense".into();
+    let mut bad_move = mistake(6.0);
+    bad_move.best_uci = "x".into();
+    assert!(mistake_pages(&[bad, bad_move], Color::White).is_empty());
+}
+
+#[test]
+fn a_black_mistake_is_numbered_with_three_dots() {
+    let mut m = mistake(10.0);
+    m.black = true;
+    let texts = page_texts(&finish(mistake_pages(&[m], Color::Black)).unwrap());
+    assert!(
+        texts[0].contains(&"Mistake 10... Nf3 ?".to_string()),
+        "{:?}",
+        texts[0]
+    );
+}

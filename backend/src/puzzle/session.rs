@@ -643,6 +643,31 @@ impl Puzzles {
         self.active.as_ref().map(|a| a.solution.clone())
     }
 
+    /// The puzzle on the screen as a document takes it: its start position, where it comes from,
+    /// the solution in SAN (cut at the first move that is not legal) and the side at the bottom.
+    pub fn export_data(&self) -> Option<crate::export::PuzzleData> {
+        let a = self.active.as_ref()?;
+        let start = start_position(a.solver.start_fen())?;
+        let mut pos = start.clone();
+        let mut sans = Vec::new();
+        for m in &a.solution {
+            let Some(mv) = resolve(&pos, m) else {
+                break;
+            };
+            sans.push(SanPlus::from_move_and_play_unchecked(&mut pos, mv).to_string());
+        }
+        let source = match a.source {
+            Source::Bundled => texts::lichess_puzzle(&a.id),
+            Source::Mine => texts::FROM_YOUR_GAME.to_string(),
+        };
+        Some(crate::export::PuzzleData {
+            fen: a.solver.start_fen().to_string(),
+            source,
+            solution: sans,
+            bottom: if a.flipped { !a.user } else { a.user },
+        })
+    }
+
     pub fn flip(&mut self) {
         if let Some(a) = self.active.as_mut() {
             a.flipped = !a.flipped;

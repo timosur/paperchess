@@ -20,6 +20,16 @@ pub struct View<'a> {
     pub bottom: Color,
     /// The last move's from and to squares.
     pub last_move: Option<(Square, Square)>,
+    /// Arrows over the pieces (the mistake pages); none on every other page.
+    pub arrows: &'a [Arrow],
+}
+
+/// An arrow from one square's centre to another's, in a grey level (0 black).
+#[derive(Debug, Clone, Copy)]
+pub struct Arrow {
+    pub from: Square,
+    pub to: Square,
+    pub gray: f32,
 }
 
 /// The column and row (from the top) of a square on the page.
@@ -88,6 +98,9 @@ pub fn draw(c: &mut Content, view: &View, x: f32, y_top: f32) {
             );
         }
     }
+    for arrow in view.arrows {
+        draw_arrow(c, arrow, view.bottom, x, y_top);
+    }
     // Coordinates: files under the frame, ranks to its left.
     c.fill_gray(0.0);
     for i in 0..8u8 {
@@ -111,6 +124,38 @@ pub fn draw(c: &mut Content, view: &View, x: f32, y_top: f32) {
             &(rank as char).to_string(),
         );
     }
+    c.q_restore();
+}
+
+/// A shaft of 12 pt and a head of 48 pt, from centre to centre; a zero-length arrow draws nothing.
+fn draw_arrow(c: &mut Content, arrow: &Arrow, bottom: Color, x: f32, y_top: f32) {
+    let centre = |sq: Square| {
+        let (col, row) = cell(sq, bottom);
+        (x + (col + 0.5) * SQUARE, y_top - (row + 0.5) * SQUARE)
+    };
+    let ((x0, y0), (x1, y1)) = (centre(arrow.from), centre(arrow.to));
+    let (dx, dy) = (x1 - x0, y1 - y0);
+    let len = (dx * dx + dy * dy).sqrt();
+    if len < 1.0 {
+        return;
+    }
+    let (ux, uy) = (dx / len, dy / len);
+    let head = 48.0_f32.min(len);
+    let (bx, by) = (x1 - ux * head, y1 - uy * head);
+    c.comment("arrow");
+    c.q_save();
+    c.stroke_gray(arrow.gray);
+    c.fill_gray(arrow.gray);
+    c.line_width(12.0);
+    c.cap_join(false, false);
+    c.move_to(x0, y0);
+    c.line_to(bx, by);
+    c.stroke();
+    c.move_to(x1, y1);
+    c.line_to(bx - uy * 24.0, by + ux * 24.0);
+    c.line_to(bx + uy * 24.0, by - ux * 24.0);
+    c.close_path();
+    c.fill();
     c.q_restore();
 }
 

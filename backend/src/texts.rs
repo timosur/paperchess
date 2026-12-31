@@ -441,3 +441,24 @@ pub const EXPORT_HINT: &str = "To read it on the tablet: turn on the USB web int
 pub const EXPORT_WRITE_FAILED: &str = "The file could not be written.";
 /// A saved game that cannot be drawn or written out (a move that is not legal in the list).
 pub const EXPORT_CANNOT: &str = "This game cannot be exported.";
+
+/// Where a bundled puzzle comes from, on its document.
+pub fn lichess_puzzle(id: &str) -> String {
+    format!("Lichess puzzle {id}")
+}
+
+/// The subject line of the export screen for an archived game: `Game against Stockfish · 1800 ·
+/// Move 14`, and the move the viewer is on when it is not the end.
+pub fn export_subject_archived(strength: &str, plies: usize, shown: usize) -> String {
+    if shown >= plies {
+        export_subject(strength, plies)
+    } else {
+        format!(
+            "Archived game against Stockfish · {strength} · Move {} of {plies}",
+            shown.max(1)
+        )
+    }
+}
+
+/// The subject line of the export screen for a puzzle.
+pub const EXPORT_SUBJECT_PUZZLE: &str = "The puzzle on the screen";

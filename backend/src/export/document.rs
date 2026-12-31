@@ -8,7 +8,7 @@
 
 use super::board::{self, View};
 use super::pdf::{Content, Font, Pdf, PAGE_HEIGHT};
-use super::GameData;
+use super::{GameData, MistakePage};
 use shakmaty::fen::Fen;
 use shakmaty::san::San;
 use shakmaty::{CastlingMode, Chess, Color, Position, Square};
@@ -94,6 +94,7 @@ pub fn game_pages(game: &GameData) -> Result<Vec<Page>, Error> {
         board: pos.board(),
         bottom: game.bottom,
         last_move,
+        arrows: &[],
     });
     let result = if game.outcome == super::Outcome::InProgress {
         "Game in progress"
@@ -145,6 +146,7 @@ pub fn position_pages(
         board: pos.board(),
         bottom,
         last_move,
+        arrows: &[],
     });
     page.text(MARGIN, 1520.0, Font::Regular, 24.0, &fen_text(fen));
     Ok(vec![page])
@@ -172,6 +174,7 @@ pub fn puzzle_pages(
         board: pos.board(),
         bottom,
         last_move: None,
+        arrows: &[],
     });
     page.text(MARGIN, 1520.0, Font::Regular, 24.0, &fen_text(fen));
     let mut second = Page::new();
@@ -196,6 +199,100 @@ pub fn puzzle_pages(
         second.text(MARGIN, top, Font::Regular, MOVE_SIZE, &line);
     }
     Ok(vec![page, second])
+}
+
+/// The most mistake pages of a game.
+pub const MAX_MISTAKE_PAGES: usize = 20;
+
+/// One page for each of the largest mistakes, the largest drop first, at most
+/// [`MAX_MISTAKE_PAGES`]: the position before the move, the move played (grey arrow) and the
+/// better one (black arrow), the mark and the evaluations. A page whose position or moves are
+/// not good is left out. No pages for no mistakes.
+pub fn mistake_pages(marks: &[MistakePage], bottom: Color) -> Vec<Page> {
+    let mut ranked: Vec<&MistakePage> = marks.iter().collect();
+    ranked.sort_by(|a, b| b.drop.total_cmp(&a.drop));
+    let mut pages = Vec::new();
+    for m in ranked {
+        if pages.len() >= MAX_MISTAKE_PAGES {
+            break;
+        }
+        let Ok(pos) = parse_fen(&m.fen) else {
+            continue;
+        };
+        let square =
+            |uci: &str, at: usize| uci.get(at..at + 2).and_then(|s| s.parse::<Square>().ok());
+        let (Some(pf), Some(pt), Some(bf), Some(bt)) = (
+            square(&m.played_uci, 0),
+            square(&m.played_uci, 2),
+            square(&m.best_uci, 0),
+            square(&m.best_uci, 2),
+        ) else {
+            continue;
+        };
+        let arrows = [
+            board::Arrow {
+                from: pf,
+                to: pt,
+                gray: 0.45,
+            },
+            board::Arrow {
+                from: bf,
+                to: bt,
+                gray: 0.0,
+            },
+        ];
+        let dots = if m.black { "..." } else { "." };
+        let mut page = Page::new();
+        page.text(
+            MARGIN,
+            100.0,
+            Font::Bold,
+            44.0,
+            &format!(
+                "{} {}{dots} {} {}",
+                m.class,
+                m.number,
+                ascii(&m.san),
+                ascii(&m.symbol)
+            ),
+        );
+        page.text(
+            MARGIN,
+            160.0,
+            Font::Regular,
+            28.0,
+            &format!(
+                "Played {} (grey arrow) · Better {} (black arrow)",
+                ascii(&m.san),
+                ascii(&m.best_san)
+            ),
+        );
+        page.board(&View {
+            board: pos.board(),
+            bottom,
+            last_move: None,
+            arrows: &arrows,
+        });
+        page.text(
+            MARGIN,
+            1510.0,
+            Font::Bold,
+            36.0,
+            &format!(
+                "Evaluation before {}, after {}",
+                ascii(&m.eval_before),
+                ascii(&m.eval_after)
+            ),
+        );
+        page.text(MARGIN, 1580.0, Font::Regular, 24.0, &fen_text(&m.fen));
+        pages.push(page);
+    }
+    pages
+}
+
+/// Text for a page: the minus sign of the evaluations becomes a hyphen (the fonts have no minus).
+fn ascii(s: &str) -> String {
+    s.replace('\u{2212}', "-")
 }
 
 /// Add the footers, build the file and check its size against [`MAX_BYTES`].

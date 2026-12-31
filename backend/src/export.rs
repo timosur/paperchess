@@ -17,7 +17,7 @@ pub mod pgn;
 pub mod pieces;
 
 #[cfg(test)]
-mod check;
+pub(crate) mod check;
 #[cfg(test)]
 mod testdata;
 #[cfg(test)]
@@ -63,5 +63,39 @@ pub struct GameData {
     /// (`Checkmate — Stockfish wins.`).
     pub status_text: String,
     /// The side shown at the bottom of the board.
+    pub bottom: shakmaty::Color,
+}
+
+/// One page of marked mistakes of an analysed game (`game-analysis`): the position before the
+/// move, the move played and the better one, as the viewer worked them out.
+#[derive(Debug, Clone)]
+pub struct MistakePage {
+    /// The move number as written: 12 for the 23rd and the 24th half-move.
+    pub number: usize,
+    /// The user plays Black (the move is written `12…`).
+    pub black: bool,
+    /// `Inaccuracy`, `Mistake` or `Blunder`, and its symbol (`?!`, `?`, `??`).
+    pub class: String,
+    pub symbol: String,
+    pub san: String,
+    pub best_san: String,
+    pub eval_before: String,
+    pub eval_after: String,
+    /// The two moves in UCI, for the arrows.
+    pub played_uci: String,
+    pub best_uci: String,
+    /// The position before the move.
+    pub fen: String,
+    /// What the move cost, in points of win probability (the order of the pages).
+    pub drop: f64,
+}
+
+/// A puzzle as the document takes it: the position with the user to move, where it comes from,
+/// and the solution in SAN.
+#[derive(Debug, Clone)]
+pub struct PuzzleData {
+    pub fen: String,
+    pub source: String,
+    pub solution: Vec<String>,
     pub bottom: shakmaty::Color,
 }

@@ -4261,7 +4261,7 @@ mod export_screen {
         let s = c.state();
         assert_eq!(s["screen"], "export");
         assert_eq!(
-            s["export"]["subject"],
+            s["export"]["line"],
             "Game against Stockfish · 1800 · Move 14"
         );
         assert_eq!(s["export"]["text"], "");
@@ -4588,5 +4588,240 @@ mod export_screen {
         for p in added {
             assert!(p.starts_with(dir.0.join("export")), "{p:?}");
         }
+    }
+}
+
+// ---- export from the archive viewer, the mistake pages and the puzzle: pdf-export section 5 ----
+
+mod export_plugins {
+    use super::*;
+    use crate::analysis::store::{self, AnalysisFile, Position as Eval};
+    use crate::analysis::uci::Score;
+    use crate::export::check;
+
+    const GAME6: [&str; 6] = ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6"];
+
+    fn archived(dir: &Dir) -> archive::Entry {
+        let moves: Vec<String> = GAME6.iter().map(|m| m.to_string()).collect();
+        let game = Game::from_uci_moves(Color::White, 1800, Color::White, &moves).unwrap();
+        let mut entry = archive::Entry::from_game(&game, 1_800_000_000).unwrap();
+        entry.ended_at = 1_800_000_000;
+        archive::store(&dir.0, &entry).unwrap();
+        entry
+    }
+
+    /// An analysis in which White's 2nd move (ply 2) is a blunder and the 3rd (ply 4) an
+    /// inaccuracy; the others are the engine's best.
+    fn analysis_for(dir: &Dir, entry: &archive::Entry) {
+        let mut file = AnalysisFile::new(entry, "Fake");
+        let rows: [(i32, &str); 7] = [
+            (0, "e2e4"),
+            (0, "e7e5"),
+            (0, "d2d4"),
+            (300, "b8c6"),
+            (0, "d2d4"),
+            (100, "a7a6"),
+            (0, "d2d4"),
+        ];
+        for (cp, best) in rows {
+            file.positions
+                .push(Eval::scored(Score::Cp(cp), best, &[best.to_string()]));
+        }
+        assert!(file.is_complete());
+        store::write(&dir.0, &file).unwrap();
+    }
+
+    fn viewer(dir: &Dir, entry: &archive::Entry) -> Controller {
+        let mut over = Game::new(Color::White, 1800);
+        over.resign().unwrap();
+        save::save(&dir.0, &over).unwrap();
+        let mut c = start(dir);
+        cmd(&mut c, json!({"cmd": "recent"}));
+        cmd(&mut c, json!({"cmd": "openGame", "id": entry.id}));
+        assert_eq!(c.state()["screen"], "review", "{}", c.state());
+        c
+    }
+
+    fn export_files(dir: &Dir) -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = fs::read_dir(dir.0.join("export"))
+            .map(|d| d.map(|e| e.unwrap().path()).collect())
+            .unwrap_or_default();
+        v.sort();
+        v
+    }
+
+    fn page_strings(path: &Path) -> Vec<Vec<String>> {
+        let bytes = fs::read(path).unwrap();
+        let checked = check::check(&bytes).expect("a valid PDF");
+        checked
+            .page_contents
+            .iter()
+            .map(|c| {
+                check::text_strings(c)
+                    .into_iter()
+                    .map(|s| s.iter().map(|&b| b as char).collect())
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_viewer_opens_the_export_of_the_archived_game_and_back_returns_to_it() {
+        let dir = Dir::new();
+        let entry = archived(&dir);
+        let mut c = viewer(&dir, &entry);
+        cmd(&mut c, json!({"cmd": "look", "to": 3}));
+        let before = c.state();
+        assert_eq!(before["exportAvailable"], true);
+        cmd(&mut c, json!({"cmd": "exportOpen"}));
+        let s = c.state();
+        assert_eq!(s["screen"], "export");
+        assert_eq!(s["export"]["subject"], "archive");
+        // The position shown is the one of `Position as PDF`: after 3 plies.
+        cmd(&mut c, json!({"cmd": "export", "kind": "positionPdf"}));
+        let path = PathBuf::from(c.state()["export"]["path"].as_str().unwrap());
+        let texts = page_strings(&path);
+        assert_eq!(texts.len(), 1);
+        assert!(
+            texts[0].contains(&"Position after move 2".to_string()),
+            "{texts:?}"
+        );
+        assert!(
+            texts[0]
+                .iter()
+                .any(|t| t.starts_with("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/")),
+            "{texts:?}"
+        );
+        // The game's PGN: the stored game, as White, unfinished.
+        cmd(&mut c, json!({"cmd": "export", "kind": "gamePgn"}));
+        let pgn = fs::read_to_string(c.state()["export"]["path"].as_str().unwrap()).unwrap();
+        assert!(pgn.contains("[Date \"2027.01.15\"]"), "{pgn}");
+        assert!(pgn.contains("[Result \"*\"]"));
+        assert!(pgn.contains("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"), "{pgn}");
+        // Back: the viewer is where it was, the archive and the saved game are untouched.
+        cmd(&mut c, json!({"cmd": "exportBack"}));
+        let mut after = c.state();
+        let mut before = before;
+        for s in [&mut before, &mut after] {
+            s.as_object_mut().unwrap().remove("export");
+        }
+        assert_eq!(before, after);
+        assert_eq!(archive::load(&dir.0, &entry.id).unwrap(), entry);
+    }
+
+    // Spec scenario "Marked mistakes"
+    #[test]
+    fn a_game_with_an_analysis_gets_one_page_for_each_marked_move_the_largest_drop_first() {
+        let dir = Dir::new();
+        let entry = archived(&dir);
+        analysis_for(&dir, &entry);
+        let mut c = viewer(&dir, &entry);
+        cmd(&mut c, json!({"cmd": "exportOpen"}));
+        cmd(&mut c, json!({"cmd": "export", "kind": "gamePdf"}));
+        let path = PathBuf::from(c.state()["export"]["path"].as_str().unwrap());
+        let texts = page_strings(&path);
+        // The game page, then the blunder (the larger drop), then the inaccuracy.
+        assert_eq!(texts.len(), 3, "{texts:?}");
+        assert!(
+            texts[1].contains(&"Blunder 2. Nf3 ??".to_string()),
+            "{:?}",
+            texts[1]
+        );
+        assert!(
+            texts[2].contains(&"Inaccuracy 3. Bb5 ?!".to_string()),
+            "{:?}",
+            texts[2]
+        );
+        assert!(texts[1]
+            .iter()
+            .any(|t| t.starts_with("Played Nf3 (grey arrow)")));
+        assert!(texts[1].iter().any(|t| t.contains("Better d4")));
+        assert!(texts[1]
+            .iter()
+            .any(|t| t.starts_with("Evaluation before 0.0, after ")));
+        assert!(texts[1].contains(&"Paperchess \u{b7} page 2 of 3".to_string()));
+    }
+
+    #[test]
+    fn a_game_without_an_analysis_file_gets_no_mistake_pages() {
+        let dir = Dir::new();
+        let entry = archived(&dir);
+        let mut c = viewer(&dir, &entry);
+        cmd(&mut c, json!({"cmd": "exportOpen"}));
+        cmd(&mut c, json!({"cmd": "export", "kind": "gamePdf"}));
+        let path = PathBuf::from(c.state()["export"]["path"].as_str().unwrap());
+        assert_eq!(page_strings(&path).len(), 1);
+        assert_eq!(export_files(&dir).len(), 1);
+    }
+
+    #[test]
+    fn the_running_game_has_no_mistake_pages_and_no_puzzle_button_works_there() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 1800);
+        mv(&mut c, "e2", "e4");
+        cmd(&mut c, json!({"cmd": "menu"}));
+        cmd(&mut c, json!({"cmd": "exportOpen"}));
+        cmd(&mut c, json!({"cmd": "export", "kind": "puzzlePdf"}));
+        assert!(export_files(&dir).is_empty());
+        cmd(&mut c, json!({"cmd": "export", "kind": "gamePdf"}));
+        let path = PathBuf::from(c.state()["export"]["path"].as_str().unwrap());
+        assert_eq!(page_strings(&path).len(), 1);
+    }
+
+    #[test]
+    fn export_is_not_offered_on_the_viewer_while_a_lichess_game_is_open() {
+        let dir = Dir::new();
+        let entry = archived(&dir);
+        let mut c = viewer(&dir, &entry);
+        c.lichess_lock = true;
+        assert_eq!(c.state()["exportAvailable"], false);
+        cmd(&mut c, json!({"cmd": "exportOpen"}));
+        assert_eq!(c.state()["screen"], "review");
+    }
+
+    // The puzzle screen: `Puzzle as PDF` with the solution on page 2
+    #[test]
+    fn a_puzzle_is_exported_with_its_solution_on_the_second_page() {
+        let dir = Dir::new();
+        let mut c = start_with_puzzles(&dir);
+        open_puzzle(&mut c, "easy", "pin");
+        let before = c.state();
+        assert_eq!(before["exportAvailable"], true);
+        cmd(&mut c, json!({"cmd": "exportOpen"}));
+        let s = c.state();
+        assert_eq!(s["screen"], "export");
+        assert_eq!(s["export"]["subject"], "puzzle");
+        // The game kinds are not for a puzzle.
+        cmd(&mut c, json!({"cmd": "export", "kind": "gamePgn"}));
+        assert!(export_files(&dir).is_empty());
+        cmd(&mut c, json!({"cmd": "export", "kind": "puzzlePdf"}));
+        let path = PathBuf::from(c.state()["export"]["path"].as_str().unwrap());
+        assert!(path
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("puzzle-"));
+        let texts = page_strings(&path);
+        assert_eq!(texts.len(), 2);
+        assert!(
+            texts[0].iter().any(|t| t.starts_with("Puzzle \u{97} ")),
+            "{texts:?}"
+        );
+        assert!(
+            texts[0].iter().any(|t| t.starts_with("Lichess puzzle ")),
+            "{texts:?}"
+        );
+        let solution = c.puzzles.export_data().unwrap().solution;
+        assert!(!solution.is_empty());
+        assert!(texts[1].contains(&solution.join(" ")), "{texts:?}");
+        assert!(!texts[0].iter().any(|t| t.contains(&solution[0])));
+        // Back: the same puzzle is on the screen.
+        cmd(&mut c, json!({"cmd": "exportBack"}));
+        let after = c.state();
+        assert_eq!(after["screen"], "localPuzzle");
+        assert_eq!(after["fen"], before["fen"]);
+        assert_eq!(after["puzzle"], before["puzzle"]);
     }
 }
