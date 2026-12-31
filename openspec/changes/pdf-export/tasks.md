@@ -65,8 +65,8 @@ These are the tests of the PAPER-26 report and the open facts of PAPER-20. Their
 
 ## 10. Documentation and rules
 
-- [ ] 10.1 `README.md` (changed only here, because it describes only what is built): describe the export (what it writes, where, how to import it) and the optional upload and its setup; change `Everything the app needs is in the folder: no network at runtime.` to say `…except the optional upload of an export to your own rmfakecloud server`; add the export folder and token files to the data-folder description; keep the section on the idea as is. The `AGENTS.md` rule texts are already changed in this change's branch (`design.md` decision 12).
-- [ ] 10.2 `THIRD_PARTY.md`: note that rmfakecloud's API is used as described, none of its code (AGPL-3.0), and that the piece pictures appear in exports.
+- [x] 10.1 `README.md` (changed only here, because it describes only what is built): describe the export (what it writes, where, how to import it) and the optional upload and its setup; change `Everything the app needs is in the folder: no network at runtime.` to say `…except the optional upload of an export to your own rmfakecloud server`; add the export folder and token files to the data-folder description; keep the section on the idea as is. The `AGENTS.md` rule texts are already changed in this change's branch (`design.md` decision 12). **Done without the upload part (sections 6–8 are not built): README describes the export only; the rmfakecloud sentence of the `no network` line waits for the upload.**
+- [x] 10.2 `THIRD_PARTY.md`: note that rmfakecloud's API is used as described, none of its code (AGPL-3.0), and that the piece pictures appear in exports. **Done for the piece pictures (in `scripts/package.sh`, which writes `THIRD_PARTY.md`); the rmfakecloud note waits for the upload.**
 - [ ] 10.3 `make check` passes with no warning, and `make package` builds both folders (the network crates build for both CPUs).
 
 ## 11. Manual checks
