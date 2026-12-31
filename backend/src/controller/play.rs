@@ -536,6 +536,7 @@ impl Controller {
     fn game_down(&mut self, error: Option<NetError>, now: Instant) {
         // The game of the marker is not there: nothing runs.
         if matches!(error, Some(NetError::Status(404))) && self.lock.is_some() {
+            self.play.reset();
             return self.release_lock_with(Some(texts::GAME_NOT_RUNNING));
         }
         self.play.opened_at = None;

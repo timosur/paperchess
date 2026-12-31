@@ -281,7 +281,7 @@ struct RawFull {
     initial_fen: Option<String>,
     clock: Option<RawClock>,
     #[serde(rename = "createdAt")]
-    created_at: Option<f64>,
+    created_at: Option<serde_json::Value>,
     state: Option<RawState>,
 }
 
@@ -380,8 +380,10 @@ pub fn game_full(line: &str) -> Result<GameFull, WireError> {
                 increment_ms: clean_ms(c.increment),
             })
         }),
+        // Only a number counts; anything else is no time at all (the game still plays).
         created_at: raw
             .created_at
+            .and_then(|v| v.as_f64())
             .filter(|v| v.is_finite() && *v > 0.0)
             .map(|v| v as u64),
         state: raw.state.ok_or(WireError::Invalid)?.clean()?,
