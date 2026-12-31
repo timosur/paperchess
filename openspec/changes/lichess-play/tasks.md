@@ -233,7 +233,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
   `Lichess refuses a board move`, `A lit opponent move with the clock running`, `A lit opponent move and a board that shows
   something else`, `A mismatch and a lost connection`; `chessnut-air: Entering a Lichess game with a board connected`, `Back to
   offline play`.
-- [ ] 7.3 Opponent move lights and unplugging: `Cause::Opponent`, several moves after a reconnect, device error handling in game
+- [x] 7.3 Opponent move lights and unplugging: `Cause::Opponent`, several moves after a reconnect, device error handling in game
   mode, the USB port back to `gadget` (fake role file). Tests: `lichess-board: One opponent move`, `Several moves at once after a
   reconnect`, `Unplugged mid-game`, `Connecting a board mid-game`.
 
