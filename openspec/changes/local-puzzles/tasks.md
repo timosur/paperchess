@@ -56,7 +56,7 @@ Every section leaves `make check` passing (no warning). Names in backticks after
 
 ## 11. README and wrap-up
 
-- [ ] 11.1 Update `README.md` to what is built (the two puzzle sources, hints, progress, the Chessnut Air), the licence note, and `docs/puzzles.md` (how the set was built, how to rebuild it). Run `make check` and `make package`.
+- [x] 11.1 Update `README.md` to what is built (the two puzzle sources, hints, progress, the Chessnut Air), the licence note, and `docs/puzzles.md` (how the set was built, how to rebuild it). Run `make check` and `make package`.
 
 ## 12. Manual checks
 
