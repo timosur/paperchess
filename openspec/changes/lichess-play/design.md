@@ -883,7 +883,7 @@ connected and in sync), `Waiting for <name>…`, `Make your opponent's move on t
 the mismatch text (decision 13), `No connection to Lichess. Reconnecting…`,
 `Your move was not sent yet. Reconnecting…`, `Lichess did not accept your move.`,
 `Lichess did not accept your move. Move the pieces back to match.` (board connected),
-`Time is up — waiting for Lichess.`, `<name> has left the game.`, `Draw offered.` (info strip), `Lichess did not answer. Try again.` (a resign or abort that failed), `Resuming your Lichess game…`, the lock notice `Offline play will be available again in about 80 min.` (notice strip), `This Lichess game must have ended by now. Open lichess.org to see the result.` (with `Done`),
+`Time is up — waiting for Lichess.`, `<name> has left the game.`, `Draw offered.` (info strip), `Lichess did not answer. Try again.` (a resign or abort that failed), `Resuming your Lichess game…`, `No connection to Lichess. Your game is still running. Trying again…`, `Sign in again to continue your Lichess game.`, `That Lichess game is no longer running.`, the lock notice `Offline play will be available again in about 80 min.` (notice strip), `This Lichess game must have ended by now. Open lichess.org to see the result.` (with `Done`),
 `Your Lichess sign-in is no longer valid.` + `Sign in again` in the info strip,
 `This Lichess game cannot be played here. Open it on lichess.org.`, `Lichess sent a game the app cannot read.`.
 Results (status line, from `status`/`winner`, names sanitised): `Checkmate — you win.`,

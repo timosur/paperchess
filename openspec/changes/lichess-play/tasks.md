@@ -196,7 +196,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
   the end of the game (marker deleted, `Done`). Tests: `lichess-game: Resign`, `The user offers a draw`, `The user declines
   a draw`, `Takeback proposals are ignored`, `Lichess refuses an abort`, `Abort early`, `The opponent offers a draw`, `A move
   lapses the offer`, `The opponent left`, `Done`.
-- [ ] 6.2 Resume and the lock-out: the deadline check (listed game or `started` stream keeps the lock and resumes it, rechecked every 10 minutes; no token, no network, an error or an unlisted game releases it), `startedAt` of an adopted game from `createdAt` (validated, else the time of adoption, never the seek's time), at start with a locking marker, `Resuming your Lichess game…`, `account/playing`, the
+- [x] 6.2 Resume and the lock-out: the deadline check (listed game or `started` stream keeps the lock and resumes it, rechecked every 10 minutes; no token, no network, an error or an unlisted game releases it), `startedAt` of an adopted game from `createdAt` (validated, else the time of adoption, never the seek's time), at start with a locking marker, `Resuming your Lichess game…`, `account/playing`, the
   adoption rule for `seeking` (one lobby game, `rated`, speed, then the stream's clock must match `time`/`increment`), the
   finished-game path, `404`, no network with the lock notice and the runtime deadline, a revoked token and re-sign-in, the
   ordering that keeps the engine off. A sleep longer than the `seeking` lock limit during a seek must not release the lock

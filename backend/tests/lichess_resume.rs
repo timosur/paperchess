@@ -843,3 +843,19 @@ fn the_first_state_does_not_wait_for_the_resume_check() {
     no_engine(&rig, &c);
     c.shutdown();
 }
+
+#[test]
+fn restart_without_a_token_opens_the_sign_in_screen_and_keeps_the_marker() {
+    let rig = Rig::new("no-token");
+    rig.game_marker(5 * 60);
+    token::delete(&rig.dir).expect("token file gone");
+    let mut c = rig.start();
+    let s = c.state();
+    assert_eq!(s["screen"], "signIn");
+    assert_eq!(s["lichess"]["status"], texts::SIGNIN_AGAIN_GAME);
+    assert!(rig.marker().is_some());
+    assert!(c.lichess_mode());
+    no_engine(&rig, &c);
+    assert_eq!(rig.requests(PLAYING), 0, "nothing is asked without a token");
+    c.shutdown();
+}
