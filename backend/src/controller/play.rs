@@ -256,7 +256,7 @@ impl Controller {
         }
         match event {
             StreamEvent::Opened => {
-                self.play.connected = true;
+                // `connected` waits for the `gameFull`: this only tells the backoff.
                 if let Some(net) = self.net.as_mut() {
                     net.backoff(StreamKind::Game).connected(now);
                 }
@@ -755,11 +755,11 @@ impl Controller {
         if play.time_up {
             return texts::TIME_UP_WAITING.to_string();
         }
-        if !play.connected && (play.game.is_some() || play.failed_once) {
-            return texts::GAME_RECONNECTING.to_string();
-        }
         if matches!(play.pending.as_ref().map(|p| &p.stage), Some(Stage::Unsent)) {
             return texts::MOVE_NOT_SENT.to_string();
+        }
+        if !play.connected && (play.game.is_some() || play.failed_once) {
+            return texts::GAME_RECONNECTING.to_string();
         }
         if let Some(text) = self.flow.gate_text(now) {
             return text;

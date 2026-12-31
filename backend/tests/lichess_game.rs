@@ -480,6 +480,10 @@ fn an_unsent_move_is_dropped_when_the_next_game_full_has_other_moves() {
     until(&mut c, "the status", |c| {
         status(c) == "Your move was not sent yet. Reconnecting…"
     });
+    until(&mut c, "the stream again", |c| {
+        c.net()
+            .is_some_and(|n| n.current_gen(StreamKind::Game).is_some())
+    });
     inject_line(&mut c, full("d2d4 d7d5", 600_000, 600_000));
     assert_eq!(status(&c), "Your move was not played.");
     assert_eq!(c.state()["lichess"]["pending"], false);
@@ -862,4 +866,20 @@ fn a_move_judged_while_the_stream_is_down_is_not_taken_back_before_the_next_game
     assert_eq!(c.state()["lichess"]["pending"], false);
     assert_eq!(status(&c), "Waiting for Bob…");
     assert!(fen_board(&c).contains("4P3"), "the move stays played");
+}
+
+#[test]
+fn after_a_reconnect_the_user_may_not_move_before_the_game_full_has_come() {
+    let rig = Rig::new("opened");
+    let mut c = started(&rig);
+    inject(&c, StreamEvent::Failed(NetError::Io));
+    drop(c.poll_net());
+    until(&mut c, "the stream again", |_| {
+        rig.fake.requests_for(&stream_path()).len() >= 2
+    });
+    run_for(&mut c, 300);
+    assert!(legal(&c).is_empty());
+    assert_eq!(status(&c), "No connection to Lichess. Reconnecting…");
+    inject_line(&mut c, full("", 600_000, 600_000));
+    assert_eq!(legal(&c).len(), 20);
 }
