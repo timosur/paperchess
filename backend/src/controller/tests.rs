@@ -45,6 +45,9 @@ fn settings(dir: &Dir) -> Settings {
             devfs: dir.0.join("dev"),
         },
         board_wait: Duration::from_secs(60),
+        lichess_url: crate::lichess::DEFAULT_URL.to_string(),
+        lichess: crate::lichess::LichessTimings::default(),
+        sign_in: Default::default(),
     }
 }
 
@@ -501,10 +504,11 @@ fn the_state_has_every_field_of_the_schema() {
         "opening",
         "recentUnreadable",
         "recent",
+        "lichess",
     ] {
         assert!(keys.contains(&k), "missing {k}");
     }
-    assert_eq!(keys.len(), 30);
+    assert_eq!(keys.len(), 31);
     assert!(!keys.contains(&"dirty"));
 }
 
@@ -3554,4 +3558,79 @@ fn an_opening_ply_beyond_the_integer_range_is_clamped_to_the_nearest_end() {
     step_to(&mut c, 2);
     cmd(&mut c, json!({"cmd": "openingPly", "ply": 1.5}));
     assert_eq!(ply(&c), 2, "a fraction changes nothing");
+}
+
+/// saved-game: A failed offline save is still retried
+#[test]
+fn a_failed_offline_save_is_still_retried() {
+    let dir = Dir::new();
+    fs::create_dir_all(&dir.0).unwrap();
+    let blocker = dir.0.join("file");
+    fs::write(&blocker, b"x").unwrap();
+    let mut s = settings(&dir);
+    let data = blocker.join("data");
+    s.data_dir = data.clone();
+    let mut c = Controller::new(s);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
+    // The disk comes back: the exit path writes the game, though nothing changed since.
+    fs::remove_file(&blocker).unwrap();
+    c.shutdown();
+    assert!(blocker.join("data/save").exists());
+    assert!(!c.game().moves().is_empty());
+}
+
+#[test]
+fn an_unchanged_offline_game_is_not_written_again_at_the_end() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    let before = fs::metadata(dir.0.join("save"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    c.shutdown();
+    assert_eq!(
+        fs::metadata(dir.0.join("save"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        before
+    );
+}
+
+// ---- the seek screen and a marker that fails after the rename ----
+
+/// A write that errs after the rename leaves a marker file on disk. When `play` cannot take the
+/// lock, no file may stay: a marker without a lock would shut offline play out after a restart.
+/// The fault comes from a test-only hook in `store.rs`, not from `chmod` (CI runs as root).
+#[test]
+fn a_seek_screen_whose_marker_write_fails_after_the_rename_leaves_no_marker_file() {
+    let dir = Dir::new();
+    let mut s = settings(&dir);
+    // Nothing is reachable: the menu's name request fails at once.
+    s.lichess_url = "http://127.0.0.1:1".to_string();
+    crate::lichess::token::save(
+        &dir.0,
+        &crate::lichess::client::Token::new("lip_abcdefghijklmnop").unwrap(),
+        4_000_000_000,
+    )
+    .unwrap();
+    let mut c = Controller::new(s);
+    cmd(&mut c, json!({"cmd": "lichess"}));
+    assert_eq!(c.state()["screen"], "lichessMenu");
+    crate::store::tests::FAIL_AFTER_RENAME.with(|f| f.set(true));
+    cmd(&mut c, json!({"cmd": "play"}));
+    crate::store::tests::FAIL_AFTER_RENAME.with(|f| f.set(false));
+    assert_eq!(c.state()["screen"], "lichessMenu");
+    assert!(!c.lichess_mode());
+    assert!(
+        !dir.0.join(crate::lichess::marker::FILE).exists(),
+        "no marker file without a lock"
+    );
+    assert_eq!(c.state()["notice"], texts::GAME_NOT_STARTED);
 }
