@@ -42,6 +42,8 @@ Rectangle {
     // `Mistakes` where there is something to list, `Stop` while it runs, else `Analyse`.
     readonly property string analysisButton: analysisKindOf(gameState)
     readonly property bool marksToo: marksTooOf(gameState)
+    // The export is offered (not while a Lichess game is open).
+    readonly property bool exportOffered: gameState !== null && gameState.exportAvailable === true
     // `Previous` and `Next` go from the mark opened last; they are inactive at the ends.
     readonly property int markIndex: analysisInfo !== null && analysisInfo.markIndex !== null ? analysisInfo.markIndex : -1
     readonly property int markCount: gameState !== null && gameState.marks ? gameState.marks.length : 0
@@ -54,15 +56,27 @@ Rectangle {
     // looking opens the panel on `End`; one that was over before the look does not). It is
     // decided from the state message itself, because `gameOver` and `view` change together.
     property bool lastOver: false
+    // The export screen was opened from the panel: `Back` shows the panel again.
+    property bool panelWasOpen: false
+    property bool exportSeen: false
     function updatePanel(): void {
         const s = gameState;
+        if (s !== null && s.screen === "export")
+            exportSeen = true;
+        else if (s !== null && s.screen !== "offline") {
+            panelWasOpen = false;
+            exportSeen = false;
+        }
         const over = s !== null && s.gameOver === true;
         const looking = s !== null && !!s.view;
         const onGame = s !== null && s.screen === "offline" && !looking;
         if (!onGame || !over)
             gameOverPanel.visible = false;
-        else if (!lastOver)
+        else if (!lastOver || (panelWasOpen && exportSeen)) {
             gameOverPanel.visible = true;
+            panelWasOpen = false;
+            exportSeen = false;
+        }
         if (!looking)
             lastOver = over;
     }
@@ -347,7 +361,8 @@ Rectangle {
         visible: screen.view !== null && !screen.mistakesMode
         // An archived game has seven buttons of 200 px, centred (eight of 175 px when `Mistakes`
         // and `Analyse` are both there); the look at the running game six that share the row.
-        readonly property real buttonWidth: screen.mode === "archive" ? (screen.marksToo ? 175 : 200) : screen.width / 6
+        readonly property int archiveButtons: 7 + (screen.marksToo ? 1 : 0) + (screen.exportOffered ? 1 : 0)
+        readonly property real buttonWidth: screen.mode === "archive" ? Math.floor(1400 / archiveButtons) : screen.width / 6
         x: screen.mode === "archive" ? (screen.width - 1400) / 2 : 0
         y: screen.headerHeight + screen.boardSize
         width: screen.mode === "archive" ? 1400 : screen.width
@@ -447,6 +462,18 @@ Rectangle {
             active: screen.analysisInfo !== null && screen.viewPlies > 0 && (screen.analysisButton !== "analyse" || screen.analysisInfo.canStart)
             onClicked: screen.send({
                     "cmd": screen.analysisButton === "stop" ? "analysisStop" : (screen.analysisButton === "mistakes" ? "marksList" : "analyse")
+                })
+        }
+
+        // The export of the archived game, as the viewer shows it (the position is the one on show).
+        ScreenButton {
+            objectName: "step-export"
+            visible: screen.mode === "archive" && screen.exportOffered
+            width: visible ? stepButtons.buttonWidth : 0
+            height: stepButtons.height
+            label: Texts.buttonExport
+            onClicked: screen.send({
+                    "cmd": "exportOpen"
                 })
         }
     }
@@ -664,6 +691,7 @@ Rectangle {
         width: screen.boardSize
         height: screen.boardSize
         result: screen.gameState && screen.gameState.status ? screen.gameState.status : ""
+        exportAvailable: screen.gameState !== null && screen.gameState.exportAvailable === true
         onRematch: {
             visible = false;
             screen.send({
@@ -673,6 +701,13 @@ Rectangle {
             });
         }
         onLookAtBoard: visible = false
+        onExportGame: {
+            // Back from the export shows the panel again.
+            screen.panelWasOpen = true;
+            screen.send({
+                "cmd": "exportOpen"
+            });
+        }
         onMenu: {
             visible = false;
             screen.send({

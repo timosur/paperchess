@@ -51,6 +51,7 @@ mod play;
 mod play_board;
 mod resume;
 mod seek;
+mod export;
 #[cfg(test)]
 mod tests;
 
@@ -192,6 +193,8 @@ enum Screen {
     Seek,
     /// The Lichess game screen (a `game` marker is open).
     Game,
+    /// The export of the game or its position (`pdf-export`).
+    Export,
 }
 
 pub struct Controller {
@@ -274,6 +277,8 @@ pub struct Controller {
     dirty: bool,
     /// The Lichess game of the game screen (`controller/play.rs`).
     play: play::Play,
+    /// The export screen: where it was opened from, the result shown, the session's hint.
+    export: export::ExportState,
 }
 
 /// The rows of one page of `Recent games`.
@@ -382,6 +387,7 @@ impl Controller {
             sign_in_from_game: false,
             dirty,
             play: play::Play::new(),
+            export: Default::default(),
         };
         archive::remove_leftovers(&c.settings.data_dir);
         c.recent = archive::list(&c.settings.data_dir);
@@ -594,9 +600,15 @@ impl Controller {
                     | "marksOpen"
                     | "marksStep"
                     | "marksClose"
+                    | "exportOpen"
             )
         {
             eprintln!("paperchess: ignored {:?} outside the game", short(cmd));
+            return;
+        }
+        // The export screen takes its own commands and nothing of the game.
+        if self.screen == Screen::Export && !matches!(cmd, "state" | "export" | "exportBack") {
+            eprintln!("paperchess: ignored {:?} on the export screen", short(cmd));
             return;
         }
         // The puzzle screens take their own commands; the puzzle commands work nowhere else.
@@ -621,6 +633,7 @@ impl Controller {
                     | "puzzleHint"
                     | "puzzleBack"
                     | "flip"
+                    | "exportOpen"
             ),
             Screen::Menu => !puzzle_cmd || cmd == "puzzles",
             _ => !puzzle_cmd,
@@ -652,6 +665,9 @@ impl Controller {
             "move" if self.screen == Screen::LocalPuzzle && self.offline_mode() => {
                 self.puzzle_move(text("from"), text("to"), text("promotion"))
             }
+            "exportOpen" => self.export_open(),
+            "export" => self.export_run(text("kind")),
+            "exportBack" => self.export_back(),
             "puzzles" => self.open_puzzles(),
             "puzzleChoose" | "puzzleStart" | "puzzleNext" | "puzzleRetry" | "puzzleHint"
             | "puzzleBack"
@@ -1068,7 +1084,8 @@ impl Controller {
             | Screen::LichessMenu
             | Screen::SignIn
             | Screen::Seek
-            | Screen::Game => return,
+            | Screen::Game
+            | Screen::Export => return,
         }
         self.leave_review();
         self.recent_page = self.recent_page.clamp(1, self.recent_pages());
@@ -1148,9 +1165,17 @@ impl Controller {
     }
 
     fn reanchor_board(&mut self) {
+        let board = if self.board_on_puzzle() {
+            match self.puzzles.solver_position() {
+                Some((pos, _)) => pos.board().clone(),
+                None => return,
+            }
+        } else {
+            self.game.position().board().clone()
+        };
         if let Some(r) = self.recognizer.as_mut() {
             if !r.awaiting_engine_move() {
-                r.reanchor(self.game.position().board().clone());
+                r.reanchor(board);
             }
         }
     }
@@ -1256,7 +1281,7 @@ impl Controller {
         }
         changed |= self.leave_lichess_board();
         if self.board.phase() == Phase::Connected && self.recognizer.is_none() {
-            self.recognizer = if self.screen == Screen::LocalPuzzle {
+            self.recognizer = if self.board_on_puzzle() {
                 self.puzzle_recognizer()
             } else {
                 Some(Recognizer::new(
@@ -1393,7 +1418,7 @@ impl Controller {
     fn follow_with_board(&mut self, cause: Cause) {
         // In a puzzle the recognizer and the lights belong to the puzzle; `puzzle_board_leave`
         // compares the board with the game again.
-        if self.screen == Screen::LocalPuzzle {
+        if self.board_on_puzzle() {
             return;
         }
         let BoardTarget { position, over, .. } = self.board_target();
@@ -1873,6 +1898,7 @@ impl Controller {
             Screen::Review => "review",
             Screen::Puzzles => "puzzles",
             Screen::LocalPuzzle => "localPuzzle",
+            Screen::Export => "export",
             Screen::Marks => "marks",
             Screen::Openings => "openings",
             Screen::Opening => "opening",
@@ -1942,6 +1968,7 @@ impl Controller {
                 map.insert(key.into(), value);
             }
         }
+        self.export_fields(map);
         self.analysis_fields(map);
         state
     }

@@ -206,6 +206,8 @@ licensed GPL-2.0-or-later and used here under GPL-3.0 (`LICENSE`). They were ren
 the SVG files in `public/piece/cburnett/` of <https://github.com/lichess-org/lila> at commit
 `63d3e5025b18497003f2590959d7f00e48ebbd89`; those files are in `assets/pieces/` of the repository
 named in `SOURCE`.
+The same pictures are drawn as vector paths (`backend/src/export/pieces.rs`, converted from those
+SVG files, and a test compares them) in the PDFs the app exports, under the same licence.
 
 ## Opening catalogue
 

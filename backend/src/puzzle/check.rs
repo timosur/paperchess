@@ -49,6 +49,11 @@ impl Solver {
         })
     }
 
+    /// The position the puzzle started from, as a FEN.
+    pub fn start_fen(&self) -> &str {
+        &self.fen
+    }
+
     /// The position as it stands.
     pub fn pos(&self) -> &Chess {
         &self.pos

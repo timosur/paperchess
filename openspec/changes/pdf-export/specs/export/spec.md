@@ -12,7 +12,7 @@ The app SHALL write a PDF of the current position, game, archived game or puzzle
 #### Scenario: A long game continues on more pages
 
 - **WHEN** a game of 200 half-moves is exported
-- **THEN** the move list takes a first page part plus a second page, every move appears once and in order, and every page has the footer `Paperchess · page N of M`
+- **THEN** the move list takes a part of the first page plus two more pages, every move appears once and in order, and every page has the footer `Paperchess · page N of M`
 
 #### Scenario: The position after a chosen move
 
@@ -78,7 +78,7 @@ The app SHALL build the file in memory, write it to a temporary file in `export/
 
 #### Scenario: Nothing is written to the library folder
 
-- **WHEN** any export runs, with the upload on or off
+- **WHEN** any export runs
 - **THEN** no file is created, changed or removed under `/home/root/.local/share/remarkable/` (a test with a data directory path check and a directory-watching fake root)
 
 ### Requirement: The user is told where the file is and how to import it
@@ -88,7 +88,7 @@ After a successful export the result area SHALL show the full path and, the firs
 #### Scenario: Success message
 
 - **WHEN** a game PDF is saved
-- **THEN** the result area shows `Saved: /home/root/.local/share/paperchess/export/game-2026-12-30-1412-stockfish-normal.pdf` and the import hint
+- **THEN** the result area shows `Saved: /home/root/.local/share/paperchess/export/game-2026-12-30-1412-stockfish-1800.pdf` and the import hint
 
 ### Requirement: Export is possible from the places the user finds a game
 
@@ -97,7 +97,7 @@ The export screen SHALL open from `Export` on the start menu and on the game-ove
 #### Scenario: From the start menu
 
 - **WHEN** a game exists and the user taps `Export` in the menu
-- **THEN** the export screen opens with the subject line `Game against Stockfish · Normal · Move 14` and the three buttons
+- **THEN** the export screen opens with the subject line `Game against Stockfish · 1800 · Move 14` and the three buttons
 
 #### Scenario: Back leaves everything as it was
 
