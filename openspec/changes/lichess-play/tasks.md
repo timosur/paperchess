@@ -247,7 +247,7 @@ order (their specs are the base of the added requirements here). Task numbers ar
 
 ## 10. README
 
-- [ ] 10.1 Update `README.md`: what is built (Lichess sign-in, casual or rated seeks, game with clocks, the board in
+- [x] 10.1 Update `README.md`: what is built (Lichess sign-in, casual or rated seeks, game with clocks, the board in
   Lichess), the first-time sign-in steps, the new files (`lichess-token`, `lichess.json`), the environment variable
   `PAPERCHESS_LICHESS_URL` (`http://127.0.0.1:<port>` only, tests), what is not built, the lock-out rule in one sentence, and the
   pointer to section 11 for the checks that need the tablet. Keep "The idea" as it is.
