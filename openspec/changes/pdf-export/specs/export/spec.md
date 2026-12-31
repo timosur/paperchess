@@ -78,7 +78,7 @@ The app SHALL build the file in memory, write it to a temporary file in `export/
 
 #### Scenario: Nothing is written to the library folder
 
-- **WHEN** any export runs, with the upload on or off
+- **WHEN** any export runs
 - **THEN** no file is created, changed or removed under `/home/root/.local/share/remarkable/` (a test with a data directory path check and a directory-watching fake root)
 
 ### Requirement: The user is told where the file is and how to import it
