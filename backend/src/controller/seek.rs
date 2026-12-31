@@ -110,8 +110,25 @@ impl Seek {
         }
     }
 
+    /// The seek is still running or being resolved: it, not the lock's limit, ends it.
+    pub fn owns_lock(&self) -> bool {
+        match self.step {
+            Step::Opening(_) | Step::Waiting { .. } | Step::Closing { .. } => true,
+            Step::Lost { .. } => !self.sign_in_again,
+            Step::Choosing | Step::Resumed => false,
+        }
+    }
+
     pub fn resumed(&mut self) {
         self.step = Step::Resumed;
+    }
+
+    /// The restart found the seek's game: the seek is over.
+    pub fn adopted(&mut self) {
+        self.step = Step::Choosing;
+        self.guard_until = None;
+        self.guard_pick = None;
+        self.pending = None;
     }
 
     /// The seek screen is entered.
@@ -235,6 +252,14 @@ impl Controller {
             }
             _ => {}
         }
+    }
+
+    pub(super) fn seek_owns_lock(&self) -> bool {
+        self.seek.owns_lock()
+    }
+
+    pub(super) fn seek_adopted(&mut self) {
+        self.seek.adopted();
     }
 
     /// `Back` from the choices: only while no seek request was sent (and none is waiting to be
@@ -856,7 +881,7 @@ impl Controller {
             _ => "choose",
         };
         let status = match self.seek.step {
-            Step::Resumed => texts::RESUMING.to_string(),
+            Step::Resumed => self.resume_text().to_string(),
             _ => self
                 .flow
                 .gate_text(now)

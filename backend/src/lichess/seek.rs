@@ -35,11 +35,7 @@ impl Control {
 
     /// The speed Lichess gives the game: Rapid below 1500 s of estimate, Classical from there.
     pub fn speed(&self) -> &'static str {
-        if self.estimate() >= 1500 {
-            "classical"
-        } else {
-            "rapid"
-        }
+        speed_of(self.time, self.increment)
     }
 
     pub fn find(key: &str) -> Option<&'static Control> {
@@ -53,6 +49,19 @@ impl Control {
             ("time".to_string(), self.time.to_string()),
             ("increment".to_string(), self.increment.to_string()),
         ]
+    }
+}
+
+/// The speed Lichess gives a game of `time` minutes and `increment` seconds.
+pub fn speed_of(time: u32, increment: u32) -> &'static str {
+    let estimate = time
+        .saturating_mul(60)
+        .saturating_add(increment.saturating_mul(40));
+    match estimate {
+        0..180 => "bullet",
+        180..480 => "blitz",
+        480..1500 => "rapid",
+        _ => "classical",
     }
 }
 

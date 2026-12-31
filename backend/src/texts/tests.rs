@@ -363,6 +363,15 @@ fn the_game_move_texts() {
 fn the_lock_texts() {
     assert_eq!(RESUMING, "Resuming your Lichess game…");
     assert_eq!(
+        RESUME_NO_CONNECTION,
+        "No connection to Lichess. Your game is still running. Trying again…"
+    );
+    assert_eq!(
+        SIGNIN_AGAIN_GAME,
+        "Sign in again to continue your Lichess game."
+    );
+    assert_eq!(GAME_NOT_RUNNING, "That Lichess game is no longer running.");
+    assert_eq!(
         offline_locked(30),
         "Offline play will be available again in about 30 min."
     );

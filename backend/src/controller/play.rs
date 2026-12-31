@@ -13,6 +13,7 @@ use shakmaty::san::SanPlus;
 use shakmaty::uci::UciMove;
 use shakmaty::{CastlingMode, Chess, Color, EnPassantMode, Move, Position};
 
+use super::resume::Candidate;
 use super::{Controller, Screen};
 use crate::lichess::client::{ApiPath, NetError, Reply};
 use crate::lichess::clock;
@@ -133,6 +134,12 @@ pub(super) struct Play {
     /// What the clock boxes show: white, black.
     clocks: [String; 2],
     time_up: bool,
+    /// The game was found again after a restart and has not shown its position yet.
+    resuming: bool,
+    /// A game that may be the seek of a `seeking` marker: its `gameFull` decides.
+    candidate: Option<Candidate>,
+    /// The lock ended while the game was on the screen: the text, and `Done`.
+    released: Option<&'static str>,
 }
 
 impl Play {
@@ -159,6 +166,9 @@ impl Play {
             slept_base: Duration::ZERO,
             clocks: [String::new(), String::new()],
             time_up: false,
+            resuming: false,
+            candidate: None,
+            released: None,
         }
     }
 
@@ -217,6 +227,7 @@ impl Play {
     /// Resign, abort and draws are allowed: a live game that is not over.
     fn can_act(&self) -> bool {
         self.active
+            && self.released.is_none()
             && self.error.is_none()
             && !self.unauthorized
             && self.game.as_ref().is_some_and(|g| !g.is_over())
@@ -225,6 +236,7 @@ impl Play {
     /// A move of the user is allowed now.
     fn can_move(&self) -> bool {
         self.active
+            && self.released.is_none()
             && self.connected
             && self.error.is_none()
             && !self.unauthorized
@@ -323,6 +335,29 @@ impl Controller {
         self.open_game_stream(id);
     }
 
+    /// The game of a marker was found again: it says so until its position is known.
+    pub(super) fn play_resuming(&mut self) {
+        self.play.resuming = true;
+    }
+
+    /// The stream opened is of a game that may be the seek's.
+    pub(super) fn play_candidate(&mut self, candidate: Candidate) {
+        self.play.candidate = Some(candidate);
+        self.play.resuming = true;
+    }
+
+    /// The candidate is the seek's game.
+    pub(super) fn play_adopted(&mut self) {
+        self.play.candidate = None;
+    }
+
+    /// The lock ended while the game was on the screen: the text takes the place of the status and
+    /// `Done` leaves.
+    pub(super) fn play_released(&mut self, text: &'static str) {
+        self.play.released = Some(text);
+        self.play.pending = None;
+    }
+
     /// The game screen shows a live game (a stream was started for it).
     pub(super) fn play_active(&self) -> bool {
         self.screen == Screen::Game && self.play.active
@@ -373,6 +408,12 @@ impl Controller {
         if full.id != self.play.id {
             return self.bad_message(now);
         }
+        // A game that is tried as the seek's: its clock says whether it is.
+        if let Some(candidate) = self.play.candidate {
+            if !self.adopt_candidate(candidate, full) {
+                return;
+            }
+        }
         // The name decides when it finds exactly one of the players; the `gameStart`'s side is the
         // hint for when it does not.
         let known = self
@@ -391,6 +432,7 @@ impl Controller {
         self.play.user = Some(user);
         match LiveGame::from_full(full, user, now) {
             Ok(game) => {
+                self.play.resuming = false;
                 self.play.offered = false;
                 self.play.answered = false;
                 if self.play.game.as_ref().map(LiveGame::plies) != Some(game.plies()) {
@@ -492,6 +534,10 @@ impl Controller {
 
     /// The game stream closed or failed.
     fn game_down(&mut self, error: Option<NetError>, now: Instant) {
+        // The game of the marker is not there: nothing runs.
+        if matches!(error, Some(NetError::Status(404))) && self.lock.is_some() {
+            return self.release_lock_with(Some(texts::GAME_NOT_RUNNING));
+        }
         self.play.opened_at = None;
         self.play.connected = false;
         self.play.failed_once = true;
@@ -864,7 +910,8 @@ impl Controller {
     pub(super) fn play_done(&mut self) {
         let over = self.play.game.as_ref().is_some_and(LiveGame::is_over);
         let unsupported = self.play.error == Some(LiveError::Unsupported);
-        if !self.play_active() || !(over || unsupported) {
+        let released = self.play.released.is_some();
+        if !self.play_active() || !(over || unsupported || released) {
             return;
         }
         if self.lock.is_some() {
@@ -989,6 +1036,9 @@ impl Controller {
         if let Some(text) = play.game.as_ref().and_then(LiveGame::result_text) {
             return text;
         }
+        if let Some(text) = play.released {
+            return text.to_string();
+        }
         if let Some(e) = play.error {
             return e.text().to_string();
         }
@@ -1028,6 +1078,7 @@ impl Controller {
         match play.game.as_ref() {
             Some(g) if play.pending.is_some() => texts::waiting_for(&g.opponent().name),
             Some(g) => g.status_line(),
+            None if play.resuming => texts::RESUMING.to_string(),
             None => String::new(),
         }
     }
@@ -1113,7 +1164,7 @@ impl Controller {
             return match play.error {
                 Some(error) => json!({
                     "info": self.play_status(),
-                    "canDone": error == LiveError::Unsupported,
+                    "canDone": play.released.is_some() || error == LiveError::Unsupported,
                 }),
                 None => Value::Null,
             };
@@ -1136,7 +1187,7 @@ impl Controller {
             "drawOffered": play.user_offered(),
             "opponentOffersDraw": act && play.opponent_offers(),
             "opponentGone": act && g.opponent_gone.is_some(),
-            "canDone": g.is_over() || play.error == Some(LiveError::Unsupported),
+            "canDone": g.is_over() || play.released.is_some() || play.error == Some(LiveError::Unsupported),
         })
     }
 }

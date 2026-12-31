@@ -122,6 +122,8 @@ impl Backend {
             .env_remove("PAPERCHESS_FAKE_BOARD")
             .env("PAPERCHESS_DATA_DIR", dir.0.join("data"))
             .env("PAPERCHESS_MOVETIME_MS", movetime_ms.to_string())
+            // Nothing listens there: no test reaches the real Lichess.
+            .env("PAPERCHESS_LICHESS_URL", "http://127.0.0.1:1")
             .stdin(Stdio::null());
         match kind {
             Kind::Fake => {
@@ -1047,6 +1049,13 @@ fn closing_the_app_during_a_lichess_game() {
             format!(
                 r#"{{"version":1,"phase":"game","gameId":"abcd1234","time":10,"increment":0,"rated":false,"startedAt":{now},"lockedFor":0,"seenAt":{now}}}"#
             ),
+        )
+        .unwrap();
+        // A token, so that the game is looked for (no token would open the sign-in screen).
+        paperchess::lichess::token::save(
+            &data,
+            &paperchess::lichess::client::Token::new("lip_abcdefghijklmnop").unwrap(),
+            now + 1_000_000,
         )
         .unwrap();
         let _ = std::fs::remove_file(dir.0.join("engine.pid"));

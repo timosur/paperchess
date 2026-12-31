@@ -1412,8 +1412,8 @@ fn a_lock_released_within_the_late_match_guard_keeps_the_event_stream() {
         rig.seek_requests() == 2
     });
     c.poll_lock(
-        Instant::now() + Duration::from_secs(31 * 60),
-        now_ms() + 31 * 60 * 1000,
+        Instant::now() + Duration::from_secs(40 * 60),
+        now_ms() + 40 * 60 * 1000,
     );
     until(&mut c, "the check", |_| {
         rig.fake.requests_for("/api/account/playing").len() == 1

@@ -108,6 +108,12 @@ impl Rig {
             "/api/account",
             Reply::json(r#"{"username":"tester"}"#),
         );
+        // The game of the marker, when a restart finds it: open and silent.
+        self.fake.on(
+            "GET",
+            &format!("/api/board/game/stream/{GAME}"),
+            Reply::lines(&[]).hold_open(),
+        );
     }
 
     fn marker(&self, m: &Marker) {
@@ -431,6 +437,7 @@ fn the_first_state_does_not_wait_for_the_check() {
 #[test]
 fn the_clock_is_behind_and_there_is_no_network() {
     let rig = Rig::new("behind");
+    rig.sign_in();
     // written "in the future": the wall clock is behind the marker, nothing counts
     let mut m = Marker::game(GAME, 10, 0, false, now() + 3 * 3600);
     m.locked_for = 100;
@@ -439,7 +446,10 @@ fn the_clock_is_behind_and_there_is_no_network() {
     std::thread::sleep(Duration::from_millis(200));
     c.poll_lock(Instant::now(), now_ms());
     assert!(c.lichess_mode());
-    assert_eq!(playing_requests(&rig), 0, "no check before the limit");
+    assert!(
+        playing_requests(&rig) <= 1,
+        "no deadline check before the limit: only the restart asks"
+    );
     let s = c.state();
     assert_eq!(s["screen"], "game");
     assert!(s["notice"]
@@ -454,6 +464,7 @@ fn the_clock_is_behind_and_there_is_no_network() {
 fn a_running_lichess_game_opens_before_the_menu() {
     let mut rig = Rig::new("opens");
     rig.pending_game();
+    rig.sign_in();
     rig.game_marker(0);
     let mut c = rig.start();
     let s = c.state();
@@ -651,6 +662,7 @@ fn the_engine_is_stopped_when_a_seek_starts() {
 fn the_engine_stays_off_after_a_restart_with_a_running_game() {
     let mut rig = Rig::new("restart");
     rig.pending_game();
+    rig.sign_in();
     rig.game_marker(0);
     let mut c = rig.start();
     std::thread::sleep(Duration::from_millis(500));
@@ -667,6 +679,7 @@ fn the_engine_stays_off_after_a_restart_with_a_running_game() {
 fn offline_commands_are_refused() {
     let mut rig = Rig::new("refused");
     rig.pending_game();
+    rig.sign_in();
     rig.game_marker(0);
     let mut c = rig.start();
     let fen = c.state()["fen"].clone();
@@ -692,6 +705,7 @@ fn offline_commands_are_refused() {
 fn opening_commands_are_refused() {
     let mut rig = Rig::new("refused-openings");
     rig.pending_game();
+    rig.sign_in();
     rig.game_marker(0);
     let mut c = rig.start();
     let fen = c.state()["fen"].clone();

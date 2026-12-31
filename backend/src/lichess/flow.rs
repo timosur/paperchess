@@ -390,6 +390,13 @@ impl Flow {
 
     /// `Cancel`: the listener closes and no file is written. Refused (false) while the code is
     /// being exchanged.
+    /// Replace the line under the title of the open sign-in (why it was opened).
+    pub fn set_sign_in_status(&mut self, text: &str) {
+        if let Some(s) = self.sign_in.as_mut() {
+            s.status = text.to_string();
+        }
+    }
+
     pub fn cancel_sign_in(&mut self) -> bool {
         if self.exchanging() {
             return false;

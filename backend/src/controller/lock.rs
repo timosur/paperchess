@@ -10,10 +10,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
+use super::resume::Resume;
 use super::{Controller, Screen};
 use crate::lichess::client::{ApiPath, NetError, Reply};
 use crate::lichess::marker::{self, LockClock, Marker, Phase};
 use crate::lichess::net::{Method, Priority, Request};
+use crate::lichess::wire::PlayingList;
 use crate::texts;
 
 /// How long a game that is still listed keeps the lock before the next look.
@@ -23,11 +25,15 @@ const RECHECK: Duration = Duration::from_secs(10 * 60);
 const PLAYING_PATH: &str = "/api/account/playing?nb=50";
 /// A list this long may have left the game out.
 const PLAYING_MAX: usize = 50;
+/// A seek keeps deciding about its own lock for this long past the limit.
+const SEEK_GRACE_SECS: u64 = 10 * 60;
 
 /// The deadline check on its way.
 pub(super) struct Check {
     pub id: u64,
     pub deadline: Instant,
+    /// The check of a restart (finds the game again) rather than the check at the limit.
+    pub resume: bool,
 }
 
 /// What the deadline check found.
@@ -53,6 +59,7 @@ pub(super) struct Lock {
     /// Restored from the marker at start: it ends only by the rules of design 9 and by
     /// `account/playing`, never by `seekBack`.
     pub resumed: bool,
+    pub resume: Resume,
 }
 
 impl Lock {
@@ -65,6 +72,7 @@ impl Lock {
             check: None,
             recheck: None,
             resumed: false,
+            resume: Resume::Idle,
         }
     }
 
@@ -87,6 +95,26 @@ pub fn wall_now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |d| {
         u64::try_from(d.as_millis()).unwrap_or(u64::MAX).max(1)
     })
+}
+
+/// Why the list of running games could not be read.
+pub(super) enum Failure {
+    /// `401`: the token is dead.
+    Unauthorized,
+    /// No answer, an error status, or a body that is not a list.
+    Other,
+}
+
+/// The list of running games, read leniently (the answer is untrusted).
+pub(super) fn playing(result: &Result<Reply, NetError>) -> Result<PlayingList, Failure> {
+    match result {
+        Err(NetError::Status(401)) => Err(Failure::Unauthorized),
+        Ok(r) if r.status == 401 => Err(Failure::Unauthorized),
+        Ok(r) if r.is_success() => {
+            crate::lichess::wire::account_playing(&r.body).map_err(|_| Failure::Other)
+        }
+        _ => Err(Failure::Other),
+    }
 }
 
 /// Is the marker's game in the list? The answer is untrusted: anything unexpected is "no".
@@ -158,6 +186,11 @@ impl Controller {
         self.lock = Some(lock);
         // The clock moved at start: the next write is due after another five minutes at most.
         self.poll_lock(now, wall_now_ms());
+        // The list of running games is asked for after the first state (the request is only
+        // queued here): the game is found again, or the lock ends by its own rules.
+        if self.lock.as_ref().is_some_and(|l| l.check.is_none()) {
+            self.resume_ask(now);
+        }
     }
 
     /// Count the lock time that passed (whole seconds of the monotonic clock, or more when the
@@ -227,13 +260,14 @@ impl Controller {
 
     /// One look at the lock, with the clocks as arguments (tests inject them): count the time,
     /// write the marker when due, start the deadline check at the limit, end a check that took
-    /// too long. `true` when what the screen shows changed.
+    /// too long, ask again after a restart that found no network. `true` when what the screen
+    /// shows changed.
     pub fn poll_lock(&mut self, mono: Instant, wall_ms: u64) -> bool {
         let timeout = self.settings.lichess.check_timeout;
         if self.lock.is_none() {
             return false;
         }
-        let mut changed = self.count_lock(mono, wall_ms);
+        let changed = self.count_lock(mono, wall_ms);
         let Some(lock) = self.lock.as_ref() else {
             return changed;
         };
@@ -245,21 +279,51 @@ impl Controller {
         };
         if let Some(check) = &lock.check {
             if mono >= check.deadline {
-                // No answer in time: it cannot be confirmed. A late answer is ignored by id.
-                self.release_lock();
+                if check.resume {
+                    // No answer in time: the list is asked for again later.
+                    if let Some(lock) = self.lock.as_mut() {
+                        lock.check = None;
+                    }
+                    self.resume_retry(mono);
+                } else {
+                    // No answer in time: it cannot be confirmed. A late answer is ignored by id.
+                    self.release_lock();
+                }
                 return true;
             }
             return changed;
         }
-        let due = lock.reached() && lock.recheck.is_none_or(|at| mono >= at);
+        // A seek that is still running owns its lock: the event stream may be about to report a
+        // match (a sleep longer than the limit is seen by `poll_seek`, which runs after this),
+        // and the seek's own rules end it. Only so long, though: the lock never outlives its
+        // limit by more than a grace.
+        let seek_decides =
+            self.seek_owns_lock() && lock.clock.locked_for < lock.limit() + SEEK_GRACE_SECS;
+        let due = lock.reached() && !seek_decides && lock.recheck.is_none_or(|at| mono >= at);
         if due {
-            changed |= self.start_check(mono, timeout);
+            return changed | self.start_check(mono, timeout);
+        }
+        if let Resume::Retry { at, .. } = lock.resume {
+            if mono >= at {
+                self.resume_ask(mono);
+            }
         }
         changed
     }
 
-    /// Ask `account/playing`. No token or no way to ask: the lock ends.
+    /// Ask `account/playing` for the deadline check. No token or no way to ask: the lock ends.
     fn start_check(&mut self, mono: Instant, timeout: Duration) -> bool {
+        if self.submit_check(mono, timeout, false) {
+            false
+        } else {
+            self.release_lock();
+            true
+        }
+    }
+
+    /// `GET /api/account/playing?nb=50`, tracked on the lock. `false` when no request could be
+    /// made (no token, no handle, a full queue).
+    pub(super) fn submit_check(&mut self, mono: Instant, timeout: Duration, resume: bool) -> bool {
         let token = self.flow.token().cloned();
         let path = ApiPath::new(PLAYING_PATH).ok();
         let id = match (token, path) {
@@ -276,63 +340,102 @@ impl Controller {
             },
             _ => None,
         };
-        match id {
-            Some(id) => {
-                if let Some(lock) = self.lock.as_mut() {
-                    lock.recheck = None;
-                    lock.check = Some(Check {
-                        id,
-                        deadline: mono + timeout,
-                    });
-                }
-                false
-            }
-            None => {
-                self.release_lock();
-                true
-            }
+        let Some(id) = id else {
+            return false;
+        };
+        if let Some(lock) = self.lock.as_mut() {
+            lock.recheck = None;
+            lock.check = Some(Check {
+                id,
+                deadline: mono + timeout,
+                resume,
+            });
         }
+        true
     }
 
-    /// The deadline check's answer.
+    /// The deadline check's, or the restart's, answer.
     pub(super) fn finish_check(&mut self, result: &Result<Reply, NetError>) {
         let Some(lock) = self.lock.as_mut() else {
             return;
         };
-        lock.check = None;
-        let game = lock.marker.game_id.as_deref();
+        let resume = lock.check.take().is_some_and(|c| c.resume);
+        let game = lock.marker.game_id.clone();
         let phase = lock.marker.phase;
-        // A seek that is still open is adopted in section 6; here it ends with its lock.
         let capped = lock.clock.locked_for >= marker::MAX_LOCK_SECS;
-        match (classify(result, game), phase) {
-            // A full list without the game keeps the lock only until the 6 h cap.
-            (Outcome::Unconfirmed, Phase::Game) if capped => self.release_lock(),
-            (Outcome::Listed | Outcome::Unconfirmed, Phase::Game) => {
-                lock.recheck = Some(Instant::now() + RECHECK);
-                self.net_changed = true;
+        let list = playing(result);
+        if resume {
+            match &list {
+                Err(Failure::Unauthorized) => return self.resume_sign_in(),
+                Err(Failure::Other) => return self.resume_retry(Instant::now()),
+                Ok(_) => lock.resume = Resume::Idle,
             }
-            _ => self.release_lock(),
         }
+        match phase {
+            Phase::Game => {
+                let colour = list.as_ref().ok().and_then(|l| {
+                    l.games
+                        .iter()
+                        .find(|g| Some(g.id.as_str()) == game.as_deref())
+                        .and_then(|g| g.colour)
+                });
+                let id = game.clone().unwrap_or_default();
+                match classify(result, game.as_deref()) {
+                    // A full list without the game keeps the lock only until the 6 h cap.
+                    Outcome::Unconfirmed if capped => self.release_lock(),
+                    Outcome::Listed | Outcome::Unconfirmed => {
+                        if !resume {
+                            if let Some(lock) = self.lock.as_mut() {
+                                lock.recheck = Some(Instant::now() + RECHECK);
+                            }
+                        }
+                        self.resume_game(&id, colour);
+                    }
+                    // A restart that got an answer: the game may have ended while the app was
+                    // closed. Its stream tells (the result, `404`, or a game that runs).
+                    Outcome::Released if resume => self.resume_game(&id, None),
+                    Outcome::Released => self.release_lock(),
+                }
+            }
+            Phase::Seeking => match list {
+                Ok(list) => self.resume_seek(&list),
+                Err(_) => self.release_lock(),
+            },
+        }
+        self.net_changed = true;
     }
 
     /// The lock ends: the marker goes, the start menu shows what happened, and the engine is
     /// asked for the offline reply that was waiting.
     pub(super) fn release_lock(&mut self) {
+        self.release_lock_with(None);
+    }
+
+    /// [`Controller::release_lock`] with the text of the reason, when it is not the usual one.
+    pub(super) fn release_lock_with(&mut self, text: Option<&'static str>) {
         let Some(lock) = self.lock.take() else {
             return;
         };
         if let Err(e) = marker::delete(&self.settings.data_dir) {
             eprintln!("paperchess: deleting lichess.json failed: {}", e.kind());
         }
+        self.sign_in_from_seek = false;
+        self.sign_in_from_game = false;
+        // A game on the screen stays there with the text and `Done`: the user sees why.
+        if lock.marker.phase == Phase::Game && self.play_active() && self.screen == Screen::Game {
+            self.stop_streams_after_lock();
+            self.play_released(text.unwrap_or(texts::GAME_MUST_HAVE_ENDED));
+            self.net_changed = true;
+            return;
+        }
         self.seek_abandon();
         self.play.reset();
         self.stop_streams_after_lock();
-        self.lock_ended = Some(match lock.marker.phase {
+        self.lock_ended = Some(text.unwrap_or(match lock.marker.phase {
             Phase::Game => texts::GAME_MUST_HAVE_ENDED,
             Phase::Seeking => texts::SEEK_ENDED,
-        });
+        }));
         // A sign-in that is open goes on: it ends at the Lichess menu, not at the seek screen.
-        self.sign_in_from_seek = false;
         if self.screen != Screen::SignIn {
             self.screen = Screen::Menu;
         }

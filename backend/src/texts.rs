@@ -309,6 +309,13 @@ pub fn signed_in_as(name: &str) -> String {
 
 /// The status of a game screen opened by a marker at start.
 pub const RESUMING: &str = "Resuming your Lichess game…";
+/// The status while the list of running games cannot be fetched at start.
+pub const RESUME_NO_CONNECTION: &str =
+    "No connection to Lichess. Your game is still running. Trying again…";
+/// The sign-in screen when the token is gone or dead at start.
+pub const SIGNIN_AGAIN_GAME: &str = "Sign in again to continue your Lichess game.";
+/// The stored game is unknown to Lichess (`404`).
+pub const GAME_NOT_RUNNING: &str = "That Lichess game is no longer running.";
 /// The notice while a marker locks offline play (minutes left, rounded up to 10).
 pub fn offline_locked(minutes: u64) -> String {
     format!("Offline play will be available again in about {minutes} min.")

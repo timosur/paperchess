@@ -46,6 +46,7 @@ use play::BoardTarget;
 mod analysis;
 mod lock;
 mod play;
+mod resume;
 mod seek;
 #[cfg(test)]
 mod tests;
@@ -248,6 +249,8 @@ pub struct Controller {
     seek: seek::Seek,
     /// The sign-in screen was opened from the seek screen (`Sign in again`) and returns there.
     sign_in_from_seek: bool,
+    /// The sign-in screen was opened for a locked game that waits for a new token.
+    sign_in_from_game: bool,
     /// The offline game changed or its last save failed: the next save has to write it.
     dirty: bool,
     /// The Lichess game of the game screen (`controller/play.rs`).
@@ -351,6 +354,7 @@ impl Controller {
             lock: None,
             seek: seek::Seek::new(),
             sign_in_from_seek: false,
+            sign_in_from_game: false,
             dirty,
             play: play::Play::new(),
         };
@@ -1225,6 +1229,15 @@ impl Controller {
         let from_seek =
             self.screen == Screen::Seek && self.seek.sign_in_again() && !self.flow.is_signed_in();
         let again = self.screen == Screen::SignIn && self.flow.sign_in_failed();
+        let from_game = matches!(self.screen, Screen::Game | Screen::Seek)
+            && self
+                .lock
+                .as_ref()
+                .is_some_and(|l| l.resume == resume::Resume::SignIn)
+            && !self.flow.is_signed_in();
+        if from_game {
+            return self.open_resume_sign_in();
+        }
         if !(from_menu || from_seek || again) {
             return;
         }
@@ -1245,12 +1258,19 @@ impl Controller {
     /// `Cancel` on the sign-in screen (refused while the code is being exchanged).
     fn sign_in_cancel(&mut self) {
         if self.screen == Screen::SignIn && self.flow.cancel_sign_in() {
-            self.screen = self.sign_in_return();
+            self.screen = if self.sign_in_from_game {
+                self.resume_sign_in_cancelled()
+            } else {
+                self.sign_in_return()
+            };
         }
     }
 
     /// Where a sign-in that ended returns to: the Lichess menu, or the seek screen it came from.
     fn sign_in_return(&mut self) -> Screen {
+        if self.sign_in_from_game {
+            return self.resume_signed_in();
+        }
         if std::mem::take(&mut self.sign_in_from_seek) && self.return_to_seek() {
             Screen::Seek
         } else {
@@ -1415,9 +1435,14 @@ impl Controller {
             }
         }
         let now = Instant::now();
-        for due in [self.lock_due(now), self.seek_due(), self.play_due(now)]
-            .into_iter()
-            .flatten()
+        for due in [
+            self.lock_due(now),
+            self.resume_due(now),
+            self.seek_due(),
+            self.play_due(now),
+        ]
+        .into_iter()
+        .flatten()
         {
             wait = wait.min(due);
         }
@@ -1431,7 +1456,7 @@ impl Controller {
 
     fn status_str(&self) -> Cow<'static, str> {
         if self.lock.is_some() {
-            return Borrowed(texts::RESUMING);
+            return Borrowed(self.resume_text());
         }
         if let Some(ply) = self.look {
             return Owned(texts::looking_at(ply, self.game.uci_moves().len()));
