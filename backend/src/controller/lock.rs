@@ -277,6 +277,7 @@ impl Controller {
         let Some(lock) = self.lock.as_ref() else {
             return changed;
         };
+        let phase = lock.marker.phase;
         if let Some(check) = &lock.check {
             if mono >= check.deadline {
                 if check.resume {
@@ -285,6 +286,13 @@ impl Controller {
                         lock.check = None;
                     }
                     self.resume_retry(mono);
+                } else if phase == Phase::Game && self.game_stream_runs() {
+                    // No answer in time, but the game stream is open and the game runs: the lock
+                    // stays and the check is made again (design 9). A late answer is ignored by id.
+                    if let Some(lock) = self.lock.as_mut() {
+                        lock.check = None;
+                        lock.recheck = Some(mono + RECHECK);
+                    }
                 } else {
                     // No answer in time: it cannot be confirmed. A late answer is ignored by id.
                     self.release_lock();

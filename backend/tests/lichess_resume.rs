@@ -963,6 +963,32 @@ fn a_failed_deadline_check_keeps_the_lock_while_the_game_stream_is_open() {
     c.shutdown();
 }
 
+#[test]
+fn a_deadline_check_with_no_answer_keeps_the_lock_while_the_game_stream_is_open() {
+    let mut rig = Rig::new("deadline-silent");
+    rig.check_timeout = Duration::from_millis(400);
+    let mut c = running_with(
+        &rig,
+        5 * 60,
+        Reply::json(&listing(vec![])).delay_head(Duration::from_secs(3)),
+    );
+    let at = Instant::now() + Duration::from_secs(81 * 60);
+    c.poll_lock(at, now_ms() + 81 * 60 * 1000);
+    until(&mut c, "the check", |_| rig.requests(PLAYING) == 2);
+    // No answer within the timeout.
+    c.poll_lock(
+        at + Duration::from_secs(1),
+        now_ms() + 81 * 60 * 1000 + 1000,
+    );
+    run_for(&mut c, 200);
+    assert!(c.lichess_mode(), "the lock stays");
+    assert!(rig.marker().is_some(), "the marker stays");
+    assert_eq!(c.state()["lichess"]["canDone"], false);
+    assert!(!c.engine_running());
+    assert!(!rig.pidfile().exists(), "the engine is not started");
+    c.shutdown();
+}
+
 // ---- `Sign in again` stays offered after `Cancel` (review F6, and F3 for a candidate) ----
 
 #[test]
