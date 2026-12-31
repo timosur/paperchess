@@ -408,3 +408,35 @@ pub fn theme_label(theme: crate::puzzle::model::Theme) -> &'static str {
 
 #[cfg(test)]
 mod tests;
+
+// ---- export (change `pdf-export`) ----
+
+/// The subject line of the export screen: `Game against Stockfish · 1800 · Move 14`.
+pub fn export_subject(strength: &str, plies: usize) -> String {
+    format!(
+        "Game against Stockfish · {strength} · Move {}",
+        plies / 2 + 1
+    )
+}
+
+/// The title of a position document: `Position after move 14` (the full move of the last ply),
+/// or `Start position` before the first move.
+pub fn export_position_title(plies: usize) -> String {
+    if plies == 0 {
+        START_POSITION.to_string()
+    } else {
+        format!("Position after move {}", plies.div_ceil(2))
+    }
+}
+
+/// The result area after a saved file.
+pub fn export_saved(path: &str) -> String {
+    format!("Saved: {path}")
+}
+
+/// How to read the file on the tablet, shown after the first export of a session.
+pub const EXPORT_HINT: &str = "To read it on the tablet: turn on the USB web interface in Settings, connect the cable, open http://10.11.99.1 on a computer and drop the file there.\nOr copy it from the folder above with a computer.";
+/// The file could not be written (a read-only folder, a full disk).
+pub const EXPORT_WRITE_FAILED: &str = "The file could not be written.";
+/// A saved game that cannot be drawn or written out (a move that is not legal in the list).
+pub const EXPORT_CANNOT: &str = "This game cannot be exported.";

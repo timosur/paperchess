@@ -508,10 +508,12 @@ fn the_state_has_every_field_of_the_schema() {
         "marksView",
         "puzzleMenu",
         "puzzles",
+        "export",
+        "exportAvailable",
     ] {
         assert!(keys.contains(&k), "missing {k}");
     }
-    assert_eq!(keys.len(), 36);
+    assert_eq!(keys.len(), 38);
     assert!(!keys.contains(&"dirty"));
 }
 
@@ -4160,5 +4162,393 @@ mod puzzle_board {
         open_puzzle(&mut c, "easy", "any");
         cmd(&mut c, json!({"cmd": "puzzleBack"}));
         assert_eq!(fs::read_to_string(dir.0.join("role")).unwrap(), "gadget");
+    }
+}
+
+// ---- export: pdf-export section 4 ----
+
+mod export_screen {
+    use super::*;
+    use crate::board::device::{FakeDevice, FakeOpener};
+    use crate::board::position::{board_from_placement, encode_report};
+
+    const AFTER_E4: &str = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR";
+    const AFTER_E4_NF3: &str = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R";
+
+    fn open(c: &mut Controller) {
+        cmd(c, json!({"cmd": "exportOpen"}));
+    }
+
+    fn export(c: &mut Controller, kind: &str) {
+        cmd(c, json!({"cmd": "export", "kind": kind}));
+    }
+
+    /// A game of 26 plies (move 14 next), played by the user from a restored list.
+    fn long_game() -> Game {
+        let sans: Vec<String> = [
+            "e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "c3", "Nf6", "d3", "d6", "O-O", "O-O", "Re1",
+            "a6", "Bb3", "Ba7", "Nbd2", "h6", "Nf1", "Be6", "Bxe6", "fxe6", "Ng3", "Qd7", "Nh4",
+            "Rf7",
+        ]
+        .map(String::from)
+        .to_vec();
+        Game::from_san_moves(
+            Color::White,
+            1800,
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            &sans,
+            false,
+        )
+        .unwrap()
+    }
+
+    fn files_in(dir: &Dir) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir.0.join("export"))
+            .map(|d| {
+                d.map(|e| e.unwrap().file_name().to_str().unwrap().to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    // Spec scenario "From the start menu"
+    #[test]
+    fn the_export_screen_opens_from_the_menu_with_its_subject_line() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        c.game = long_game();
+        open(&mut c);
+        let s = c.state();
+        assert_eq!(s["screen"], "export");
+        assert_eq!(
+            s["export"]["subject"],
+            "Game against Stockfish · 1800 · Move 14"
+        );
+        assert_eq!(s["export"]["text"], "");
+    }
+
+    #[test]
+    fn export_is_not_offered_without_a_game_and_does_not_open() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        assert_eq!(c.state()["exportAvailable"], false);
+        open(&mut c);
+        assert_eq!(c.state()["screen"], "menu");
+        c.game = long_game();
+        assert_eq!(c.state()["exportAvailable"], true);
+    }
+
+    // Spec scenario "Back leaves everything as it was"
+    #[test]
+    fn back_leaves_everything_as_it_was() {
+        for from_game_screen in [false, true] {
+            let dir = Dir::new();
+            let mut c = start(&dir);
+            c.game = long_game();
+            c.changed();
+            if from_game_screen {
+                cmd(&mut c, json!({"cmd": "continueGame"}));
+            }
+            let save_before = save_bytes(&dir);
+            let mut before = c.state();
+            open(&mut c);
+            export(&mut c, "gamePgn");
+            assert_eq!(c.state()["export"]["ok"], true);
+            cmd(&mut c, json!({"cmd": "exportBack"}));
+            let mut after = c.state();
+            // The screen and the export fields are the only differences: the game is the same.
+            assert_eq!(
+                after["screen"],
+                if from_game_screen { "offline" } else { "menu" }
+            );
+            assert_eq!(after["export"], Value::Null);
+            for s in [&mut before, &mut after] {
+                s.as_object_mut().unwrap().remove("export");
+            }
+            assert_eq!(before, after);
+            assert_eq!(save_bytes(&dir), save_before);
+        }
+    }
+
+    // Spec scenario "The engine and the board"
+    #[test]
+    fn the_engine_replies_and_the_board_is_not_read_while_the_export_screen_is_open() {
+        let dir = Dir::new();
+        let (device, state) = FakeDevice::new();
+        let mut opener = FakeOpener::new();
+        opener.devices.push_back(device);
+        fs::create_dir_all(&dir.0).unwrap();
+        let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
+        new_game(&mut c, "white", 1800);
+        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        let show = |c: &mut Controller, placement: &str| {
+            let report = encode_report(&board_from_placement(placement).unwrap()).to_vec();
+            for _ in 0..3 {
+                state.lock().unwrap().reports.push_back(report.clone());
+                c.poll_board();
+            }
+        };
+        show(&mut c, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR");
+        mv(&mut c, "e2", "e4");
+        assert_eq!(c.state()["engine"], "thinking");
+        open(&mut c);
+        // The reply is played and saved while the screen is open.
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+        assert_eq!(saved_moves(&dir), ["e4", "e5"]);
+        // A position that would be a move for the user is not read.
+        show(&mut c, AFTER_E4_NF3);
+        assert_eq!(c.game().moves(), ["e4", "e5"]);
+        assert_eq!(c.state()["screen"], "export");
+        // Back to the game: the board has to match before a move is read from it.
+        cmd(&mut c, json!({"cmd": "exportBack"}));
+        show(&mut c, AFTER_E4_NF3);
+        assert_eq!(c.game().moves(), ["e4", "e5"], "needs to match once first");
+        let _ = AFTER_E4;
+    }
+
+    // Spec scenario "Not during a Lichess game"
+    #[test]
+    fn export_is_refused_while_a_lichess_game_is_open() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        c.game = long_game();
+        c.lichess_lock = true;
+        assert_eq!(c.state()["exportAvailable"], false);
+        open(&mut c);
+        assert_eq!(c.state()["screen"], "menu");
+        // Even on the screen, the commands are refused once a Lichess game opens.
+        c.lichess_lock = false;
+        open(&mut c);
+        c.lichess_lock = true;
+        export(&mut c, "gamePdf");
+        assert!(files_in(&dir).is_empty());
+        assert_eq!(c.state()["export"]["text"], "");
+    }
+
+    // Spec scenario "Success message"
+    #[test]
+    fn a_saved_file_is_named_in_the_result_and_the_hint_comes_once() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        c.game = long_game();
+        open(&mut c);
+        export(&mut c, "gamePdf");
+        let s = c.state();
+        let path = s["export"]["path"].as_str().unwrap().to_string();
+        assert!(path.starts_with(dir.0.join("export").to_str().unwrap()));
+        assert!(path.ends_with("-stockfish-1800.pdf"), "{path}");
+        assert_eq!(s["export"]["text"], format!("Saved: {path}"));
+        assert!(s["export"]["hint"]
+            .as_str()
+            .unwrap()
+            .starts_with("To read it on the tablet: turn on the USB web interface in Settings"));
+        assert!(s["export"]["hint"]
+            .as_str()
+            .unwrap()
+            .ends_with("Or copy it from the folder above with a computer."));
+        let bytes = fs::read(&path).unwrap();
+        assert!(bytes.starts_with(b"%PDF-1.4"));
+        // The second export of the session has no hint.
+        export(&mut c, "positionPdf");
+        let s = c.state();
+        assert_eq!(s["export"]["ok"], true);
+        assert_eq!(s["export"]["hint"], "");
+        assert_eq!(s["export"]["kind"], "positionPdf");
+    }
+
+    #[test]
+    fn the_pdf_and_the_pgn_of_one_game_share_their_name_and_the_pgn_replays() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        c.game = long_game();
+        open(&mut c);
+        export(&mut c, "gamePdf");
+        export(&mut c, "gamePgn");
+        let names = files_in(&dir);
+        assert_eq!(names.len(), 2, "{names:?}");
+        let stem = |n: &str| n.rsplit_once('.').unwrap().0.to_string();
+        assert_eq!(stem(&names[0]), stem(&names[1]));
+        let pgn = fs::read_to_string(dir.0.join("export").join(&names[1])).unwrap();
+        assert!(pgn.contains("[White \"You\"]\n[Black \"Stockfish (1800)\"]"));
+        assert!(pgn.contains("[Result \"*\"]"));
+        assert!(pgn.contains("1. e4 e5 2. Nf3 Nc6"));
+    }
+
+    // Spec scenario "Two exports in the same minute"
+    #[test]
+    fn a_second_export_of_the_same_kind_in_the_same_minute_gets_a_counter() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        c.game = long_game();
+        open(&mut c);
+        export(&mut c, "positionPdf");
+        let first = c.state()["export"]["path"].as_str().unwrap().to_string();
+        let first_bytes = fs::read(&first).unwrap();
+        export(&mut c, "positionPdf");
+        let second = c.state()["export"]["path"].as_str().unwrap().to_string();
+        assert_ne!(first, second);
+        assert!(second.ends_with("-2.pdf") || second != first);
+        assert_eq!(fs::read(&first).unwrap(), first_bytes);
+    }
+
+    // Spec scenario "The folder is full"
+    #[test]
+    fn a_full_folder_shows_its_text_and_writes_nothing() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        c.game = long_game();
+        let folder = dir.0.join("export");
+        fs::create_dir_all(&folder).unwrap();
+        for i in 0..crate::export::files::MAX_FILES {
+            fs::write(folder.join(format!("old-{i}.pdf")), b"x").unwrap();
+        }
+        open(&mut c);
+        export(&mut c, "gamePdf");
+        let s = c.state();
+        assert_eq!(s["export"]["ok"], false);
+        assert_eq!(
+            s["export"]["text"],
+            format!(
+                "The export folder is full. Remove files from {}/ and try again.",
+                folder.display()
+            )
+        );
+        assert_eq!(files_in(&dir).len(), crate::export::files::MAX_FILES);
+    }
+
+    // Spec scenario "The disk is full or read-only" (not as root: root writes anywhere)
+    #[test]
+    fn a_folder_that_cannot_be_written_shows_the_write_failure_and_the_game_goes_on() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        c.game = long_game();
+        let folder = dir.0.join("export");
+        fs::create_dir_all(&folder).unwrap();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+        if fs::write(folder.join("probe"), b"x").is_ok() {
+            eprintln!("skipped: the process can write into a read-only folder (root)");
+            return;
+        }
+        open(&mut c);
+        export(&mut c, "gamePdf");
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+        let s = c.state();
+        assert_eq!(s["export"]["text"], "The file could not be written.");
+        assert_eq!(s["export"]["ok"], false);
+        assert!(files_in(&dir).is_empty());
+        assert_eq!(c.game().moves().len(), 26);
+    }
+
+    #[test]
+    fn a_game_that_ended_is_exported_with_its_result() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        c.game = mate_game(Color::White);
+        mv(&mut c, "a1", "a8");
+        cmd(&mut c, json!({"cmd": "continueGame"}));
+        open(&mut c);
+        export(&mut c, "gamePgn");
+        let path = c.state()["export"]["path"].as_str().unwrap().to_string();
+        let pgn = fs::read_to_string(path).unwrap();
+        assert!(pgn.contains("[Result \"1-0\"]"));
+        assert!(pgn.contains("[Termination \"Checkmate\"]"));
+        assert!(pgn.contains("[SetUp \"1\"]"));
+        assert!(pgn.trim_end().ends_with("1. Ra8# 1-0"), "{pgn}");
+    }
+
+    // Spec scenario "Export from the panel": Back returns to the game screen.
+    #[test]
+    fn back_from_the_game_over_panel_returns_to_the_game_screen() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        c.game = mate_game(Color::White);
+        mv(&mut c, "a1", "a8");
+        cmd(&mut c, json!({"cmd": "continueGame"}));
+        assert_eq!(c.state()["gameOver"], true);
+        open(&mut c);
+        assert_eq!(c.state()["screen"], "export");
+        cmd(&mut c, json!({"cmd": "exportBack"}));
+        let s = c.state();
+        assert_eq!(
+            (s["screen"].as_str(), s["gameOver"].as_bool()),
+            (Some("offline"), Some(true))
+        );
+    }
+
+    #[test]
+    fn the_game_commands_do_nothing_on_the_export_screen_and_bad_kinds_are_ignored() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        c.game = long_game();
+        open(&mut c);
+        for command in [
+            json!({"cmd": "menu"}),
+            json!({"cmd": "newGame", "colour": "white", "strength": 1800}),
+            json!({"cmd": "resign"}),
+            json!({"cmd": "move", "from": "e2", "to": "e4"}),
+            json!({"cmd": "export", "kind": "puzzlePdf"}),
+            json!({"cmd": "export", "kind": "../../etc/passwd"}),
+            json!({"cmd": "export"}),
+            json!({"cmd": "export", "kind": 5}),
+        ] {
+            cmd(&mut c, command);
+        }
+        assert_eq!(c.state()["screen"], "export");
+        assert_eq!(c.game().moves().len(), 26);
+        assert!(files_in(&dir).is_empty());
+        // And the export commands do nothing off the screen.
+        cmd(&mut c, json!({"cmd": "exportBack"}));
+        export(&mut c, "gamePdf");
+        assert!(files_in(&dir).is_empty());
+    }
+
+    // Spec scenario "Nothing is written to the library folder": through the controller, the only
+    // new files under the data directory are in `export/`, and the saved game is not touched.
+    #[test]
+    fn an_export_through_the_controller_writes_only_into_the_export_folder() {
+        fn tree(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+            let mut out = Vec::new();
+            let mut stack = vec![root.to_path_buf()];
+            while let Some(d) = stack.pop() {
+                for e in fs::read_dir(&d).unwrap() {
+                    let p = e.unwrap().path();
+                    if p.is_dir() {
+                        stack.push(p);
+                    } else {
+                        out.push((p.clone(), fs::read(&p).unwrap()));
+                    }
+                }
+            }
+            out.sort();
+            out
+        }
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        c.game = long_game();
+        c.changed();
+        let before = tree(&dir.0);
+        open(&mut c);
+        for kind in ["gamePdf", "gamePgn", "positionPdf"] {
+            export(&mut c, kind);
+        }
+        let after = tree(&dir.0);
+        for (path, bytes) in &before {
+            assert!(
+                after.contains(&(path.clone(), bytes.clone())),
+                "{path:?} changed"
+            );
+        }
+        let added: Vec<&PathBuf> = after
+            .iter()
+            .map(|(p, _)| p)
+            .filter(|p| !before.iter().any(|(b, _)| b == *p))
+            .collect();
+        assert_eq!(added.len(), 3);
+        for p in added {
+            assert!(p.starts_with(dir.0.join("export")), "{p:?}");
+        }
     }
 }

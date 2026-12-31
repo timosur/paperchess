@@ -125,7 +125,7 @@ pub fn stem(kind: Kind, slug: &str, now: SystemTime) -> String {
 }
 
 /// UTC date and time of `now`, by hand (no clock crate): year, month, day, hour, minute.
-pub(super) fn utc(now: SystemTime) -> (i64, u32, u32, u32, u32) {
+pub fn utc(now: SystemTime) -> (i64, u32, u32, u32, u32) {
     let secs = now
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -176,7 +176,7 @@ pub fn export(
     remove_leftover_tmp(&dir);
     if count_files(&dir)? >= MAX_FILES {
         return Err(Error::Full(format!(
-            "The export folder is full. Remove files from {} and try again.",
+            "The export folder is full. Remove files from {}/ and try again.",
             dir.display()
         )));
     }
@@ -242,7 +242,7 @@ fn unique(dir: &Path, stem: &str, ext: Ext) -> Result<PathBuf, Error> {
         }
     }
     Err(Error::Full(format!(
-        "The export folder is full. Remove files from {} and try again.",
+        "The export folder is full. Remove files from {}/ and try again.",
         dir.display()
     )))
 }

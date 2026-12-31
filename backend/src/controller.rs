@@ -41,6 +41,7 @@ use crate::texts;
 use crate::usb_role::UsbRole;
 
 mod analysis;
+mod export;
 #[cfg(test)]
 mod tests;
 
@@ -161,6 +162,8 @@ enum Screen {
     Puzzles,
     /// A puzzle being solved.
     LocalPuzzle,
+    /// The export of the game or its position (`pdf-export`).
+    Export,
 }
 
 pub struct Controller {
@@ -219,6 +222,8 @@ pub struct Controller {
     lichess_lock: bool,
     /// The opening catalogue (screens `Openings` and `Opening`).
     catalogue: crate::openings::Catalogue,
+    /// The export screen: where it was opened from, the result shown, the session's hint.
+    export: export::ExportState,
 }
 
 /// The rows of one page of `Recent games`.
@@ -311,6 +316,7 @@ impl Controller {
             #[cfg(test)]
             lichess_lock: false,
             catalogue: Default::default(),
+            export: Default::default(),
         };
         archive::remove_leftovers(&c.settings.data_dir);
         c.recent = archive::list(&c.settings.data_dir);
@@ -507,6 +513,11 @@ impl Controller {
             eprintln!("paperchess: ignored {:?} outside the game", short(cmd));
             return;
         }
+        // The export screen takes its own commands and nothing of the game.
+        if self.screen == Screen::Export && !matches!(cmd, "state" | "export" | "exportBack") {
+            eprintln!("paperchess: ignored {:?} on the export screen", short(cmd));
+            return;
+        }
         // The puzzle screens take their own commands; the puzzle commands work nowhere else.
         let puzzle_cmd = matches!(
             cmd,
@@ -561,6 +572,9 @@ impl Controller {
                 self.puzzle_move(text("from"), text("to"), text("promotion"))
             }
             "move" => self.user_move(text("from"), text("to"), text("promotion")),
+            "exportOpen" => self.export_open(),
+            "export" => self.export_run(text("kind")),
+            "exportBack" => self.export_back(),
             "puzzles" => self.open_puzzles(),
             "puzzleChoose" => self.puzzle_choose(&command),
             "puzzleStart" | "puzzleNext" => {
@@ -935,7 +949,8 @@ impl Controller {
             | Screen::Openings
             | Screen::Opening
             | Screen::Puzzles
-            | Screen::LocalPuzzle => return,
+            | Screen::LocalPuzzle
+            | Screen::Export => return,
         }
         self.leave_review();
         self.recent_page = self.recent_page.clamp(1, self.recent_pages());
@@ -1468,6 +1483,7 @@ impl Controller {
             Screen::Review => "review",
             Screen::Puzzles => "puzzles",
             Screen::LocalPuzzle => "localPuzzle",
+            Screen::Export => "export",
             Screen::Marks => "marks",
             Screen::Openings => "openings",
             Screen::Opening => "opening",
@@ -1519,6 +1535,7 @@ impl Controller {
                 map.insert(key.into(), value);
             }
         }
+        self.export_fields(map);
         self.analysis_fields(map);
         state
     }
