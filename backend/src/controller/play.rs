@@ -1084,7 +1084,15 @@ impl Controller {
     pub(super) fn play_lichess_state(&self) -> Value {
         let play = &self.play;
         let Some(g) = play.game.as_ref() else {
-            return Value::Null;
+            // No game yet, or one the app cannot play: the frontend still has to learn that `Done`
+            // leaves it.
+            return match play.error {
+                Some(error) => json!({
+                    "info": self.play_status(),
+                    "canDone": error == LiveError::Unsupported,
+                }),
+                None => Value::Null,
+            };
         };
         let running = (!g.is_over() && g.plies() >= 2).then(|| g.turn());
         let act = play.can_act();

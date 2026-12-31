@@ -343,7 +343,6 @@ impl Controller {
             recent_notice: None,
             review: None,
             analysis: analysis::Session::default(),
-            #[cfg(test)]
             catalogue: Default::default(),
             net: None,
             nets_created: 0,

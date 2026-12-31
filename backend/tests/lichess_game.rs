@@ -1562,9 +1562,20 @@ fn a_game_that_is_not_over_keeps_its_marker_whatever_the_stream_does() {
     assert!(c.lichess_mode());
 }
 
+/// The offline engine starts again after the lock: it is started for the game that begins.
+fn until_offline_engine(c: &mut Controller) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while !c.engine_running() {
+        assert!(Instant::now() < end, "the engine did not start");
+        std::thread::sleep(Duration::from_millis(10));
+        turn(c);
+    }
+}
+
 #[test]
 fn done_on_a_game_the_app_cannot_play_deletes_the_marker() {
-    let rig = Rig::new("done-unsupported");
+    let mut rig = Rig::new("done-unsupported");
+    rig.engine = true;
     let mut c = in_game(&rig);
     let mut line = full("", 600_000, 600_000);
     line["variant"] = json!({"key":"chess960","name":"Chess960"});
