@@ -1083,6 +1083,13 @@ fn after_cancel_on_the_sign_in_of_a_locked_game_sign_in_again_is_offered() {
     let s = c.state();
     assert_eq!(s["screen"], "game");
     assert_eq!(s["lichess"]["signInAgain"], true);
+    // game-screen-players: the bars of a locked game name no engine and show no offline captures.
+    for side in ["white", "black"] {
+        assert_eq!(s["players"][side]["kind"], "person", "{s}");
+        assert_ne!(s["players"][side]["name"], "Stockfish", "{s}");
+        assert_eq!(s["players"][side]["rating"], "", "{s}");
+        assert_eq!(s["players"][side]["captured"], "", "{s}");
+    }
     send(&mut c, json!({"cmd":"signIn"}));
     assert_eq!(c.state()["screen"], "signIn");
     assert!(rig.marker().is_some());

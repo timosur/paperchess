@@ -1321,13 +1321,7 @@ impl Controller {
     fn play_players(&self) -> Value {
         let play = &self.play;
         let Some(g) = play.game.as_ref() else {
-            let none = crate::material::Material::default();
-            let one =
-                |name: &str, c: Color| super::player_json(name, "person", "", &none, c, "", false);
-            return json!({
-                "white": one(wire::OPPONENT, Color::White),
-                "black": one(texts::YOU, Color::Black),
-            });
+            return no_game_players();
         };
         let material = g.material(play.pending.as_ref().map(|p| p.mv));
         let running = (!g.is_over() && g.plies() >= 2).then(|| g.turn());
@@ -1430,6 +1424,17 @@ pub(super) struct BoardTarget {
     pub position: Chess,
     pub user_may_move: bool,
     pub over: bool,
+}
+
+/// The `players` of the Lichess game screen while no game is shown on it (none yet, or a locked
+/// game that waits for its stream or a new sign-in): `Opponent` and `You`, nothing captured.
+pub(super) fn no_game_players() -> Value {
+    let none = crate::material::Material::default();
+    let one = |name: &str, c: Color| super::player_json(name, "person", "", &none, c, "", false);
+    json!({
+        "white": one(wire::OPPONENT, Color::White),
+        "black": one(texts::YOU, Color::Black),
+    })
 }
 
 #[cfg(test)]

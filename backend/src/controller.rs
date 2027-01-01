@@ -1908,6 +1908,10 @@ impl Controller {
             for (key, value) in self.play_fields() {
                 map.insert(key.into(), value);
             }
+        } else if self.screen == Screen::Game {
+            // A locked Lichess game before its stream (`Screen::Game` is only the Lichess game
+            // screen; the offline game is `Screen::Offline`): not the offline game's players.
+            map.insert("players".into(), play::no_game_players());
         }
         for (key, value) in self.catalogue.state(self.screen == Screen::Openings) {
             map.insert(key.into(), value);
