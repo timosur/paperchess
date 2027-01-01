@@ -13,7 +13,7 @@ The analysis of an archived game (`game-analysis`) marks the user's mistakes and
 7. **Accuracy in % per player**, worked out from the public description of Lichess's accuracy. No code of lila or of `pengster02/remarkable-lichess` is read or copied. It is labelled approximate.
 8. **A variation can be stepped through on the board** with `Previous` / `Next`, and `Game` (and `Back`) lead back to the game.
 9. **Explore**: the user plays own moves from the position shown, and Stockfish evaluates each position. Offline only, never while a Lichess game, seek or puzzle is open. Explore is a temporary branch: the saved game, the archive and the analysis file never change because of it.
-10. **Opening detection**: the name and ECO code of the opening, and the move where the game leaves the book, from a compiled table of the Lichess `chess-openings` dataset (CC0) beside the existing catalogue.
+10. **Opening detection**: the name (with ECO code) of the longest line of the existing opening library (the 24 openings of `opening-library`) that the game follows, transpositions included, and the move where the game leaves that line. A game that follows no library opening, or follows several equally far, reads `Opening not in the library`.
 
 The viewer gets its own layout (design decision 1): it keeps the 148 px header of `menu-navigation` with Back, the `Previous` / `Next` buttons and two rows of buttons; it drops the player bars of `game-screen-players` and its board is 960 px, not 1280.
 
@@ -42,24 +42,28 @@ None.
 
 ## Impact
 
-- Backend: `analysis/` (`accuracy.rs`, new; `store.rs`: `alt`, version 2, limits; `marks.rs`: opponent classes; `run.rs`, the pass with two lines via the existing `Engine::analyse_lines`; `uci.rs` already reads them), `controller/analysis.rs` (the pass with two lines, fill-in search, debounce, explore branch, new commands and state fields), `openings.rs` or a new `eco.rs` with `data/eco.tsv`, `export/board.rs` (arrow styles, dashes, L) and `export/pdf.rs` (dash operator).
+- Backend: `analysis/` (`accuracy.rs`, new; `store.rs`: `alt`, version 2, limits; `marks.rs`: opponent classes; `run.rs`, the pass with two lines via the existing `Engine::analyse_lines`; `uci.rs` already reads them), `controller/analysis.rs` (the pass with two lines, fill-in search, debounce, explore branch, new commands and state fields), `openings.rs` (`detect`, from the existing library), `export/board.rs` (arrow styles, dashes, L) and `export/pdf.rs` (dash operator).
 - Frontend: `GameScreen.qml` (viewer layout), new `EvalBar.qml`, `ReviewMoveList.qml`, `LinesPanel.qml`, `EvalGraph.qml`, `StatsRows.qml`, `ArrowLayer.qml` (styles, L, legend), `State.js` (sanitising), `Texts.js`, `Board.js` (dirty regions); pieces drawn again for 120 px squares.
-- Data: `backend/data/eco.tsv` (from `lichess-org/chess-openings`, CC0) and a note in the README's credits.
 - Tests: Rust for accuracy, classes, the two-line pass, the stored `alt`, limits, explore, the guard and the PDF arrows; QML for every region.
 
 ## Order relative to other changes
 
 Build after `menu-navigation` (header, Back, `Previous` / `Next`), `game-screen-players` (`ScreenButton` icons) and `lichess-game-archive` (Lichess games in the archive). Task 1.1 reconciles the layout numbers and the words (`Back`, `Previous`, `Next`) with what is built. `menu-navigation`'s rule "modes are left before the screen" (its decision 3) gets two more modes from here (variation, explore); task 1.1 adds them to its `parent_of` table.
 
+## Decisions (board, 2027-01-01)
+
+The board member accepted every recommendation, with one change to the first.
+
+1. **Opening detection uses only the 24 openings of the existing library:** no `eco.tsv`, no download, no network approval; a game that follows no library opening (or several equally far) reads `Opening not in the library` (`design.md` decision 9).
+2. **Move-list rows are 66 px** (10 visible, cells 150 px wide); `Previous` / `Next` are the precise way; 88 px rows (6 visible) only if the manual check 9.2 shows too many wrong taps.
+3. **Accuracy constants:** the public Lichess page is read first (task 1.3) and the constants in `design.md` decision 5 are corrected to it; the label stays `≈`.
+4. **Explore and the fill-in search are inactive while the full-game pass runs** (notice `Lines are shown when the analysis has finished or is stopped.`); stored lines of finished positions are shown.
+5. **The PDF mistake pages keep the user's mistakes only;** the opponent's marks are not printed.
+6. **The result file is version 2 only when it holds at least one `alt`;** versions 1 and 2 are read; a downgraded app ignores a version-2 file and analyses again.
+7. **The graph and the bar use the win probability of White** (0–100 %), not centipawns.
+8. **The full-game pass searches two lines per position** (`MultiPV 2`) and stores the second line as `alt`; on-demand search is only a fill-in (`design.md` decision 6); fall back to on-demand for every position only if the tablet shows the pass is too slow.
+9. **Two variations per position, not three** (earlier board decision, 2027-01-01).
+
 ## Open questions
 
-Each has a recommendation; none blocks planning.
-
-1. **Source and size of the opening table.** The catalogue has 24 lines, too few to name most games. Recommendation: compile the ECO table of `lichess-org/chess-openings` (CC0, about 3,500 lines; about 150 KB as TSV), as the catalogue's own data was taken, keep the catalogue for the Openings screen, and do not add a crate. Needs network access to raw.githubusercontent.com once (task 1.2, by approval).
-2. **Row height of the move list.** 66 px rows (10 visible) are below the 100 px touch rule of `game-screen`. Recommendation: keep 66 px with cells 150 px wide, because `Previous` / `Next` (120 px high) are the precise way and the list is for jumping; decide after the manual check (task 9.2). Fallback: 88 px rows, 6 visible.
-3. **Constants of the accuracy formula.** The win-probability curve is already in the app. The per-move curve and the game-average details are taken from Lichess's public page (lichess.org/page/accuracy), which could not be fetched here. Recommendation: task 1.3 reads the page first and the constants in `design.md` are corrected to it; if the page lacks a detail (window size, weights), use the description and say "approximate" (already in the label).
-4. **Explore while the full-game pass runs.** Two searches cannot share the engine. Recommendation: `Explore` and the fill-in are inactive while the pass runs (notice `Lines are shown when the analysis has finished or is stopped.`); lines of finished positions are shown; the user can tap `Stop`.
-5. **Should the opponent's marks appear in the PDF pages?** Recommendation: no (out of scope); the pages keep the user's mistakes only.
-6. **Version of the result file.** Recommendation: write version 2 only when a file holds at least one `alt`; read 1 and 2; a downgraded app ignores a version-2 file and analyses again (its own rule for an unknown version). Alternative: a separate `analysis/<id>.lines.json`, which keeps version 1 files unchanged and never makes an old app ignore anything, but needs a second file in the clean-up and the limits. Recommendation stays version 2 (one file, one atomic write) unless the board member prefers to keep downgrades safe.
-7. **Graph scale.** Recommendation: the graph shows win probability of White (0–100 %), not centipawns, so that one huge swing does not flatten the rest; the bar uses the same scale.
-8. **Two lines in the pass: time and size.** Recommendation (board decision: two variations): run the whole pass with `MultiPV 2`, about 1.3–2 × the engine time per position (bounded by the unchanged 2 s cap) and about +85 bytes per position in the file (both unverified, measured in task 9.3). Fall back to on-demand for every position only if the tablet shows the pass is too slow (`design.md` decision 6).
+None. Every question of the first plan is decided above; what only the tablet can answer (row height, speed, legibility of the grey dashes, accuracy against Lichess) is in the manual section of `tasks.md`.

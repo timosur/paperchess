@@ -7,7 +7,7 @@ Observed in the repository at `origin/main` (41fccc9, 2027-01-01):
 - `win_percent`, the three thresholds and `classify_move` are in `analysis/score.rs`; they are symmetric, but the controller classifies only the user's moves.
 - The viewer is `GameScreen.qml` in archive mode; the arrows are drawn by `ArrowLayer.qml` from a `mark` object; the PDF arrow is `export/board.rs::draw_arrow` (straight, 12 pt shaft, 48 pt head, one grey level each; `Content` has no dash operator yet).
 - `lichess_open()` (`controller/analysis.rs`) is the guard for the engine; `engine_allowed()` uses it.
-- The opening catalogue (`openings.rs`, `data/openings.json`) has 24 entries; it is for the Openings screen and is too small to name most games.
+- The opening catalogue (`openings.rs`, `data/openings.json`) has 24 entries; it is for the Openings screen and is also the source of the opening detection (decision 9).
 - `menu-navigation` (planned): header 148 px with `Back` (x 24, y 4, 200 × 140), the title slot x 248–1380, `Previous` / `Next`, `parent_of`, and the rule that modes are left before the screen. The viewer there is assumed to share the game regions (board 1280, strip 100, row 152); this change gives the viewer its own layout. `game-screen-players` (PR #44) gives the game two player bars of 96 px and `ScreenButton` with icons.
 
 Nothing below has been tried on a tablet. Times are estimates.
@@ -174,13 +174,20 @@ A **branch** is a temporary list of moves from an anchor position (the position 
 - **Not done:** the branch is not saved, exported, or written to the archive, and the analysis file is not touched by the branch (the lines of the game's own positions are cached, the branch's are not). Leaving the viewer, stepping the game while a branch is open (the list is the branch's, so the game's steps are not offered; `Game` must be tapped first) or the app closing drops it.
 - **The Lichess guard:** `Explore` and the variation search are inactive, and a command that arrives anyway is refused with the notice of decision 1, while `lichess_open()` is true, a seek is open, a puzzle is open or the lock marker exists. Viewing stored evaluations, the bar, the list, the graph and the stored lines still works (they need no engine). A Lichess game that starts while a branch is open ends the search and the engine first, and the branch stays on screen without searching (the viewer is not reachable while a Lichess game runs under `menu-navigation`, so this is the marker-found-again case).
 
-### 9. Opening detection
+### 9. Opening detection (the opening library only)
 
-A compiled table `backend/data/eco.tsv` from `lichess-org/chess-openings` (CC0; the source already used for the catalogue, credited in the README): `ECO`, `name`, and the position as EPD. Loaded once on first use into a map from EPD to (ECO, name), limited to 4 000 rows, 400 KB, name 1 to 60 characters, ECO `[A-E][0-9][0-9]`; a bad row is skipped, a bad file gives no opening, never a panic. Transpositions are found because the lookup is by position, not by move text.
+**Board decision (2027-01-01): the detection uses only the 24 openings of the existing library** (`backend/data/openings.json`, `backend/src/openings.rs`, change `opening-library`), so it needs no new data and no new credit.
 
-For a game from the standard start position: walk the plies from 0 to the end (at most 60), remember the **last ply whose position is in the table**; its ECO and name are the opening. The game **leaves the book** at the first ply after that one: `Out of book at 7. a4` (`…` for Black). If the game never leaves the table, `In book to the end.`; if ply 0 only matches, or no position matches, the line reads `Opening not recognised.`. A game from another start position shows nothing. The Openings screen keeps its catalogue; the table is a second, larger list and the catalogue is not changed.
+**Rule.** For a game from the standard start position, for every library entry count how far the game follows its line: the largest `j` (up to the line's length) such that the position after `j` plies of the game equals the position after `j` plies of the line (`Opening::positions`, compared as EPD with the side to move, so **a transposition into the line is found**; the lines are from the start position and at most 24 plies, so the work is at most 24 × 24 position comparisons). The opening shown is the entry with the largest `j`, **if** it is the only one with that `j`, **or** the game plays its whole line (two different entries never have the same whole line, so at most one is played in full; it wins a tie: `1. d4 d5 2. c4` names the Queen's Gambit although the Declined and the Slav share its three plies). Then:
 
-Licence: the table is CC0 (the same dataset); the README credit names the dataset, address and commit (task 1.2). Getting the dataset needs network access once to raw.githubusercontent.com or the repository, which the sandbox does not have: task 1.2 asks for an approval, and a perl script (no Python in the sandbox) reduces it to the TSV; the table is committed, so the build needs no network.
+- line 1: the ECO code and the name of the entry (`C60 Ruy Lopez`), 28 px, elided;
+- line 2: the move where the game leaves the line: `Out of book at 6. a6` (the first ply after the last matched one; `…` for Black's move), or `In book to the end.` when the game ends inside the line or with it.
+
+**Ties and no match.** Where several entries follow the game equally far and none is played in full (`1. e4 a6` matches every entry that starts with `1. e4` for one ply; `1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 e6` matches the Najdorf and the Dragon for nine plies), **nothing is named**, because naming the first entry of the list would be wrong for the user. Where no entry matches at all (`1. a4`, `1. b3`), nothing is named either. In both cases line 1 reads **`Opening not in the library`** and line 2 is empty. Why a text and not nothing: an empty slot looks like a failure of the feature, and the text says what is true (the library has only 24 openings, see `opening-library`); why not a guess: a wrong name is worse than none. A game from another start position shows the empty slot (no text).
+
+**Limits.** Only the catalogue's own limits apply (`opening-library`: at most 14 entries per side, lines of 1 to 24 plies, every move legal, checked at load); a catalogue that fails to load gives an empty library and the text `Opening not in the library`. Nothing is sent anywhere and no file is written. The function is `openings.rs::detect(game positions) -> Option<Detected { id, eco, name, plies, full }>`; the Openings screen is unchanged.
+
+**Known limit:** with 24 lines most real games are named only for their first moves (the lines are short) and many games read `Opening not in the library`. A larger table would change that; it is not part of this change.
 
 ### 10. Commands and state
 
@@ -210,6 +217,6 @@ The game state message is not made larger: the review fields are sent only in th
 - A 960 px board is 25 % narrower than the game's; the pieces and the squares are smaller to read. Accepted for the whole analysis on one screen; manual check 9.1.
 - 66 px rows are small for a finger. The step buttons are the precise way; Open question 2.
 - Accuracy will differ from Lichess by some points; the label says so.
-- The ECO table adds about 150 KB to the binary and needs a one-off network approval to build; without it, the opening line says `Opening not recognised.` for games the catalogue does not know.
+- The library has only 24 openings, so many games will read `Opening not in the library` (decision 9); accepted by the board.
 - A version-2 file makes an older app analyse again. Acceptable; Open question 6.
 - The two-line pass is slower and its file larger than today's (estimates in decision 6, unverified). If the tablet shows it is too slow, the fall-back is decision 6's on-demand fill-in for every position (nothing else changes: the screen already handles a missing second line).

@@ -435,37 +435,47 @@ Tapping a variation SHALL open it as a branch at the position on show: the board
 
 ### Requirement: The opening is named and the end of the book is shown
 
-For a game from the standard start position the viewer SHALL show the ECO code and name of the opening, found from the deepest position of the game (up to ply 60) in a compiled table of the Lichess `chess-openings` dataset (CC0), by position so transpositions match, and the move where the game leaves the table (`Out of book at 7. a4`). The table is read with limits and bad rows are skipped. Nothing is sent anywhere.
+For a game from the standard start position the viewer SHALL show the ECO code and name of the longest line of the opening library (the 24 openings of `opening-library`) that the game follows, transpositions included, and the move where the game leaves it (`Out of book at 6. a6`). It SHALL name an opening only if no other entry is followed as far, or the game plays its whole line; otherwise it SHALL read `Opening not in the library`.
 
 #### Scenario: A known opening
 
-- **WHEN** a game begins `1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 4. O-O Nxe4 5. d4 Nd6 6. Bxc6 dxc6 7. dxe5 Nf5 8. Qxd8+`
-- **THEN** the line reads the Berlin Defence with its ECO code and `Out of book at 8. Qxd8+`
+- **WHEN** a game begins `1. e4 e5 2. Nf3 Nc6 3. Bb5 a6`
+- **THEN** line 1 reads `C60 Ruy Lopez` and line 2 reads `Out of book at 3… a6`
+
+#### Scenario: The whole line is played and the game goes on
+
+- **WHEN** a game begins `1. d4 Nf6 2. c4 e6 3. Nc3 Bb4 4. Qc2`
+- **THEN** line 1 reads `E20 Nimzo-Indian Defense` and line 2 reads `Out of book at 4. Qc2`
 
 #### Scenario: A transposition
 
-- **WHEN** a game reaches a known position by another move order
-- **THEN** the opening is found
+- **WHEN** a game begins `1. c4 d5 2. d4` (the position of the line `1. d4 d5 2. c4`)
+- **THEN** line 1 reads `D06 Queen's Gambit` (the Declined and Slav lines share three plies but are not played in full), and line 2 reads `In book to the end.`
 
 #### Scenario: Still in book
 
-- **WHEN** the game is a short game that never leaves the table
-- **THEN** the line reads `In book to the end.`
+- **WHEN** the game ends inside the line of a library opening or with its last move
+- **THEN** line 2 reads `In book to the end.`
 
-#### Scenario: No opening
+#### Scenario: A game that is in no library opening
 
-- **WHEN** the first move is `1. a4` and the table has no match
-- **THEN** the line reads `Opening not recognised.`
+- **WHEN** the first move is `1. a4`
+- **THEN** line 1 reads `Opening not in the library`, line 2 is empty, and nothing else in the viewer changes
+
+#### Scenario: Several openings equally near
+
+- **WHEN** a game begins `1. e4 a6`, or `1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 e6`
+- **THEN** no opening is named (line 1 reads `Opening not in the library`), because several library lines follow the game equally far and none is played in full
 
 #### Scenario: Another start position
 
 - **WHEN** the game starts from a FEN that is not the standard position
 - **THEN** no opening line is shown
 
-#### Scenario: A damaged table
+#### Scenario: The library cannot be loaded
 
-- **WHEN** the compiled table has a row with a bad ECO code, a name of 200 characters or an illegal EPD
-- **THEN** that row is skipped, the test for the real data fails if any row is bad, and the app does not panic
+- **WHEN** the library has no entries (a damaged data file)
+- **THEN** line 1 reads `Opening not in the library`, nothing panics, and the rest of the viewer works
 
 ### Requirement: A game without analysis, or with a partial one, still opens
 
