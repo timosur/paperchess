@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The Lichess screens on the 1404×1872 e-ink screen: Lichess menu, sign-in, seek, game and puzzle, with their layout, touch targets, refresh areas and texts. The layout and the exact texts are in `design.md`, decision 14.
+The Lichess screens on the 1404×1872 e-ink screen: Lichess menu, sign-in, seek and game, with their layout, touch targets, refresh areas and texts. The layout and the exact texts are in `design.md`, decision 14.
 
 ## ADDED Requirements
 
@@ -53,9 +53,9 @@ In a Lichess game `Resign` and `Abort` SHALL replace the button row by `Yes, res
 - **WHEN** the opponent resigns while the confirm view is open
 - **THEN** the confirm view closes and the result is shown with `Done`
 
-### Requirement: Sign-in, seek, menu and puzzle screens
+### Requirement: Sign-in, seek and menu screens
 
-The sign-in screen SHALL show the QR code (574×574 px with its quiet zone), both addresses, the steps, the hint and `Cancel`. The seek screen SHALL show five choice buttons of 1356×150 px. The puzzle screen SHALL show the board at 1404 px, the buttons `Next puzzle`, `Try again`, `Flip board`, `Connect board`, and `Back`. Every text SHALL be the one in the Lichess specs.
+The sign-in screen SHALL show the QR code (574×574 px with its quiet zone), both addresses, the steps, the hint and `Cancel`. The seek screen SHALL show five choice buttons of 1356×150 px. Every text SHALL be the one in the Lichess specs.
 
 #### Scenario: The QR code
 

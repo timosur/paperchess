@@ -122,6 +122,8 @@ impl Backend {
             .env_remove("PAPERCHESS_FAKE_BOARD")
             .env("PAPERCHESS_DATA_DIR", dir.0.join("data"))
             .env("PAPERCHESS_MOVETIME_MS", movetime_ms.to_string())
+            // Nothing listens there: no test reaches the real Lichess.
+            .env("PAPERCHESS_LICHESS_URL", "http://127.0.0.1:1")
             .stdin(Stdio::null());
         match kind {
             Kind::Fake => {
@@ -1010,4 +1012,75 @@ fn the_events_arrive_as_type_3_messages() {
         }
     }
     assert_eq!(seen, [json!({"event": "engineMoved", "move": "e5"})]);
+}
+
+// ---- a running Lichess game (task 4.2) ----
+
+/// saved-game: Closing the app during a Lichess game, through the real binary: the socket
+/// closes, or SIGTERM arrives. The offline files stay as they were, the port goes to `gadget`,
+/// the marker stays, and the engine was never started.
+#[test]
+fn closing_the_app_during_a_lichess_game() {
+    for how in ["socket", "sigterm"] {
+        let dir = Dir::new(&format!("lichess-close-{how}"));
+        let data = dir.0.join("data");
+        // An offline game with the engine's reply pending, saved by a first run.
+        let mut b = Backend::start(&dir, Kind::Fake, 100, Some("30"));
+        new_game(&mut b, "white");
+        play(&mut b, "e2", "e4");
+        assert_eq!(b.close(), 0);
+        let files = |name: &str| {
+            let p = data.join(name);
+            p.exists().then(|| {
+                (
+                    std::fs::read(&p).unwrap(),
+                    std::fs::metadata(&p).unwrap().modified().unwrap(),
+                )
+            })
+        };
+        let (save, prev) = (files("save"), files("save.prev"));
+        assert!(save.is_some());
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        std::fs::write(
+            data.join("lichess.json"),
+            format!(
+                r#"{{"version":1,"phase":"game","gameId":"abcd1234","time":10,"increment":0,"rated":false,"startedAt":{now},"lockedFor":0,"seenAt":{now}}}"#
+            ),
+        )
+        .unwrap();
+        // A token, so that the game is looked for (no token would open the sign-in screen).
+        paperchess::lichess::token::save(
+            &data,
+            &paperchess::lichess::client::Token::new("lip_abcdefghijklmnop").unwrap(),
+            now + 1_000_000,
+        )
+        .unwrap();
+        let _ = std::fs::remove_file(dir.0.join("engine.pid"));
+        let mut b = Backend::start(&dir, Kind::Fake, 100, Some("30"));
+        let s = b.state();
+        assert_eq!(s["screen"], "game", "{how}");
+        assert_eq!(role(&dir), "gadget", "{how}");
+        // the port is left in host by a crash of the last run: write it again, then close
+        std::fs::write(dir.0.join("role"), "host").unwrap();
+        let code = if how == "socket" {
+            b.close()
+        } else {
+            // SAFETY: a signal to the child process of this test.
+            unsafe { libc::kill(b.child.id() as i32, libc::SIGTERM) };
+            b.wait_exit()
+        };
+        assert_eq!(code, 0, "{how}");
+        wait_role(&dir, "gadget");
+        assert_eq!(files("save"), save, "{how}: save is untouched");
+        assert_eq!(files("save.prev"), prev, "{how}: save.prev is untouched");
+        let marker = std::fs::read_to_string(data.join("lichess.json")).unwrap();
+        assert!(marker.contains("abcd1234"), "{how}: the marker stays");
+        assert!(
+            !dir.0.join("engine.pid").exists(),
+            "{how}: no engine was started"
+        );
+    }
 }

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The Chessnut Air in Lichess games and puzzles: when a board move is final, what happens when the
+The Chessnut Air in Lichess games: when a board move is final, what happens when the
 board and the game differ while the clock runs, how the opponent's move is shown, and what
 happens when the board is pulled out.
 
@@ -92,7 +92,7 @@ The status in a Lichess game SHALL be the first that applies of: the result; `Yo
 
 ### Requirement: A promotion on the board needs the new piece
 
-A pawn left on the last rank SHALL never be sent as a default queen in a Lichess game or puzzle. The status SHALL be `Promotion: put the
+A pawn left on the last rank SHALL never be sent as a default queen in a Lichess game. The status SHALL be `Promotion: put the
 new piece on the board, or pick it on the screen.` and the screen SHALL show the promotion picker. Putting the new piece on the last rank, or picking on the screen, SHALL send the move with that piece.
 
 #### Scenario: A pawn rests on the last rank
@@ -165,11 +165,3 @@ important applies, and the game, the clocks and the streams SHALL not change. A 
 - **WHEN** the user taps `Connect board` in a Lichess game and the board shows another position
 - **THEN** the mismatch text is shown and the game is unchanged
 
-### Requirement: Puzzles use the board the same way
-
-In a puzzle a board move SHALL be judged after 5 stable reports, and a correct move's reply SHALL be lit as in a game.
-
-#### Scenario: A puzzle on the board
-
-- **WHEN** the board shows the puzzle's first solution move for 5 reports
-- **THEN** the move is judged correct, the reply is lit and `Make your opponent's move on the board` is shown

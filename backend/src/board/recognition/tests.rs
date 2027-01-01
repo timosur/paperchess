@@ -986,3 +986,208 @@ mod params {
         assert_eq!(found.map(|m| m.uci), Some("a7a8q".to_string()));
     }
 }
+
+// ---- a Lichess game (`lichess-board`, design decision 13) ----
+
+mod lichess {
+    use super::*;
+
+    const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const AFTER_E4: &str = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR";
+    const PROMOTE: &str = "8/P6k/8/8/8/8/8/4K3 w - - 0 1";
+
+    fn synced(fen: &str, at: Instant) -> (Recognizer, Chess) {
+        let pos = position(fen);
+        let mut r =
+            Recognizer::with_params(pos.board().clone(), Params::LICHESS).with_promotion_prompt();
+        for i in 0..8 {
+            r.feed_at(
+                reading(placement_of(fen)),
+                Some(&pos),
+                at + Duration::from_millis(i * 100),
+            );
+        }
+        assert!(r.is_synced());
+        (r, pos)
+    }
+
+    /// `n` reports of `placement`, 100 ms apart from `from`; the move the last one found.
+    fn feed(
+        r: &mut Recognizer,
+        pos: &Chess,
+        placement: &str,
+        n: u64,
+        from: Instant,
+    ) -> Option<BoardMove> {
+        let mut found = None;
+        for i in 0..n {
+            found = r
+                .feed_at(
+                    reading(placement),
+                    Some(pos),
+                    from + Duration::from_millis(i * 100),
+                )
+                .or(found);
+        }
+        found
+    }
+
+    #[test]
+    fn a_game_needs_eight_reports_and_700_ms_and_offline_stays_at_three() {
+        assert_eq!(Params::LICHESS.stable_reports, 8);
+        assert_eq!(Params::LICHESS.min_hold, Some(Duration::from_millis(700)));
+        let lichess = Params::LICHESS;
+        assert!(!lichess.default_queen);
+        assert_eq!(Params::OFFLINE.stable_reports, 3);
+        assert_eq!(Params::OFFLINE.min_hold, None);
+        let t = Instant::now() + Duration::from_secs(5);
+        let (mut r, pos) = synced(START, Instant::now());
+        // 7 reports 100 ms apart: not yet.
+        assert_eq!(feed(&mut r, &pos, AFTER_E4, 7, t), None);
+        // The 8th, 700 ms after the first: the move.
+        let found = r.feed_at(
+            reading(AFTER_E4),
+            Some(&pos),
+            t + Duration::from_millis(700),
+        );
+        assert_eq!(found.map(|m| m.uci), Some("e2e4".to_string()));
+    }
+
+    #[test]
+    fn eight_reports_in_a_burst_wait_for_the_wall_time() {
+        let t = Instant::now() + Duration::from_secs(5);
+        let (mut r, pos) = synced(START, Instant::now());
+        for i in 0..8 {
+            assert_eq!(
+                r.feed_at(
+                    reading(AFTER_E4),
+                    Some(&pos),
+                    t + Duration::from_millis(i * 25)
+                ),
+                None
+            );
+        }
+        assert_eq!(
+            r.feed_at(
+                reading(AFTER_E4),
+                Some(&pos),
+                t + Duration::from_millis(699)
+            ),
+            None
+        );
+        let found = r.feed_at(
+            reading(AFTER_E4),
+            Some(&pos),
+            t + Duration::from_millis(700),
+        );
+        assert_eq!(found.map(|m| m.uci), Some("e2e4".to_string()));
+    }
+
+    #[test]
+    fn a_reading_that_flickers_restarts_the_count() {
+        let t = Instant::now() + Duration::from_secs(5);
+        let (mut r, pos) = synced(START, Instant::now());
+        assert_eq!(feed(&mut r, &pos, AFTER_E4, 7, t), None);
+        assert_eq!(
+            feed(
+                &mut r,
+                &pos,
+                placement_of(START),
+                1,
+                t + Duration::from_millis(700)
+            ),
+            None
+        );
+        let t2 = t + Duration::from_secs(1);
+        assert_eq!(feed(&mut r, &pos, AFTER_E4, 7, t2), None);
+        let found = r.feed_at(
+            reading(AFTER_E4),
+            Some(&pos),
+            t2 + Duration::from_millis(700),
+        );
+        assert_eq!(found.map(|m| m.uci), Some("e2e4".to_string()));
+    }
+
+    #[test]
+    fn a_pawn_on_the_last_rank_asks_for_the_new_piece() {
+        let t0 = Instant::now();
+        let (mut r, pos) = synced(PROMOTE, t0);
+        let t = t0 + Duration::from_secs(5);
+        assert_eq!(feed(&mut r, &pos, "P7/7k/8/8/8/8/8/4K3", 20, t), None);
+        assert_eq!(
+            *r.status(),
+            BoardStatus::PromotionNeeded {
+                from: "a7".into(),
+                to: "a8".into()
+            }
+        );
+        assert_eq!(
+            status_text(r.status()).as_deref(),
+            Some(crate::texts::PROMOTION_PROMPT)
+        );
+        // A knight put down: the move with it.
+        let found = feed(
+            &mut r,
+            &pos,
+            "N7/7k/8/8/8/8/8/4K3",
+            8,
+            t + Duration::from_secs(3),
+        );
+        assert_eq!(found.map(|m| m.uci), Some("a7a8n".to_string()));
+    }
+
+    #[test]
+    fn a_pawn_on_the_last_rank_is_no_prompt_until_it_has_rested_700_ms() {
+        let t0 = Instant::now();
+        let (mut r, pos) = synced(PROMOTE, t0);
+        let t = t0 + Duration::from_secs(5);
+        for i in 0..8 {
+            r.feed_at(
+                reading("P7/7k/8/8/8/8/8/4K3"),
+                Some(&pos),
+                t + Duration::from_millis(i * 25),
+            );
+        }
+        assert_eq!(*r.status(), BoardStatus::Settling);
+    }
+
+    #[test]
+    fn a_capturing_promotion_is_found_with_the_piece_put_down() {
+        let fen = "2r4k/3P4/8/8/8/8/8/4K3 w - - 0 1";
+        let t0 = Instant::now();
+        let (mut r, pos) = synced(fen, t0);
+        let t = t0 + Duration::from_secs(5);
+        feed(&mut r, &pos, "2P4k/8/8/8/8/8/8/4K3", 10, t);
+        assert!(matches!(r.status(), BoardStatus::PromotionNeeded { .. }));
+        let found = feed(
+            &mut r,
+            &pos,
+            "2Q4k/8/8/8/8/8/8/4K3",
+            8,
+            t + Duration::from_secs(3),
+        );
+        assert_eq!(found.map(|m| m.uci), Some("d7c8q".to_string()));
+    }
+
+    #[test]
+    fn without_the_prompt_a_pawn_on_the_last_rank_is_a_mismatch_as_before() {
+        let pos = position(PROMOTE);
+        let t = Instant::now();
+        let mut r = Recognizer::with_params(pos.board().clone(), Params::PUZZLE);
+        for i in 0..5 {
+            r.feed_at(
+                reading(placement_of(PROMOTE)),
+                Some(&pos),
+                t + Duration::from_millis(i * 200),
+            );
+        }
+        for i in 0..20 {
+            r.feed_at(
+                reading("P7/7k/8/8/8/8/8/4K3"),
+                Some(&pos),
+                t + Duration::from_secs(5) + Duration::from_millis(i * 100),
+            );
+        }
+        assert!(!matches!(r.status(), BoardStatus::PromotionNeeded { .. }));
+    }
+}

@@ -182,8 +182,20 @@ the sources named in `stockfish/SOURCE` and `SOURCE`. The Runtime Library Except
 programs be linked with libstdc++ and libgcc under their own licence.
 
 The backend (`backend/paperchess`) is also linked with the Rust standard library (MIT or
-Apache-2.0) and the crates of `backend/Cargo.lock` (`shakmaty`, GPL-3.0-or-later; `libc`,
-`serde`, `serde_json` and their dependencies, MIT or Apache-2.0), at the commit named in `SOURCE`.
+Apache-2.0) and with the Rust crates below (from `backend/Cargo.lock`, at the commit named in
+`SOURCE`). Each crate's licence files are in `licenses/rust-crates.txt`; where several crates share a
+text it is printed once. `shakmaty` is GPL-3.0-or-later like Paperchess itself (`LICENSE`).
+
+The TLS code is `rustls` with the `ring` crypto crate (licence `Apache-2.0 AND ISC`: new code under
+ISC, code from BoringSSL under Apache-2.0 or ISC, and a copy of `once_cell` under MIT or Apache-2.0;
+the `LICENSE` files of `ring` 0.17.14 hold no OpenSSL or SSLeay licence text) and the root
+certificates of `webpki-roots` (the Mozilla CA list, CDLA-Permissive-2.0).
+
+| Rust crate | Version | Licence |
+|---|---|---|
+EOF
+scripts/crate-licenses.sh "$TABLET" table
+cat <<'EOF'
 
 Stockfish (GPL-3.0) is described in `stockfish/SOURCE`; its licence is `stockfish/Copying.txt`.
 
@@ -218,7 +230,8 @@ glibc_doc=/usr/share/doc/libc6-dev-armhf-cross/copyright
 [ -r "$glibc_doc" ] || die "no $glibc_doc (package libc6-dev-armhf-cross)"
 cp "$lgpl" "$out/licenses/LGPL-2.1.txt"
 cp "$glibc_doc" "$out/licenses/glibc-copyright.txt"
-chmod 644 "$out/licenses/LGPL-2.1.txt" "$out/licenses/glibc-copyright.txt"
+scripts/crate-licenses.sh "$TABLET" texts > "$out/licenses/rust-crates.txt"
+chmod 644 "$out/licenses/LGPL-2.1.txt" "$out/licenses/glibc-copyright.txt" "$out/licenses/rust-crates.txt"
 
 chmod 644 "$out/LICENSE" "$out/SOURCE" "$out/THIRD_PARTY.md"
 
