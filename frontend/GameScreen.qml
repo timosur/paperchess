@@ -300,6 +300,7 @@ Rectangle {
             width: buttons.buttonWidth
             height: buttons.height
             label: Texts.buttonMenu
+            icon: "menu.png"
             onClicked: screen.send({
                     "cmd": "menu"
                 })
@@ -311,6 +312,7 @@ Rectangle {
             width: buttons.buttonWidth
             height: buttons.height
             label: Texts.buttonMoves
+            icon: "moves.png"
             active: screen.hasMoves
             onClicked: screen.send({
                     "cmd": "look",
@@ -323,6 +325,7 @@ Rectangle {
             width: buttons.buttonWidth
             height: buttons.height
             label: Texts.buttonTakeBack
+            icon: "takeback.png"
             onClicked: screen.send({
                     "cmd": "takeBack"
                 })
@@ -333,6 +336,7 @@ Rectangle {
             width: buttons.buttonWidth
             height: buttons.height
             label: Texts.buttonResign
+            icon: "resign.png"
             active: screen.inProgress
             onClicked: confirmResign.visible = true
         }
@@ -342,6 +346,7 @@ Rectangle {
             width: buttons.buttonWidth
             height: buttons.height
             label: Texts.buttonFlip
+            icon: "flip.png"
             onClicked: screen.send({
                     "cmd": "flip"
                 })
@@ -353,6 +358,7 @@ Rectangle {
             width: visible ? buttons.buttonWidth : 0
             height: buttons.height
             label: screen.boardState === "disconnected" ? Texts.buttonConnectBoard : Texts.buttonDisconnectBoard
+            icon: screen.boardState === "disconnected" ? "board.png" : "board-off.png"
             onClicked: screen.send({
                     "cmd": screen.boardState === "disconnected" ? "connectBoard" : "disconnectBoard"
                 })
@@ -365,6 +371,7 @@ Rectangle {
             width: visible ? buttons.buttonWidth : 0
             height: buttons.height
             label: Texts.buttonRestartEngine
+            icon: "restart.png"
             onClicked: screen.send({
                     "cmd": "restartEngine"
                 })

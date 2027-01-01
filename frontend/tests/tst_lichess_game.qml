@@ -124,6 +124,33 @@ TestCase {
         compare(H.find(screen, "gameStatus").text, "Your move.");
     }
 
+    // game-screen-players 6.1: the buttons of the Lichess game carry their icons.
+    function test_the_buttons_of_the_lichess_game_carry_icons() {
+        const icons = {
+            "game-resign": "resign.png",
+            "game-draw": "draw.png",
+            "game-flip": "flip.png",
+            "game-board": "board.png"
+        };
+        const screen = make({}, {
+            "boardAvailable": true
+        });
+        for (const name in icons) {
+            const b = H.find(screen, name);
+            verify(b.visible, name);
+            compare(String(H.find(b, "buttonIcon").source).split("/").pop(), icons[name], name);
+        }
+        const early = make({
+                "canAbort": true,
+                "canResign": false
+            });
+        compare(String(H.find(H.find(early, "game-abort"), "buttonIcon").source).split("/").pop(), "abort.png");
+        const over = make({
+                "canDone": true
+            });
+        compare(String(H.find(H.find(over, "game-done"), "buttonIcon").source).split("/").pop(), "done.png");
+    }
+
     // game-screen-players: the bars follow the board, with their clocks, after `Flip board`.
     function test_the_bars_swap_with_their_clocks_when_the_board_is_flipped() {
         const screen = make({

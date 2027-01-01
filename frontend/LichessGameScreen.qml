@@ -285,6 +285,7 @@ Rectangle {
         width: 330
         height: 150
         label: Texts.gameResign
+        icon: "resign.png"
         active: screen.canResign
         onClicked: screen.ask("resign")
     }
@@ -297,6 +298,7 @@ Rectangle {
         width: 330
         height: 150
         label: Texts.gameAbort
+        icon: "abort.png"
         onClicked: screen.ask("abort")
     }
 
@@ -308,6 +310,7 @@ Rectangle {
         width: 330
         height: 150
         label: Texts.gameOfferDraw
+        icon: "draw.png"
         active: screen.canOfferDraw
         onClicked: screen.send({
                 "cmd": "drawOffer"
@@ -322,6 +325,7 @@ Rectangle {
         width: 330
         height: 150
         label: Texts.buttonFlip
+        icon: "flip.png"
         onClicked: screen.send({
                 "cmd": "flip"
             })
@@ -335,6 +339,7 @@ Rectangle {
         width: 330
         height: 150
         label: screen.boardState === "disconnected" ? Texts.buttonConnectBoard : Texts.buttonDisconnectBoard
+        icon: screen.boardState === "disconnected" ? "board.png" : "board-off.png"
         onClicked: screen.send({
                 "cmd": screen.boardState === "disconnected" ? "connectBoard" : "disconnectBoard"
             })
@@ -378,6 +383,7 @@ Rectangle {
         width: 1356
         height: 150
         label: Texts.gameDone
+        icon: "done.png"
         onClicked: screen.send({
                 "cmd": "done"
             })

@@ -5,7 +5,7 @@
 #   perl scripts/make-art.pl frontend
 # Avatars (72×72, black on white): avatar-engine, avatar-person.
 # Icons (56×56, black on transparent, strokes of at least 4 px): menu, takeback, resign, flip,
-# board, board-off, restart, abort, draw, done.
+# board, board-off, restart, abort, draw, done, moves.
 use strict;
 use warnings;
 use Compress::Zlib;
@@ -191,4 +191,12 @@ icon('done', sub {
     my $cv = shift;
     seg($cv, 9, 30, 22, 43, 7);
     seg($cv, 22, 43, 48, 12, 7);
+});
+
+icon('moves', sub {
+    my $cv = shift;                              # a list: a dot and a line, three times
+    for my $y (10, 25, 40) {
+        rect($cv, 6, $y, 13, $y + 7);
+        rect($cv, 19, $y, 50, $y + 7);
+    }
 });
