@@ -2,13 +2,13 @@
 
 ## Purpose
 
-The local engine is a feature of offline play. It never runs while a Lichess game, seek or puzzle is open.
+The local engine is a feature of offline play. It never runs while a Lichess game or seek is open.
 
 ## ADDED Requirements
 
-### Requirement: No engine help in a Lichess game, seek or puzzle
+### Requirement: No engine help in a Lichess game or seek
 
-The local engine process SHALL NOT run, and SHALL NOT be started, while the controller is in the seek, game or puzzle mode or while a locking `lichess.json` marker exists (its lock has not ended). Entering the seek or the puzzle screen SHALL stop a running engine. The offline game SHALL stay as it was, with its reply still pending, and the engine SHALL be asked again when the user is back in offline play or the lock has ended.
+The local engine process SHALL NOT run, and SHALL NOT be started, while the controller is in the seek or game mode or while a locking `lichess.json` marker exists (its lock has not ended). Entering the seek screen SHALL stop a running engine. The offline game SHALL stay as it was, with its reply still pending, and the engine SHALL be asked again when the user is back in offline play or the lock has ended.
 
 #### Scenario: The engine is stopped when a seek starts
 
@@ -24,11 +24,6 @@ The local engine process SHALL NOT run, and SHALL NOT be started, while the cont
 
 - **WHEN** the app starts with a saved offline game whose reply is pending and with a locking `lichess.json` present
 - **THEN** the engine is not started, and the game screen shows `Resuming your Lichess game…`
-
-#### Scenario: A puzzle
-
-- **WHEN** the user opens a puzzle
-- **THEN** no engine runs, also not when the board is connected
 
 #### Scenario: Back to offline play
 

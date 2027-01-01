@@ -183,3 +183,30 @@ function unionSquares(a, b) {
     }
     return out;
 }
+
+// ---- the Lichess game screen: the dirty set of design decision 14 ----
+
+// What the game screen shows: the position and marks, the side at the bottom, the status and
+// notice lines, the two bars, the two clock boxes (text, and whether the box is inverted), the
+// info strip and the row of buttons as one text (it changes when a label or an active flag does).
+function gameSnapshot(fen, orientation, markSet, status, notice, opponent, own, clocks, running, info, buttonsKey) {
+    return { "fen": fen, "orientation": orientation, "marks": markSet, "status": status, "notice": notice, "opponent": opponent, "own": own, "clockOpponent": clocks.opponent + "|" + (running === "opponent"), "clockOwn": clocks.own + "|" + (running === "own"), "info": info, "buttons": buttonsKey };
+}
+
+// The areas to redraw: the squares whose piece changed (a flipped board redraws all of them), the
+// status and notice lines, the bars, the clock box(es) whose text or inversion changed, the info
+// strip and the row of buttons. `prev` null: the first draw, everything.
+function gameDirtySet(prev, next) {
+    if (prev === null)
+        return { "squares": allSquares(), "status": true, "notice": true, "opponent": true, "own": true, "clocks": { "opponent": true, "own": true }, "infoStrip": true, "buttons": true };
+    return {
+        "squares": prev.orientation !== next.orientation ? allSquares() : changedSquaresOf(prev, next),
+        "status": prev.status !== next.status,
+        "notice": prev.notice !== next.notice,
+        "opponent": prev.opponent !== next.opponent,
+        "own": prev.own !== next.own,
+        "clocks": { "opponent": prev.clockOpponent !== next.clockOpponent, "own": prev.clockOwn !== next.clockOwn },
+        "infoStrip": prev.info !== next.info,
+        "buttons": prev.buttons !== next.buttons
+    };
+}

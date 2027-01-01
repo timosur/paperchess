@@ -40,13 +40,80 @@ function state(overrides) {
         "marks": [],
         "mark": null,
         "marksView": null,
+        "promotionCorrection": null,
+        "lichess": null,
         "export": null,
-        "exportAvailable": false,
-        "promotionCorrection": null
+        "exportAvailable": false
     };
     for (var k in overrides)
         s[k] = overrides[k];
     return s;
+}
+
+// A QR matrix of 33 rows: the finder squares and a pattern, enough to be a code for the screen.
+function qrRows() {
+    var rows = [];
+    for (var y = 0; y < 33; y++) {
+        var row = "";
+        for (var x = 0; x < 33; x++)
+            row += ((x * 7 + y * 3) % 5 === 0 || (x < 7 && y < 7)) ? "1" : "0";
+        rows.push(row);
+    }
+    return rows;
+}
+
+// The `lichess` object of the Lichess menu.
+function menuInfo(overrides) {
+    var l = {
+        "account": "out",
+        "name": null,
+        "text": "Sign in to play on Lichess. Offline play does not need an account.",
+        "status": "",
+        "phase": "failed",
+        "qr": [],
+        "wifi": null,
+        "hint": "",
+        "retry": false
+    };
+    for (var k in overrides)
+        l[k] = overrides[k];
+    return l;
+}
+
+// The `lichess` object of the sign-in screen.
+function signInInfo(overrides) {
+    var l = menuInfo({
+        "phase": "waiting",
+        "status": "Waiting for you…",
+        "qr": qrRows(),
+        "wifi": "http://192.168.1.23:41234/s/AbCdEfGhIjKlMnOpQrStUv"
+    });
+    for (var k in overrides)
+        l[k] = overrides[k];
+    return l;
+}
+
+// The `lichess` object of the seek screen. `phase` is `choose`, `waiting` or `locked`.
+function seekInfo(overrides) {
+    var l = menuInfo({
+        "account": "in",
+        "text": "",
+        "phase": "choose",
+        "controls": [
+            { "key": "10+0", "label": "Rapid 10 + 0" },
+            { "key": "10+5", "label": "Rapid 10 + 5" },
+            { "key": "15+10", "label": "Rapid 15 + 10" },
+            { "key": "30+0", "label": "Classical 30 + 0" },
+            { "key": "30+20", "label": "Classical 30 + 20" }
+        ],
+        "label": null,
+        "rated": false,
+        "back": true,
+        "signInAgain": false
+    });
+    for (var k in overrides)
+        l[k] = overrides[k];
+    return l;
 }
 
 // The first item below `item` with this objectName (searching the visual children), or null.
@@ -151,4 +218,40 @@ function mark(overrides) {
     for (var k in overrides)
         m[k] = overrides[k];
     return m;
+}
+
+// The `lichess` object of the game screen, as State.js hands it over: both bars, the two clock
+// boxes, the info strip and the flags of the buttons. A running game of White (10 + 5), the
+// opponent to move after two plies unless a test says otherwise.
+function gameInfo(overrides) {
+    var l = {
+        "opponent": "Bob (1832)",
+        "own": "You (1710)",
+        "clocks": { "opponent": "9 min", "own": "10 min" },
+        "running": "own",
+        "info": "Rapid 10 + 5 · casual · 2. Nf3",
+        "canAbort": false,
+        "canResign": true,
+        "canOfferDraw": true,
+        "drawOffered": false,
+        "opponentOffersDraw": false,
+        "opponentGone": false,
+        "signInAgain": false,
+        "canDone": false
+    };
+    for (var k in overrides)
+        l[k] = overrides[k];
+    return l;
+}
+
+// A state message of the game screen.
+function gameState(info, overrides) {
+    var s = {
+        "screen": "game",
+        "status": "Your move.",
+        "lichess": gameInfo(info)
+    };
+    for (var k in overrides)
+        s[k] = overrides[k];
+    return state(s);
 }

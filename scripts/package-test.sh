@@ -206,6 +206,32 @@ check_opening_credit() {
     done
 }
 
+# Every crate that is linked into the backend for `$1` (a Rust target) has its licence text in `$3`
+# (licenses/rust-crates.txt) and a row in `$2` (THIRD_PARTY.md): the list comes from the dependency
+# tree itself, so a new crate that nobody added to the notices fails here.
+check_crate_notices() { # target third-party-file rust-crates-file label
+    crates=$(cd "$root/backend" && cargo tree --offline --target "$1" -e normal,no-proc-macro --prefix none --format '{p}' 2>/dev/null \
+        | sed 's/ (.*//' | sort -u | grep -v '^paperchess ')
+    if [ -z "$crates" ]; then
+        fail "$4: could not list the crates of the dependency tree for $1"
+        return
+    fi
+    missing=
+    count=0
+    for entry in $(echo "$crates" | tr ' ' '#'); do
+        name=${entry%%#*}
+        version=${entry#*#v}
+        count=$((count + 1))
+        grep -q "^########## $name $version: " "$3" || missing="$missing text:$name-$version"
+        grep -q "^| $name | $version | " "$2" || missing="$missing row:$name-$version"
+    done
+    if [ -z "$missing" ]; then
+        pass "$4: all $count crates of the dependency tree ($1) have a row and a licence text"
+    else
+        fail "$4: the notices lack:$missing"
+    fi
+}
+
 mkdir_tmp() { tmp=$(mktemp -d "${TMPDIR:-/tmp}/paperchess-pkg.XXXXXX"); trap 'rm -rf "$tmp"' EXIT; }
 
 case "$mode" in
@@ -220,6 +246,12 @@ case "$mode" in
     check_puzzles puzzles
     check_elf_checks
     check_opening_credit scripts/package.sh "scripts/package.sh (writes THIRD_PARTY.md)"
+    {
+        echo "| Rust crate | Version | Licence |"
+        scripts/crate-licenses.sh armv7-unknown-linux-gnueabihf table
+    } > "$tmp/third-party-table.md"
+    scripts/crate-licenses.sh armv7-unknown-linux-gnueabihf texts > "$tmp/rust-crates.txt"
+    check_crate_notices armv7-unknown-linux-gnueabihf "$tmp/third-party-table.md" "$tmp/rust-crates.txt" "the generated notices"
     [ -x backend/entry ] && pass "backend/entry is executable" || fail "backend/entry is not executable"
     head -1 backend/entry | grep -q '^#!/bin/sh$' && pass "backend/entry starts with #!/bin/sh" || fail "backend/entry shebang"
     sh -n backend/entry && pass "backend/entry parses with sh" || fail "sh -n backend/entry"
@@ -253,9 +285,10 @@ backend/paperchess
 icon.png
 licenses/LGPL-2.1.txt
 licenses/glibc-copyright.txt
+licenses/rust-crates.txt
+manifest.json
 puzzles/SOURCE
 puzzles/bundled.tsv
-manifest.json
 resources.rcc
 stockfish/Copying.txt
 stockfish/SOURCE
@@ -297,6 +330,7 @@ stockfish/stockfish'
     grep -Eq '^Commit +[0-9a-f]{40}(-dirty)?$' "$pkg/SOURCE" && grep -q '^Repository  *https://' "$pkg/SOURCE" \
         && pass "SOURCE names the repository and the commit" || fail "SOURCE does not name the repository and a commit"
     for needle in glibc LGPL-2.1 libstdc++ libgcc "Runtime Library Exception" "apt-get source" \
+        ureq rustls rustls-webpki ring webpki-roots untrusted subtle qrcodegen shakmaty "CDLA-Permissive-2.0" "BSD-3-Clause" "Apache-2.0 AND ISC" "no OpenSSL or SSLeay" licenses/rust-crates.txt \
         "Colin M.L. Burnett" cburnett "https://github.com/lichess-org/lila" 63d3e5025b18497003f2590959d7f00e48ebbd89 "GPL-2.0-or-later"; do
         grep -q "$needle" "$pkg/THIRD_PARTY.md" && pass "THIRD_PARTY.md names $needle" || fail "THIRD_PARTY.md lacks $needle"
     done
@@ -304,6 +338,18 @@ stockfish/stockfish'
     cmp -s /usr/share/common-licenses/LGPL-2.1 "$pkg/licenses/LGPL-2.1.txt" && grep -q "GNU LESSER GENERAL PUBLIC LICENSE" "$pkg/licenses/LGPL-2.1.txt" \
         && pass "licenses/LGPL-2.1.txt is the full LGPL-2.1 text" || fail "licenses/LGPL-2.1.txt is missing or not the LGPL-2.1 text"
     grep -qi copyright "$pkg/licenses/glibc-copyright.txt" && pass "licenses/glibc-copyright.txt is present" || fail "licenses/glibc-copyright.txt is missing"
+    # The licence texts of the Rust crates: every crate of the lockfile that is linked, and the texts
+    # that their licences ask to be kept (ISC, BSD-3-Clause, MIT, Apache-2.0, CDLA-Permissive-2.0).
+    rc=$pkg/licenses/rust-crates.txt
+    case "$arch" in armv7) rust_target=armv7-unknown-linux-gnueabihf ;; *) rust_target=aarch64-unknown-linux-gnu ;; esac
+    check_crate_notices "$rust_target" "$pkg/THIRD_PARTY.md" "$rc" "the package notices"
+    for crate in ureq ureq-proto rustls rustls-webpki rustls-pki-types ring webpki-roots untrusted subtle qrcodegen zeroize shakmaty serde serde_json libc; do
+        grep -q "^########## $crate " "$rc" && pass "rust-crates.txt has $crate" || fail "rust-crates.txt lacks $crate"
+    done
+    for needle in 'Permission to use, copy, modify, and/or distribute this software for any' 'Redistribution and use in source and binary forms' 'Permission is hereby granted, free of charge' 'Apache License' 'Community Data License Agreement'; do
+        grep -q "$needle" "$rc" && pass "rust-crates.txt has the text: $needle" || fail "rust-crates.txt lacks the text: $needle"
+    done
+    ! grep -qi 'ssleay\|openssl license' "$rc" && pass "rust-crates.txt holds no OpenSSL/SSLeay licence text" || fail "rust-crates.txt holds OpenSSL/SSLeay text: check ring's licence"
     grep -q '^Backend .*crt-static' "$pkg/SOURCE" && grep -Eq 'rustc [0-9]+\.[0-9]+\.[0-9]+' "$pkg/SOURCE" \
         && pass "SOURCE has the backend build command and the rustc version" || fail "SOURCE lacks the backend build command or rustc version"
     ! grep -q 'unknown' "$pkg/THIRD_PARTY.md" && pass "THIRD_PARTY.md has the library versions" || fail "THIRD_PARTY.md has an unknown version"

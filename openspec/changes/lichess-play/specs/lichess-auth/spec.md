@@ -26,7 +26,7 @@ taps `Sign in to Lichess` or a stored token and a stored Lichess marker exist at
 
 ### Requirement: Sign-in shows a short address and a QR code
 
-On `Sign in to Lichess` the backend SHALL start a listener on `0.0.0.0` and an OS-chosen port and show the address `http://<LAN IP>:<port>/s/<nonce>` as a QR code (always version 4, 33×33 modules) and as text, the USB address `http://10.11.99.1:<port>/s/<nonce>`, three steps and a note about Lichess's security warning, with the status `Waiting for you…`. The nonce SHALL be 128 random bits.
+On `Sign in to Lichess` the backend SHALL start a listener on `0.0.0.0` and an OS-chosen port and show the address `http://<LAN IP>:<port>/s/<nonce>` as a QR code (always version 4, 33×33 modules) and as text (the Wi-Fi address only: sign-in does not use the USB cable), three steps and a note about Lichess's security warning, with the status `Waiting for you…`. The nonce SHALL be 128 random bits.
 
 #### Scenario: The sign-in screen
 
@@ -51,29 +51,29 @@ On `Sign in to Lichess` the backend SHALL start a listener on `0.0.0.0` and an O
 `GET /s/<nonce>` SHALL answer `302` to `https://lichess.org/oauth` with `response_type=code`,
 `client_id=paperchess`, `redirect_uri=http://<IP>:<port>/callback` where `<IP>` is the local address of
 the accepted connection, `code_challenge_method=S256`, `code_challenge=base64url(SHA-256(verifier))`,
-`scope=board:play puzzle:read` and the session's `state`. The code verifier SHALL be 64 random
+`scope=board:play` and the session's `state`. The code verifier SHALL be 64 random
 bytes (base64url) and never leave the tablet's memory.
 
 #### Scenario: A phone on Wi-Fi
 
 - **WHEN** a browser requests `/s/<nonce>` through the tablet's Wi-Fi address
 - **THEN** the `Location` contains `redirect_uri=http%3A%2F%2F<wifi-ip>%3A<port>%2Fcallback`, the
-  S256 challenge and exactly the scopes `board:play puzzle:read`, and the status becomes
+  S256 challenge and exactly the scope `board:play`, and the status becomes
   `Log in on Lichess, then tap Authorize.`
 
-#### Scenario: A computer on the USB cable
+#### Scenario: A request on another local address
 
-- **WHEN** a browser requests `/s/<nonce>` through `10.11.99.1`
-- **THEN** the redirect URI uses `10.11.99.1` and the rest works the same
+- **WHEN** a browser requests `/s/<nonce>` through another address of the tablet than the first one
+- **THEN** the redirect URI uses the address that request arrived on and the rest works the same
 
 #### Scenario: Two addresses, one callback
 
-- **WHEN** a browser requests `/s/<nonce>` through the USB address, then through the Wi-Fi address, and the callback arrives through the Wi-Fi address
+- **WHEN** a browser requests `/s/<nonce>` through one local address, then through the Wi-Fi address, and the callback arrives through the Wi-Fi address
 - **THEN** the pinned redirect URI is the Wi-Fi one, the callback is accepted, and the token request carries exactly that `redirect_uri`
 
 #### Scenario: A callback on another address
 
-- **WHEN** `/s/<nonce>` was requested through the Wi-Fi address and a callback with the right state arrives through the USB address
+- **WHEN** `/s/<nonce>` was requested through the Wi-Fi address and a callback with the right state arrives through another local address
 - **THEN** it gets `400`, the session stays open and the status does not change
 
 #### Scenario: Wrong nonce
@@ -131,7 +131,7 @@ The listener SHALL accept only `GET /s/<nonce>` and `GET /callback`, pin the add
 #### Scenario: The phone is not on the same network
 
 - **WHEN** 60 s pass and no request has reached the listener
-- **THEN** the screen adds `Nothing has reached the tablet yet. Your phone must be on the same Wi-Fi as the tablet. A computer can use the USB cable and the second address.`
+- **THEN** the screen adds `Nothing has reached the tablet yet. Your phone must be on the same Wi-Fi as the tablet.`
   and the session stays open until its 5 minutes end or the user taps `Cancel`
 
 ### Requirement: The code is exchanged for a token and the token is stored safely
@@ -146,7 +146,7 @@ into the saved-game files, never into a log or an error text.
 
 - **WHEN** the exchange succeeds and `GET /api/account` returns the user name `Alice`
 - **THEN** the token file exists with mode `0600` and the menu shows `Signed in as Alice`, with
-  `Play a game`, `Puzzles`, `Sign out` and `Back to menu`
+  `Play a game`, `Sign out` and `Back to menu`
 
 #### Scenario: The exchange fails
 
@@ -202,7 +202,7 @@ game's marker SHALL stay until the user signs in again or out.
 
 ### Requirement: Sign-out revokes the token where possible
 
-`Sign out` SHALL be unavailable while a game, a seek or a puzzle is open. It SHALL send `DELETE
+`Sign out` SHALL be unavailable while a game or a seek is open. It SHALL send `DELETE
 /api/token`, delete the token file whether or not the request worked, and leave no stream or thread
 running.
 
@@ -218,6 +218,12 @@ running.
 - **THEN** the token file is still deleted and the menu shows
   `Signed out on this tablet. Lichess could not be reached to revoke the token: revoke it at lichess.org/account/oauth/token.`
 
+#### Scenario: Sign-out with a token file that cannot be deleted
+
+- **WHEN** the token file cannot be deleted
+- **THEN** no `DELETE /api/token` is sent, the account stays signed in and the menu shows
+  `Could not sign out. Try again.`
+
 #### Scenario: Sign-out during a game
 
 - **WHEN** a game is open
@@ -225,7 +231,7 @@ running.
 
 ### Requirement: Sign-in needs a second device and has no fallback
 
-Sign-in SHALL need a phone or computer that can reach the tablet over Wi-Fi or the USB cable. The app SHALL NOT offer typing a token or any other fallback.
+Sign-in SHALL need a phone or computer on the same Wi-Fi as the tablet. The app SHALL NOT offer typing a token or any other fallback.
 
 #### Scenario: No second device can reach the tablet
 

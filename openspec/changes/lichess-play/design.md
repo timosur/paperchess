@@ -13,7 +13,7 @@ never lost.
 
 Checked on 2026-12-29 (round 2: 2026-12-30). Sources are named in each decision: the Lichess API specification
 (`github.com/lichess-org/api`, `doc/specs`, short **API spec**), the Lichess server
-(`github.com/lichess-org/lila`, `modules/oauth`, `ui/puzzle`, short **lila**), crates.io
+(`github.com/lichess-org/lila`, `modules/oauth`, short **lila**), crates.io
 metadata and the crates' source, and probes built in `/tmp` (not in the repository). Things that
 could not be checked from the sandbox are marked **(unverified)**; each has a first verifying
 task or a `Manual:` check in `tasks.md` (task numbers refer to `tasks.md`).
@@ -21,7 +21,7 @@ task or a `Manual:` check in `tasks.md` (task numbers refer to `tasks.md`).
 **Decided by the board member (round 2), recorded here and in the specs:** (1) a seek is casual
 or rated, the user picks, default casual; (2) the five time controls stay; (3) the own DNS
 resolver is built, conditional on the early probe (decision 0); (4) no sign-in fallback without a
-second device; (5) puzzles need sign-in; (6) board moves need N stable reports and a wall-time
+second device; (5) [Lichess puzzles, dropped on 2026-12-31]; (6) board moves need N stable reports and a wall-time
 minimum, are legal, need no confirm tap, and a pawn on the last rank opens a picker; (7) leaving a
 running Lichess game for offline play is blocked, except as in (9); (8) `client_id` is
 `paperchess`; (9) the lock-out escape of decision 9.
@@ -29,21 +29,16 @@ running Lichess game for offline play is blocked, except as in (9); (8) `client_
 **Facts measured in the sandbox on 2026-12-30** (round 2, `curl` against `lichess.org`):
 `GET /oauth` with `redirect_uri=http://192.168.1.23:41234/callback` answers `303` to `/login`
 (accepted; the same for `http://127.0.0.1:…`); `redirect_uri=ftp://x/y` answers `400`;
-`redirect_uri=javascript:alert(1)` answers `403`; a scope list `board:play puzzle:read` is
-accepted the same way; `GET /api/puzzle/next` without a token answers `200`, with an invalid
-bearer token `401`; in 6 of 6 anonymous puzzles the side to move in `puzzle.fen` owns the piece
-on the from-square of `solution[0]`, and the `lastMove` target square is occupied (so `fen` is the
-position after `lastMove`). `lila` routes `/api/puzzle/next` through `AnonOrScoped(_.Puzzle.Read)`
-(`app/controllers/Puzzle.scala`).
+`redirect_uri=javascript:alert(1)` answers `403`; a scope list `board:play` is accepted the same way.
 
 ## Goals / Non-Goals
 
 **Goals:** sign in from a second device; seek a Rapid or Classical game; play it by touch or
-on the Chessnut Air with both clocks; survive close, sleep and crash mid-game; Lichess puzzles;
+on the Chessnut Air with both clocks; survive close, sleep and crash mid-game;
 all of it testable in the sandbox against a local fake Lichess; the local engine provably off.
 
 **Non-Goals:** see `proposal.md` (AI games, challenges, correspondence, game list, Blitz and
-faster, chat, analysis, takebacks, claiming wins, puzzle results, publishing).
+faster, chat, analysis, takebacks, claiming wins, Lichess puzzles, publishing).
 
 ## Decisions
 
@@ -52,6 +47,12 @@ faster, chat, analysis, takebacks, claiming wins, puzzle results, publishing).
 The riskiest facts are checked first, in `tasks.md` section 0: the sandbox facts above are
 recorded as fixtures and tests (task 0.1), and a **probe binary** is run on the tablet
 (**Manual M0**, task 0.3). Sections 2 and 3 depend on M0. What changes if it fails:
+
+**M0 result, 2026-12-30 (reMarkable 2, armv7 probe):** libc name resolution works (`resolve-libc` OK in 6 ms),
+TLS to `lichess.org` works with the bundled roots (200 in 216 ms), and a phone on Wi-Fi reached the listener.
+So **task 2.1 (own resolver) is dropped** and section 3 goes ahead as designed. The USB path was not tried, and
+the board member decided that **sign-in works over Wi-Fi only** (no `10.11.99.1`). The aarch64 probe (Paper Pro,
+Paper Pro Move, Paper Pure) has not been run on a device.
 
 | M0 result | Consequence |
 |---|---|
@@ -62,38 +63,35 @@ recorded as fixtures and tests (task 0.1), and a **probe binary** is run on the 
 | libc name resolution works in the static probe | **task 2.1 (own resolver) is dropped**; the `std` resolver is used (this is the better outcome) |
 | libc fails, the probe's own resolver works | task 2.1 proceeds as designed |
 | both fail (for example no usable `/etc/resolv.conf`) | stop and ask: fixed public DNS servers are a privacy decision for the board member; no Lichess code is merged before that |
-| a phone reaches the probe's listener over Wi-Fi and a computer over USB | section 3 as designed |
-| only Wi-Fi works | the screen drops the USB line and its text |
-| only USB works | the screen shows only the USB line; the QR code encodes it; the Wi-Fi hint text changes |
+| a phone reaches the probe's listener over Wi-Fi | section 3 as designed (the USB cable is not used: board decision 2026-12-30) |
 | neither works (AP isolation, a tablet firewall) | stop and ask: the sign-in design has no fallback (decision 4 of the board member); this is a blocker for the board member |
 
 ### 1. Shape: modes in the controller, one state message
 
 The controller's `Screen` (`Menu`, `Offline`, from the change `start-menu`) becomes a `Mode` and gains
-`LichessMenu`, `SignIn`, `Seek`, `Game`, `Puzzle`. **Offline mode** in this document means `Menu` or
-`Offline`: the start menu and the game against Stockfish. The offline `Game` and its save stay in the controller untouched in every mode
+`LichessMenu`, `SignIn`, `Seek`, `Game`. **Offline mode** in this document means `Menu`, `Offline`,
+`LichessMenu` or `SignIn`: the start menu, the game against Stockfish, and the two screens that only
+lead to Lichess (they hold no game and no lock). The offline `Game` and its save stay in the controller untouched in every mode
 (decision 9). The state message of `offline-mvp` stays one flat object, always complete, sent
 after every command, and gains one field and new values of another (`State.js` is extended the same way: unknown
 values replaced by safe defaults):
 
-- `screen`: `"menu" | "offline" | "lichessMenu" | "signIn" | "seek" | "game" | "puzzle"`. The frontend
+- `screen`: `"menu" | "offline" | "lichessMenu" | "signIn" | "seek" | "game"`. The frontend
   shows the screen the backend names; so a restart lands on the right screen: the
   start menu, or a Lichess game that is still running. An unknown value shows the start menu.
 - `lichess`: `null` in offline mode, else an object for the screen (field lists in decision 14).
 
-In `game` and `puzzle` the existing top-level fields (`fen`, `orientation`, `legalMoves`,
+In `game` the existing top-level fields (`fen`, `orientation`, `legalMoves`,
 `moves`, `status`, `notice`, `board`, `boardWait`, `mismatchSquares`, `lastMove`, `userColour`,
-`promotionCorrection`) describe the Lichess game or the puzzle, so `BoardView` and the dirty-set
+`promotionCorrection`) describe the Lichess game, so `BoardView` and the dirty-set
 code are reused. `MoveList` is **not shown** on any Lichess screen (the game screen has no room,
 decision 14); `moves` is still sent and the info strip shows the last move. `engine` is `"idle"`
 there. New commands (type 1): `lichess` (open the Lichess menu from the start menu), `lichessBack` (to the start menu;
-refused while a seek is open, or a game is open and its lock has not ended, decision 9; a puzzle is left
-with `puzzleBack` first), `signIn`,
+refused while a seek is open, or a game is open and its lock has not ended, decision 9), `signIn`,
 `signInCancel`, `signOut`, `seek` (`{"control":"10+0","rated":false}`; `rated` defaults to
 `false`), `seekCancel`,
 `resign`, `abort`, `drawOffer`, `drawAccept`, `drawDecline` (`resign` is the existing command,
-valid in `game` mode), `done` (leave a finished game or puzzle), `puzzle`, `puzzleNext`,
-`puzzleRetry`, `puzzleBack`. `move` and `promote` keep their meaning in `game` and `puzzle`. A command in the
+valid in `game` mode), `done` (leave a finished game). `move` and `promote` keep their meaning in `game`. A command in the
 wrong mode is refused and answered with a full state like every refused command today.
 
 ### 2. HTTP and TLS client: `ureq` 3 with `rustls` on `ring`, bundled roots
@@ -168,7 +166,7 @@ the **same glibc version at runtime**; the probe's linker said so
 libraries from the glibc version used for linking`). `AGENTS.md` says the sandbox glibc
 (2.41) is newer than the tablet's, so name resolution in the packaged backend is likely to fail
 or misbehave **(unverified; settled first by `Manual:` M0, decision 0)**. Decision (board
-member, round 2): **build a small own UDP resolver, conditional on M0** (one A query for `lichess.org`, nameservers from `/etc/resolv.conf`, 2 s timeout, 3
+member, round 2): **build a small own UDP resolver, conditional on M0 — dropped after M0 on 2026-12-30: libc resolution works on the reMarkable 2** (one A query for `lichess.org`, nameservers from `/etc/resolv.conf`, 2 s timeout, 3
 tries, parsing hardened as untrusted input, about 120 lines) plugged into `ureq`'s `Resolver`
 trait (`ureq-3.6.1/src/unversioned/resolver.rs`; the module is called `unversioned`, so `ureq`
 is pinned `=3.6.x` and the adapter is isolated in one file). IPv4 only: IPv6 on the tablet is
@@ -266,20 +264,9 @@ The loop stays single-threaded and owns all state. Network I/O is blocking and l
 | move | `POST /api/board/game/{id}/move/{uci}` | `board:play` |
 | resign / abort | `POST /api/board/game/{id}/resign`, `/abort` | `board:play` |
 | draw | `POST /api/board/game/{id}/draw/yes` (offer, or accept the opponent's), `/draw/no` (decline) | `board:play` |
-| puzzle | `GET /api/puzzle/next?difficulty=normal` | `puzzle:read` |
 
-**Scopes: `board:play puzzle:read`.** `board:play` is named by every Board endpoint above
-(`api-board-*.yaml`, `api-stream-event.yaml`). `puzzle:read` is the scope the spec names for
-`/api/puzzle/next` (`api-puzzle-next.yaml`; `lila` `Puzzle.scala`: `apiNext = AnonOrScoped(_.Puzzle.Read)`).
-The call also works without a token (checked: `200`; an invalid bearer gets `401`). **Kept, because
-the response differs with a token** (API spec: "If authenticated, only returns puzzles that the
-user has never solved before", and `difficulty` is "relative to the authenticated user puzzle
-rating, or 1500 if anonymous"), so a 2200-rated or 900-rated user gets fitting puzzles. Sign-in
-stays required either way (board member, decision 5). Without `puzzle:read` (M-3 asked for the
-minimum) the app would send puzzle requests without a token and get 1500-relative puzzles;
-this was open question A, decided: keep. Because results are not reported, Lichess does not learn what was solved
-here, so repeats are possible: the app keeps the last 50 puzzle ids in memory and asks once more
-(at most twice per tap) when it gets one of them. `puzzle:write` is not requested. `/api/account`, `/api/account/playing` and `DELETE /api/token` need
+**Scope: `board:play`.** `board:play` is named by every Board endpoint above
+(`api-board-*.yaml`, `api-stream-event.yaml`). `/api/account`, `/api/account/playing` and `DELETE /api/token` need
 only a valid token. Scope names and the absence of danger-list scopes are in
 `lila modules/oauth/src/main/OAuthScope.scala`.
 
@@ -314,7 +301,7 @@ Implementation: a `RateGate` in the controller. A 429 on any request closes the 
 requests wait, stream reconnects wait), already open streams are not touched. The user sees
 `Lichess asked the app to wait. Trying again in about 1 min.` (rounded up to whole minutes, no
 ticking text on e-ink). A game move waiting behind the gate is sent when it opens, and the
-status says so. Nothing polls: puzzles are fetched on a tap, the event stream replaces polling,
+status says so. Nothing polls: the event stream replaces polling,
 `account/playing` is called once per start and per resume.
 
 ### 5. Untrusted input from Lichess
@@ -337,7 +324,7 @@ Everything from Lichess (and the browser during sign-in) is parsed by a validati
   the Board API takes `e1g1` **(unverified: both forms are accepted, and `e1g1` is sent; M6)**) and is
   applied only if legal. A game whose moves are illegal is **not** shown: the stream is dropped and
   re-read (three bad tries, then `Lichess sent a game the app cannot read.`).
-- **Text from Lichess** shown on screen (user names, titles, puzzle ids) is reduced to the
+- **Text from Lichess** shown on screen (user names, titles) is reduced to the
   charset Lichess itself documents (`[A-Za-z0-9_-]`, 2–30 characters for a user name; ids
   `[A-Za-z0-9]{1,12}`), ratings to `0–4000`; anything else is replaced by `Opponent` or omitted.
   Server error texts are **never** shown; the app shows its own texts for each status (400, 401,
@@ -378,23 +365,20 @@ Facts from the sources:
 2. It binds **`0.0.0.0:0`** (an OS-chosen port, normally 32768–60999) and starts `li-auth`. If
    the bind fails: `Sign-in could not start on this tablet.`
 3. **Addresses shown.** Wi-Fi/LAN address: found by connecting a UDP socket to a public address
-   (no packet is sent) and reading `local_addr()`: the address of the default route. USB address:
-   `10.11.99.1`, the tablet's address on the USB cable (`README.md`; it works while the port is
-   in `gadget` mode, which is the sign-in default). The QR code and the first line encode
-   `http://<lan-ip>:<port>/s/<nonce>` (at most 53 characters: an IPv4 address, a port and the nonce); the second line shows `http://10.11.99.1:<port>/s/<nonce>`
-   for a computer on the cable. No default route: `The tablet has no network address. Connect it to
+   (no packet is sent) and reading `local_addr()`: the address of the default route. There is **no USB
+   address** (board decision 2026-12-30: only direct Wi-Fi is supported). The QR code and the one address line encode
+   `http://<lan-ip>:<port>/s/<nonce>` (at most 53 characters: an IPv4 address, a port and the nonce). No default route: `The tablet has no network address. Connect it to
    Wi-Fi and try again.` (the token exchange needs the internet anyway).
 4. The short URL is served by the tablet: **`GET /s/<nonce>` answers `302` to the long Lichess
    authorize URL**:
    `https://lichess.org/oauth?response_type=code&client_id=paperchess&redirect_uri=<urlenc
-   http://IP:PORT/callback>&code_challenge_method=S256&code_challenge=<challenge>&scope=board%3Aplay%20puzzle%3Aread&state=<state>`.
+   http://IP:PORT/callback>&code_challenge_method=S256&code_challenge=<challenge>&scope=board%3Aplay&state=<state>`.
    The long URL would make a QR code of about 65×65 modules, hard to scan from e-ink; the
    short one is **exactly 33×33**: version 4, error correction M (62 bytes of capacity; the longest
    possible text is 53 bytes). The encoder is called with `minversion = maxversion = 4`, so the size is
    always 33; if it returns an error the sign-in fails with `Sign-in could not start on this tablet.`
    (`qrcodegen` measured: size 33 for a 50-character text). **`IP` is the local address of the accepted connection**
-   (`TcpStream::local_addr()`), i.e. the address the phone actually used, so Wi-Fi and USB both
-   work and no `Host` header is trusted. **The session pins the `redirect_uri` of the latest valid
+   (`TcpStream::local_addr()`), i.e. the address the phone actually used, so no `Host` header is trusted. **The session pins the `redirect_uri` of the latest valid
    `/s/<nonce>` request**, i.e. the address and port that request arrived on. A later `/s/` request
    through another address replaces the pin (the browser will use the redirect of its own last
    request); a callback is accepted **only if it arrives on the pinned local address** (compared with
@@ -453,8 +437,7 @@ Facts from the sources:
 
 **Phone not on the same network.** The phone's browser cannot open the address; the tablet sees
 no request. After 60 s without any request the screen adds: `Nothing has reached the tablet yet.
-Your phone must be on the same Wi-Fi as the tablet. A computer can use the USB cable and the
-second address.` The session stays open until its 5 minutes are over or `Cancel`. If Wi-Fi
+Your phone must be on the same Wi-Fi as the tablet.` The session stays open until its 5 minutes are over or `Cancel`. If Wi-Fi
 is on but the router isolates clients ("AP isolation"), the same text applies. **There is no
 fallback without a second device that can reach the tablet** (board member, decision 4). The probe
 M0 shows early whether the listener can be reached at all (decision 0).
@@ -484,9 +467,13 @@ redirects, and what the warning looks like, is **(unverified)** → `Manual:` M3
   `Your Lichess sign-in is no longer valid.` with a `Sign in again` button. A running game's marker
   (decision 9) stays; after signing in again the game is found and continued. `expires` is
   checked at start: a past value shows the same text without a request.
+  The expired state is not saved: after a restart the account shows as signed in until the next
+  request fails with `401`.
 - **Sign-out** is a button in the menu, disabled while a game or seek is open. It sends
   `DELETE /api/token` (Bearer) and **always deletes the file**, also when the request fails.
   Failure text: `Signed out on this tablet. Lichess could not be reached to revoke the token: revoke it at lichess.org/account/oauth/token.`
+  If the token file cannot be deleted, nothing else happens: no `DELETE /api/token`, the account
+  stays signed in, and the status reads `Could not sign out. Try again.`
   Success: `Signed out.` After sign-out no stream or thread remains and no connection is opened
   until the next sign-in.
 
@@ -523,8 +510,9 @@ output for a fixed text and checks the finder patterns; `Manual:` M3 scans the r
   outside offline mode. **`shutdown()` and `save_now()` are guarded the same way** (review finding
   M-2): `Controller::shutdown()` calls `save_now()`, and `save()` rotates `save` into `save.prev`;
   both therefore write only in offline mode and only when the offline game changed since its last
-  successful save (`dirty`). In `LichessMenu`, `SignIn`, `Seek`, `Game` and `Puzzle` they write nothing to
-  `save*`, on the SIGTERM path, the terminate message and the socket-closed path alike. Tests:
+  successful save (`dirty`). In `Seek` and `Game` they write nothing to
+  `save*` (`LichessMenu` and `SignIn` are offline mode: they write as in `Menu`; `enter_seek` saves first and
+  stays in the Lichess menu when that fails), on the SIGTERM path, the terminate message and the socket-closed path alike. Tests:
   `save_untouched` (play offline moves, play a Lichess game to the end, assert the bytes and
   modification time of `save` and `save.prev` did not change) and `shutdown_in_lichess_mode`
   (close the socket and send SIGTERM in `Game` mode, same assertion).
@@ -578,7 +566,7 @@ output for a fixed text and checks the finder patterns; `Manual:` M3 scans the r
     clock stuck in the past or set back ends the lock after one `lock_limit` of observed time. A
     clock that **jumps forward** adds the jump and may end the lock early; that is acceptable only
     because of the next rule (the deadline check), which keeps the lock whenever the game is visibly
-    still running. A pure `LockClock { locked_for, seen_at }` with `advance(mono, wall)` and
+    still running. A pure `LockClock { locked_for, seen_ms }` with `advance(mono, wall)` and
     `restart(now)` carries all of this and is unit tested without a clock.
   - A `seeking` marker's lock is 25 minutes of `lockedFor` (the 20-minute seek limit of decision 11 plus a
     5-minute grace); a `game` marker's lock is `lock_limit`: `lock_limit = min( 2 × 60 × time +
@@ -587,13 +575,17 @@ output for a fixed text and checks the finder patterns; `Manual:` M3 scans the r
     15+10 → 140 min; 30+0 → 70 min; 30+20 → 270 min (a unit test pins this table).
   - **The lock ends when** (a) the server confirms the game has ended (the usual path), or (b)
     `lockedFor` has reached its limit **and the deadline check cannot confirm that the game is
-    running**. The deadline check is one `GET /api/account/playing` (5 s timeout) made when the limit
+    running**. The deadline check is one `GET /api/account/playing?nb=50` (5 s timeout) made when the limit
     is reached (while running, at the limit; at start, after the first state message; see the next point). If it lists the stored
     game, or the game stream answers `started`/`created`, the lock **stays**, the game is resumed as
-    usual, and the check repeats every 10 minutes. If there is no token, no network, a `401`, any
-    other error, or the game is not listed, the lock is released: the marker is deleted and the
+    usual, and the check repeats every 10 minutes. If the check cannot be made (no network, any other error)
+    or does not list the game, but the **game stream is open and shows a game that is not over**, the lock
+    stays as well and the check repeats (the engine rule: a running game is never released from under
+    the user). If there is no token, no network and no open stream, a `401`, any
+    other error with the stream down, or the game is not listed and the stream is down, the lock is released: the marker is deleted and the
     engine and the offline game are free again. For a `seeking` marker the same check adopts a game
     that matches the seek (decision 9 adoption rules) and otherwise drops the marker.
+    A full list (`nb=50` returns 50 games) that does not contain the game proves nothing, since the game may lie beyond it: such an `Unconfirmed` answer keeps a `game` lock only until the lock's observed time reaches the 6 h cap of `lock_limit` (6 h 10 min); after that the lock is released. A `Listed` answer keeps the lock as before.
     A game that really goes longer than the limit is kept by the check as long as Lichess lists it;
     with no network the app cannot know, which is the accepted cost.
   - **The start-up check never delays the first screen.** At start the backend sends the first state message (the locked or resume state: `Resuming your Lichess game…` with the lock notice) **before** the check; the check runs afterwards and its result is a later state message. Until it resolves the screen shows that locked or resume state.
@@ -616,16 +608,14 @@ output for a fixed text and checks the finder patterns; `Manual:` M3 scans the r
 ### 10. The engine stays off
 
 - **Rule.** The local engine runs only in offline mode, and only when no **locking** marker exists
-  (decision 9: a marker whose lock has ended is deleted, not kept). Entering `seek` or `puzzle` (the
-  first tap that can lead to a Lichess game or puzzle) kills the engine process (`Engine::kill`) and
+  (decision 9: a marker whose lock has ended is deleted, not kept). Entering `seek` (the
+  first tap that can lead to a Lichess game) kills the engine process (`Engine::kill`) and
   marks the offline game's reply as pending; leaving to the start menu runs `settle()`, which asks the
   engine again (the same path as "the crash after the user's move" after a restart).
   `ensure_engine()` returns `false` whenever the mode is not offline or a locking marker exists, so no code path can
   start it; `settle()` is guarded the same way, and `restart_engine` and `newGame` are refused outside
   offline mode.
-- **Leaving is blocked** while a seek, or a game that has not finished and whose lock has not ended, is open. A
-  puzzle holds nothing and is left with `Back` (to the Lichess menu, decision 16), after which the
-  engine may run again. A refused `lichessBack` shows no button (texts in decision 14). So the offline game cannot be used as an engine
+- **Leaving is blocked** while a seek, or a game that has not finished and whose lock has not ended, is open. A refused `lichessBack` shows no button (texts in decision 14). So the offline game cannot be used as an engine
   next to an open Lichess game, and the user is not stuck: `Resign`, `Abort`, `Cancel seek`, `Done`, the
   end of the game and the lock limit all free the screen.
 - **Test** (`engine_off`): `PAPERCHESS_ENGINE` points to `backend/tests/fake_engine.sh` extended
@@ -712,17 +702,17 @@ output for a fixed text and checks the finder patterns; `Manual:` M3 scans the r
   stream close. Ratings after the game are not fetched.
 - **Resume** is decision 9.
 
-### 13. The Chessnut Air in Lichess games and puzzles
+### 13. The Chessnut Air in Lichess games
 
 The offline recognizer is reused through parameters (`Recognizer::new(accepted, Params)`, the
 current constants become the offline `Params`):
 
-| | Offline | Lichess game | Puzzle |
-|---|---|---|---|
-| stable reports before a move is judged | 3 (≈ 0.3 s) | **8 (≈ 0.8 s)** | 5 (≈ 0.5 s) |
-| minimum wall time of that stability (monotonic) | none | **700 ms** | **700 ms** |
-| pawn left on the last rank | plays a queen, correctable on the screen | **not played**: shows a picker | not played: shows a picker |
-| castle half made / mismatch delay / pieces in the air | unchanged (30 reports / 10 reports / ≤ 2) | unchanged | unchanged |
+| | Offline | Lichess game |
+|---|---|---|
+| stable reports before a move is judged | 3 (≈ 0.3 s) | **8 (≈ 0.8 s)** |
+| minimum wall time of that stability (monotonic) | none | **700 ms** |
+| pawn left on the last rank | plays a queen, correctable on the screen | **not played**: shows a picker |
+| castle half made / mismatch delay / pieces in the air | unchanged (30 reports / 10 reports / ≤ 2) | unchanged |
 
 **Confirmation rule for a board move in a Lichess game** (it is final on the server):
 
@@ -786,7 +776,7 @@ play works.`; the game, the clocks and the stream are untouched and touch contin
 that was being recognised at that moment is not sent.
 
 **Where the Lichess position comes from.** One function `Controller::board_target()` returns
-the position the board is compared with (the offline game, the live game, or the puzzle) and
+the position the board is compared with (the offline game or the live game) and
 whether the user may move now; `read_position`, `follow_with_board` and `light_last_move` use it
 instead of `self.game` directly. A board connected in a Lichess game is anchored on the live
 position (`Recogniser::reanchor`), so the old offline position is never compared.
@@ -806,8 +796,8 @@ the backend is shown as is.
 **Lichess menu (`lichessMenu`)** — title `Lichess` (56 px, y 140–240). Signed out: text
 `Sign in to play on Lichess. Offline play does not need an account.` and the buttons
 `Sign in to Lichess` and `Back to menu` (1356×160, x 24, y 330 and 530). Signed in:
-`Signed in as <name>` (name not fetched: `Signed in.`), buttons `Play a game`, `Puzzles`, `Sign out`,
-`Back to menu` (y 330, 530, 730, 930). Refresh: the status line and the one text line.
+`Signed in as <name>` (name not fetched: `Signed in.`), buttons `Play a game`, `Sign out`,
+`Back to menu` (y 330, 530, 730). Refresh: the status line and the one text line.
 Error: `No connection to Lichess.` in the status. Expired token: `Your Lichess sign-in is no longer
 valid.` and `Sign in again` replaces `Sign in to Lichess`. Rate limited: the wait text of decision 4.
 
@@ -822,10 +812,9 @@ y  230–470  1. On your phone or computer, scan the code or open the address.
             `Lichess may say the connection is not secure. That is the link back to this
              tablet on your own network.`                      (30 px, italic)
 y  500–1100 QR code 574×574 px at x 415, y 520 (white quiet zone included)
-y 1120–1420 `Wi-Fi:` http://192.168.1.23:41234/s/…            (34 px monospace, wraps to 2 lines)
-            `USB cable:` http://10.11.99.1:41234/s/…
+y 1120–1260 `Wi-Fi:` http://192.168.1.23:41234/s/…            (34 px monospace, wraps to 2 lines)
 y 1440–1620 hint (after 60 s): `Nothing has reached the tablet yet. Your phone must be on the
-            same Wi-Fi as the tablet. A computer can use the USB cable and the second address.`
+            same Wi-Fi as the tablet.`
 y 1722–1872 `Cancel` (x 24, 600×150); after a failure `Try again` beside it
 ```
 
@@ -877,7 +866,7 @@ connected and in sync), `Waiting for <name>…`, `Make your opponent's move on t
 the mismatch text (decision 13), `No connection to Lichess. Reconnecting…`,
 `Your move was not sent yet. Reconnecting…`, `Lichess did not accept your move.`,
 `Lichess did not accept your move. Move the pieces back to match.` (board connected),
-`Time is up — waiting for Lichess.`, `<name> has left the game.`, `Draw offered.` (info strip), `Resuming your Lichess game…`, the lock notice `Offline play will be available again in about 80 min.` (notice strip), `This Lichess game must have ended by now. Open lichess.org to see the result.` (with `Done`),
+`Time is up — waiting for Lichess.`, `<name> has left the game.`, `Draw offered.` (info strip), `Lichess did not answer. Try again.` (a resign or abort that failed), `Resuming your Lichess game…`, `No connection to Lichess. Your game is still running. Trying again…`, `Sign in again to continue your Lichess game.`, `That Lichess game is no longer running.`, the lock notice `Offline play will be available again in about 80 min.` (notice strip), `This Lichess game must have ended by now. Open lichess.org to see the result.` (with `Done`),
 `Your Lichess sign-in is no longer valid.` + `Sign in again` in the info strip,
 `This Lichess game cannot be played here. Open it on lichess.org.`, `Lichess sent a game the app cannot read.`.
 Results (status line, from `status`/`winner`, names sanitised): `Checkmate — you win.`,
@@ -894,22 +883,6 @@ changed, the button row only when a label changes. The frontend's dirty set gain
 **Clock display** (decision 15 gives the numbers): the controller sends text, the frontend
 only shows it. The box of the side to move is drawn inverted (white on black), the other plain,
 so the turn is visible without colour.
-
-**Puzzle (`puzzle`)** — board 1404 px at y 130:
-
-```text
-y    0–130   status
-y  130–1534  board 1404×1404  (y 130–1534)
-y 1534–1684  buttons 150 px: `Next puzzle` · `Try again` · `Flip board` · `Connect board`/`Disconnect board`
-y 1684–1872  info (188 px): `Puzzle rating 1544` · `Find the best move for White.`
-                            and `Back` (500×100) at the right
-```
-
-Statuses: `Fetching a puzzle…`, `Find the best move for White.` / `…for Black.`, `Correct. Keep going.`,
-`Solved!`, `Not the solution. Try again.` (touch) or `Not the solution. Move the pieces back to match, then try again.` (a board is connected and still shows the wrong move), `Could not get a puzzle. Check the connection.`,
-`Lichess sent a puzzle the app cannot use. Try another.`, `Make your opponent's move on the board`,
-plus the 401/429 texts. The puzzle's themes are not shown (they give the answer away).
-`Back` (command `puzzleBack`) is available any time (a puzzle holds nothing to lose) and leads to the Lichess menu. Refresh: squares, status, info line.
 
 ### 15. The clock
 
@@ -942,34 +915,10 @@ plus the 401/429 texts. The puzzle's themes are not shown (they give the answer 
   fresh values replace them. The number of bands and thresholds are constants in one table;
   `Manual:` M8 judges ghosting and readability on the tablet and may change them.
 
-### 16. Puzzles
+### 16. (dropped)
 
-Source: API spec `api-puzzle-next.yaml`, `PuzzleAndGame.yaml`; `lila ui/puzzle/src/moveTest.ts`
-for the rule; one live anonymous sample (`GET /api/puzzle/next`: `puzzle.fen` has the side to
-move that plays `solution[0]`, and `puzzle.lastMove` is the opponent's move already played in
-that FEN: the FEN of the sample, `2k3r1/1b2bp2/ppq1p2p/8/5Q2/1NP2N1P/PP3PP1/3R2K1 b - - 0 1`
-with `lastMove e5f4`, `solution c6f3 f4f3 b7f3`, has black to move and `c6f3` legal in it).
-
-- **Fetch.** `GET /api/puzzle/next?difficulty=normal` with the token on tap (`Puzzles`, `Next puzzle`). The
-  last 50 puzzle ids are kept in memory; if the answer is one of them the app asks once more (at most
-  twice per tap).
-  Validate: `fen` legal, `solution` non-empty (≤ 60 entries) and **every move legal in turn**
-  from the FEN, `rating` 0–4000, `id` charset. Any failure: `Lichess sent a puzzle the app
-  cannot use. Try another.` The user plays the side to move in the FEN.
-- **Checking** (no engine). The user's move number *i* (0-based) is **correct** if it equals
-  `solution[2i]` or **it checkmates** (`lila moveTest.ts`: a node whose SAN ends with `#` is a
-  win) — moves are compared as `shakmaty` moves, never as strings, so the castling forms
-  `e1g1` and `e1h1` are the same (Lichess's `altCastles` handles exactly this). Correct and not
-  the last: the opponent's reply `solution[2i+1]` is played at once (lit on the board while
-  a board is connected, as in decision 13); the last: `Solved!`. Wrong: the move is taken back,
-  `Not the solution. Try again.`; `Try again` restarts the puzzle, `Next puzzle` fetches
-  another.
-- **Not reported** to Lichess (`puzzle:write` is not requested), nothing is stored, a puzzle is
-  gone when the app closes (the next start shows the start menu). No engine runs.
-- **Failures.** Fetch error, `401`, `429` and no connection use the texts of decision 14 and
-  leave the previous puzzle as it was. The game stream and the event stream are not used.
-
-### 17. Testing without Lichess: a local fake server
+Lichess puzzles were part of this change and are out of it since 2026-12-31: the app has offline puzzles (`local-puzzles`). The number stays so that the other decisions keep theirs.
+$1 Testing without Lichess: a local fake server
 
 `backend/tests/support/fake_lichess.rs` (std only, no dependency): a `TcpListener` on
 `127.0.0.1:0`, one thread per connection, HTTP/1.1 with chunked bodies. A test builds a
@@ -988,8 +937,7 @@ with `lastMove e5f4`, `solution c6f3 f4f3 b7f3`, has black to move and `c6f3` le
 - Redirect, header and slow-client tests (review findings M-4): a fake server that answers `302` to a second loopback server proves that redirects are not followed and no `Authorization` reaches the second server; `N` slow `TcpStream`s plus one valid callback prove that the callback is served; the pin test opens `/s/` through two local addresses (`127.0.0.1` and, where available, `127.0.0.2`) and the callback through each.
 - A **fake DNS server** (UDP on 127.0.0.1) for the resolver tests; recorded NDJSON fixtures
   (`backend/tests/fixtures/lichess/*.ndjson`) built from the examples in the API spec repo
-  (`doc/specs/examples/board-streamBoardGameState-*.json.yaml`, `stream-gameStart.json.yaml`,
-  `puzzles-getNewPuzzle.json.yaml`) and from the first real game (M5).
+  (`doc/specs/examples/board-streamBoardGameState-*.json.yaml`, `stream-gameStart.json.yaml`) and from the first real game (M5).
 - `PAPERCHESS_LICHESS_URL` is accepted **only** when it is `http://127.0.0.1:<port>` (the IP literal;
   not `localhost`, which would need a lookup); any other value is ignored with a log line, so the token can never
   be sent to a host chosen through the environment. The default is `https://lichess.org`. The
@@ -1038,9 +986,9 @@ Recorded as decided; they are no longer open questions.
 
 1. A seek is **casual or rated**, the user picks, default casual (decision 4, decision 14, specs `lichess-seek` and `lichess-game`).
 2. The five time controls stay (decision 4).
-3. The **own DNS resolver is built**, conditional on the early probe M0 (decisions 0 and 2, task 2.1).
+3. The own DNS resolver is **not built**: the probe M0 of 2026-12-30 showed that libc resolution works (decisions 0 and 2, task 2.1 dropped).
 4. **No sign-in fallback** without a second device (decision 6).
-5. **Puzzles require sign-in** (decision 4, spec `lichess-puzzles`).
+5. [Lichess puzzles were dropped on 2026-12-31; offline puzzles (`local-puzzles`) cover this for now.]
 6. A board move is sent when it is stable (N reports **and** 700 ms), legal, with **no confirm tap**; a pawn on the last rank opens a picker (decision 13).
 7. Leaving a running Lichess game for offline play is **blocked**, except by the lock-out escape (decisions 9 and 10).
 8. `client_id` is `paperchess` (decision 6).
@@ -1050,10 +998,7 @@ Recorded as decided; they are no longer open questions.
 
 The former open questions A–D are **decided**; no open question remains:
 
-A. **Keep the `puzzle:read` scope?** The endpoint works anonymously, but with a token the puzzles fit the
-   user's rating and skip ones solved on Lichess (API spec); without the scope the app would call it
-   without a token (1500-relative puzzles). **Decided: keep the scope** (decision 4); the cost is one
-   more line on the Lichess authorize page.
+A. **The scope** is `board:play` only: `puzzle:read` was dropped with the Lichess puzzles (2026-12-31).
 B. **The lock limit parameters:** 300 moves per side for the increments, a 10-minute grace, a 6-hour cap
    and a 25-minute `seeking` life (decision 9). **Decided: these**, with the deadline check of decision 9 (a game that Lichess still lists never loses its lock); a longer game than the limit is
    unlikely and the user can always continue it on lichess.org.

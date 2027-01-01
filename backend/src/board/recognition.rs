@@ -70,6 +70,14 @@ impl Params {
         min_hold: Some(Duration::from_millis(700)),
         default_queen: false,
     };
+    /// A Lichess game: 8 reports and at least 700 ms (a move there is final), never a default
+    /// queen: a pawn left on the last rank asks for the new piece (see
+    /// [`Recognizer::with_promotion_prompt`]).
+    pub const LICHESS: Params = Params {
+        stable_reports: 8,
+        min_hold: Some(Duration::from_millis(700)),
+        default_queen: false,
+    };
 }
 
 /// A move read from the board.
@@ -93,6 +101,10 @@ pub enum BoardStatus {
     /// The squares (at most [`MAX_MISMATCH_SQUARES`], in the order a1, b1 … h8) where the
     /// stable board differs from the accepted position.
     Mismatch(Vec<String>),
+    /// Only with [`Recognizer::with_promotion_prompt`]: a pawn rests on the last rank where a
+    /// legal promotion would end (`from`, `to`). Nothing is played until the new piece is put
+    /// down or picked on the screen.
+    PromotionNeeded { from: String, to: String },
 }
 
 pub struct Recognizer {
@@ -113,6 +125,8 @@ pub struct Recognizer {
     /// to show the position before it, then the one after it.
     pending: Option<Pending>,
     engine_move_made: bool,
+    /// A pawn left on the last rank is reported as [`BoardStatus::PromotionNeeded`].
+    promotion_prompt: bool,
 }
 
 /// The engine's move that waits to be made on the board.
@@ -143,7 +157,14 @@ impl Recognizer {
             default_queens: Vec::new(),
             pending: None,
             engine_move_made: false,
+            promotion_prompt: false,
         }
+    }
+
+    /// Report a pawn left on the last rank as [`BoardStatus::PromotionNeeded`] (a Lichess game).
+    pub fn with_promotion_prompt(mut self) -> Recognizer {
+        self.promotion_prompt = true;
+        self
     }
 
     pub fn accepted(&self) -> &Board {
@@ -303,6 +324,20 @@ impl Recognizer {
                     self.status = BoardStatus::Synced;
                     return Some(found);
                 }
+                if self.promotion_prompt {
+                    if let Some((from, to)) = pawn_on_last_rank(position, &report) {
+                        let held = self.params.min_hold.is_none_or(|hold| {
+                            self.run_since
+                                .is_some_and(|since| now.saturating_duration_since(since) >= hold)
+                        });
+                        self.status = if held {
+                            BoardStatus::PromotionNeeded { from, to }
+                        } else {
+                            BoardStatus::Settling
+                        };
+                        return None;
+                    }
+                }
             }
         }
         // No legal move explains it. A castle half made (a king or a rook in the hand, the other
@@ -331,6 +366,7 @@ impl Recognizer {
 pub fn status_text(status: &BoardStatus) -> Option<String> {
     match status {
         BoardStatus::Mismatch(squares) => Some(crate::texts::board_differs(squares)),
+        BoardStatus::PromotionNeeded { .. } => Some(crate::texts::PROMOTION_PROMPT.to_string()),
         BoardStatus::Synced | BoardStatus::Settling => None,
     }
 }
@@ -405,6 +441,29 @@ fn find_move(position: &Chess, board: &Board, default_queen: bool) -> Option<Fou
         }
     }
     None
+}
+
+/// A legal promotion of `position` after which `board` shows the pawn still on the last rank
+/// (the new piece not yet put down): its squares.
+fn pawn_on_last_rank(position: &Chess, board: &Board) -> Option<(String, String)> {
+    position
+        .legal_moves()
+        .iter()
+        .filter(|m| m.promotion() == Some(Role::Queen))
+        .find(|m| {
+            let mut shown = after(position, m).board().clone();
+            if let Some(piece) = shown.piece_at(m.to()) {
+                shown.set_piece_at(
+                    m.to(),
+                    shakmaty::Piece {
+                        color: piece.color,
+                        role: Role::Pawn,
+                    },
+                );
+            }
+            &shown == board
+        })
+        .and_then(|m| Some((m.from()?.to_string(), m.to().to_string())))
 }
 
 /// `m` moves a rook from its corner to the square it lands on when castling, and that castle is

@@ -8,7 +8,7 @@ The move recognition of the Chessnut Air gets parameters per mode, so Lichess pl
 
 ### Requirement: Recognition parameters per mode
 
-The recognizer SHALL take its stable reports, a minimum wall time and its promotion rule as parameters. Offline keeps 3 reports, no minimum and a queen by default. A Lichess game uses 8 reports and a puzzle 5, both with at least 700 ms and never a default queen. The other rules (pieces in the air, castle hold, one-second mismatch delay, LED encoding) are the same everywhere.
+The recognizer SHALL take its stable reports, a minimum wall time and its promotion rule as parameters. Offline keeps 3 reports, no minimum and a queen by default. A Lichess game uses 8 reports with at least 700 ms and never a default queen. The other rules (pieces in the air, castle hold, one-second mismatch delay, LED encoding) are the same everywhere.
 
 #### Scenario: Offline behaviour is unchanged
 
@@ -27,12 +27,12 @@ The recognizer SHALL take its stable reports, a minimum wall time and its promot
 
 #### Scenario: A pawn on the last rank
 
-- **WHEN** a pawn rests on the last rank with the game or puzzle parameters
+- **WHEN** a pawn rests on the last rank with the Lichess game parameters
 - **THEN** the recognizer reports `promotion needed` for that move and no move
 
 ### Requirement: One position to compare with
 
-The board SHALL be compared with the position of the mode it is in (the offline game, the Lichess game or the puzzle) and re-anchored when the mode or the game changes.
+The board SHALL be compared with the position of the mode it is in (the offline game or the Lichess game) and re-anchored when the mode or the game changes.
 
 #### Scenario: Entering a Lichess game with a board connected
 

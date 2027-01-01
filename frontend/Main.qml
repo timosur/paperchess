@@ -21,10 +21,27 @@ Rectangle {
         id: backend
     }
 
-    // The backend names the screen: `menu` (also before the first state), `recent`, `offline`, `review`, `marks`, `openings`, `opening`, `puzzles`, `localPuzzle` or `export`.
+    // The backend names the screen: `menu` (also before the first state), `recent`, `offline`, `review`,
+    // `marks`, `openings`, `opening`, `puzzles`, `localPuzzle`, `lichessMenu`, `signIn`, `seek`, `game` or `export`.
+    readonly property string screen: backend.state ? backend.state.screen : "menu"
     MenuScreen {
         id: menuScreen
 
+        anchors.fill: parent
+        backend: backend
+    }
+
+    LichessMenu {
+        anchors.fill: parent
+        backend: backend
+    }
+
+    SignInScreen {
+        anchors.fill: parent
+        backend: backend
+    }
+
+    SeekScreen {
         anchors.fill: parent
         backend: backend
     }
@@ -37,7 +54,7 @@ Rectangle {
     // The game, and an archived game in the viewer, which draws the same board.
     GameScreen {
         anchors.fill: parent
-        visible: backend.state !== null && (backend.state.screen === "offline" || backend.state.screen === "review")
+        visible: root.screen === "offline" || root.screen === "review"
         backend: backend
     }
 
@@ -71,6 +88,12 @@ Rectangle {
     }
 
     PuzzleScreen {
+        anchors.fill: parent
+        backend: backend
+    }
+
+    // A game on Lichess: its own board (162 px squares), named `gameBoard`.
+    LichessGameScreen {
         anchors.fill: parent
         backend: backend
     }

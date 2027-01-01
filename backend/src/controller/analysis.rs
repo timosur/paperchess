@@ -174,6 +174,11 @@ impl Blocker {
 }
 
 impl Controller {
+    /// No local engine while a Lichess game, seek or puzzle is open or a lock marker exists.
+    pub(in crate::controller) fn lichess_open(&self) -> bool {
+        self.lichess_mode()
+    }
+
     /// The engine may run for an analysis (asked before the start and before every `go`).
     fn engine_allowed(&self) -> bool {
         !self.lichess_open()
