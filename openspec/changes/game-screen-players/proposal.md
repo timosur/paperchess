@@ -12,7 +12,7 @@ This change gives the game screen one layout that serves the game against Stockf
 - **The backend computes the captured pieces and the material lead** and sends them in the state message (`players`). The frontend holds no chess rules.
 - **One layout for 1404×1872**: status area 130, bar 96, board 1296, bar 96, strip 104 (the move list offline, the info strip in Lichess games), buttons 150. This is the layout `lichess-play` already plans for its game; the offline screen adopts it. The board shrinks from 1404 to 1296 px (squares 162 px instead of 175), so the pieces are drawn again at a smaller size.
 - **The opponent line goes**: the bars name the players. `Stockfish · 1800 · You play Black` stays in the menu's `Continue` button.
-- **Buttons with icons**: `Menu`, `Take back`, `Resign`, `Flip board`, `Connect board` / `Disconnect board` and `Restart engine` each get an own-drawn icon above the label, in a row whose buttons all have the same size. Confirmations stay as they are.
+- **Buttons with icons**: `Menu`, `Moves`, `Take back`, `Resign`, `Flip board`, `Connect board` / `Disconnect board` and `Restart engine` each get an own-drawn icon above the label, in a row whose buttons all have the same size. Confirmations stay as they are.
 
 Works offline? **Yes, completely.** Nothing here uses the network; the avatars, icons and piece pictures are files of the app.
 

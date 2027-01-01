@@ -1,5 +1,19 @@
 ## ADDED Requirements
 
+### Requirement: The viewing modes keep the layout
+
+Looking at an earlier move, at an archived game and at a marked move SHALL use the same layout as the game: the two bars, the 1296 px board and the strip. The bars SHALL show the players of the game on show and the pieces captured up to the move shown, and no clock. The buttons of these modes SHALL keep their labels and sit in the row at y 1722.
+
+#### Scenario: An archived game
+
+- **WHEN** an archived game is shown at a move after a capture
+- **THEN** the bars name `Stockfish` with its strength and `You`, and the capturing side's bar shows the piece taken up to that move and not those taken later
+
+#### Scenario: Looking at the running game
+
+- **WHEN** the user looks at an earlier move of the running game
+- **THEN** the bars show the pieces captured up to that move
+
 ### Requirement: Player bars show both sides
 
 The game screen SHALL show a player bar of 96 px above the board and one below it. The bar above SHALL belong to the colour at the top of the board and the bar below to the colour at the bottom, so that flipping swaps them. Each bar SHALL show an avatar, the name, the rating text when the state has one, the captured pieces and the lead as `+N` for the side ahead. The frontend SHALL show what the backend sends in `players` and SHALL NOT compute captures or material.
@@ -118,17 +132,17 @@ A bar SHALL show a clock box of 360×96 px at x 1020 when, and only when, the st
 
 ### Requirement: Buttons carry an icon and a label
 
-Every button of the game screen's row SHALL show its own drawn icon above its text label: `Menu`, `Take back`, `Resign`, `Flip board`, `Connect board` or `Disconnect board`, and `Restart engine`. The row SHALL sit below the bottom bar, 150 px tall, with 24 px margins and 12 px gaps, and the visible buttons SHALL share its width equally. A button with an icon SHALL keep the label text exactly as named here.
+Every button of the game screen's row SHALL show its own drawn icon above its text label: `Menu`, `Moves`, `Take back`, `Resign`, `Flip board`, `Connect board` or `Disconnect board`, and `Restart engine`. The row SHALL sit below the bottom bar, 150 px tall, with 24 px margins and 12 px gaps, and the visible buttons SHALL share its width equally. A button with an icon SHALL keep the label text exactly as named here.
 
-#### Scenario: Four buttons
+#### Scenario: Five buttons
 
 - **WHEN** the tablet cannot switch the USB port and the engine runs
-- **THEN** the row shows `Menu`, `Take back`, `Resign` and `Flip board`, each 330 px wide and 150 px tall with its icon above its label
+- **THEN** the row shows `Menu`, `Moves`, `Take back`, `Resign` and `Flip board`, each about 262 px wide and 150 px tall with its icon above its label
 
-#### Scenario: Five and six buttons
+#### Scenario: Six and seven buttons
 
 - **WHEN** the board can be connected, and then the engine has stopped
-- **THEN** the row shows five buttons of 265 px and then six of 216 px, each at least 120 px wide and 100 px tall, with no label cut off
+- **THEN** the row shows six buttons of 216 px and then seven of about 183 px, each at least 120 px wide and 100 px tall, with no label cut off
 
 #### Scenario: Connect and disconnect
 
@@ -206,7 +220,7 @@ Before the first move the app SHALL show the starting position with an empty mov
 #### Scenario: New game choices
 
 - **WHEN** the game screen is shown
-- **THEN** its button row is `Menu`, `Take back`, `Resign`, `Flip board` and `Connect board` (or `Disconnect board`), each with its icon, without `New game`, and tapping `Menu` shows the menu with the choices
+- **THEN** its button row is `Menu`, `Moves`, `Take back`, `Resign`, `Flip board` and `Connect board` (or `Disconnect board`), each with its icon, without `New game`, and tapping `Menu` shows the menu with the choices
 
 ### Requirement: Pieces are readable in greyscale
 

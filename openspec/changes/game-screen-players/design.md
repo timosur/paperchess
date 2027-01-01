@@ -94,13 +94,17 @@ Row: x margin 24, gap 12, y 1722, 150 px high; the buttons share the 1356 px equ
 
 | Visible buttons | Width |
 |---|---|
-| `Menu`, `Take back`, `Resign`, `Flip board` | 330 |
-| and `Connect board` / `Disconnect board` (tablets with the USB role file) | 265 |
-| and `Restart engine` (only while the engine is stopped) | 216 |
+| `Menu`, `Moves`, `Take back`, `Resign`, `Flip board` | 261.6 |
+| and `Connect board` / `Disconnect board` (tablets with the USB role file) or `Restart engine` (only while the engine is stopped) | 216 |
+| and both | 183.4 |
 
-Every width is at least 120 px and every button 150 px tall, which meets the touch rule (120×100). Labels are unchanged (`Menu`, `Take back`, `Resign`, `Flip board`, `Connect board`, `Disconnect board`, `Restart engine`), because tests and the user's habits depend on them and because icons alone are ambiguous. `Resign` keeps its dialog `Resign this game?` with `Resign` and `Cancel`, still over the screen (`ConfirmDialog`); `Start a new game?` in the menu is unchanged. In Lichess games `lichess-play`'s own in-place confirmation stays; only its buttons get icons (`resign`, `abort`, `draw`, `flip`, `board`, `done`).
+Every width is at least 120 px and every button 150 px tall, which meets the touch rule (120×100). Labels are unchanged (`Menu`, `Moves`, `Take back`, `Resign`, `Flip board`, `Connect board`, `Disconnect board`, `Restart engine`), because tests and the user's habits depend on them and because icons alone are ambiguous. `Resign` keeps its dialog `Resign this game?` with `Resign` and `Cancel`, still over the screen (`ConfirmDialog`); `Start a new game?` in the menu is unchanged. In Lichess games `lichess-play`'s own in-place confirmation stays; only its buttons get icons (`resign`, `abort`, `draw`, `flip`, `board`, `done`).
 
-Order: `Menu`, `Take back`, `Resign`, `Flip board`, `Connect board`, `Restart engine`, as today. The button order of Lichess games is that of `lichess-play`.
+Order: `Menu`, `Moves`, `Take back`, `Resign`, `Flip board`, `Connect board`, `Restart engine`, as today. The rows of the viewing modes (look at the running game, archived game, Mistakes) keep their text-only buttons and their widths; they move to y 1722 with the row. The button order of Lichess games is that of `lichess-play`.
+
+### 5a. The viewing modes share the layout
+
+`GameScreen.qml` is also the viewer (an earlier move of the running game, an archived game, Mistakes mode). It takes the same layout: bars above and below the board, the move list in the 104 px strip (in Mistakes mode the evaluation bar takes its top 36 px and the list the remaining 68 px), the viewer's own button row at y 1722. The bars show the players of the game on show with the pieces captured up to the ply shown: for the running game the backend sends `players` for the ply looked at, for an archived game from the archive entry (`Stockfish` with its strength, `You`). No clocks.
 
 ### 6. Move targets are not part of this change
 
