@@ -49,6 +49,8 @@ struct Rig {
     engine: bool,
     /// The first wait of the stream's backoff.
     backoff_ms: u64,
+    /// The fake engine's delay before it answers `go`, seconds ("" = at once).
+    delay: &'static str,
 }
 
 impl Rig {
@@ -61,6 +63,7 @@ impl Rig {
             fake: FakeLichess::start(),
             engine: false,
             backoff_ms: 50,
+            delay: "",
         };
         token::save(
             &rig.dir,
@@ -103,6 +106,7 @@ impl Rig {
                     .into_os_string(),
                 self.dir.join("engine.log").into_os_string(),
                 self.dir.join("engine.pid").into_os_string(),
+                self.delay.into(),
             ];
             PathBuf::from("/bin/bash")
         } else {
@@ -1910,6 +1914,57 @@ impl Rig {
     }
 }
 
+/// Review N10, spec "Back and the engine": after Back out of a finished Lichess game the lock
+/// is dropped, and the offline game's pending reply is asked for again.
+#[test]
+fn back_after_a_lichess_game_asks_the_pending_offline_reply_again() {
+    let mut rig = Rig::new("back-engine");
+    rig.engine = true;
+    rig.delay = "30";
+    // An offline game with the user's move played and the reply pending, saved.
+    {
+        let mut c = rig.start();
+        send(&mut c, json!({"cmd":"openPlay"}));
+        send(&mut c, json!({"cmd":"setup"}));
+        send(&mut c, json!({"cmd":"newGame","colour":"white","strength":1800}));
+        send(&mut c, json!({"cmd":"move","from":"e2","to":"e4"}));
+        until_gos(&mut c, "the engine to be asked", |_| rig.gos() >= 1);
+        c.shutdown();
+        let _ = fs::remove_file(rig.dir.join("engine.log"));
+        let _ = fs::remove_file(rig.pidfile());
+    }
+    let mut c = in_game(&rig);
+    rig.engine_is_off(&c, 0);
+    inject_line(&mut c, full("", 600_000, 600_000));
+    inject_line(&mut c, ended("", "resign", Some("black")));
+    until(&mut c, "the game over", |c| c.lichess_mode() && c.state()["back"] == "active");
+    rig.engine_is_off(&c, 0);
+    send(&mut c, json!({"cmd":"back"}));
+    assert_eq!(c.state()["screen"], "setup");
+    send(&mut c, json!({"cmd":"back"}));
+    assert_eq!(c.state()["screen"], "play");
+    assert!(!c.lichess_mode(), "the lock is dropped");
+    send(&mut c, json!({"cmd":"continueGame"}));
+    assert_eq!(c.state()["screen"], "offline");
+    until_gos(&mut c, "the engine to be asked again", |_| rig.gos() >= 1);
+    assert!(c.engine_running());
+    c.shutdown();
+}
+
+/// `until` with the engine polled too (the engine's `go` is written on its own poll).
+fn until_gos(c: &mut Controller, what: &str, done: impl Fn(&Controller) -> bool) {
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        c.poll_engine();
+        turn(c);
+        if done(c) {
+            return;
+        }
+        assert!(Instant::now() < end, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// One turn of the loop with the lock (a restart with a marker is resumed by it).
 fn turn_locked(c: &mut Controller) {
     c.poll_lock(Instant::now(), now_ms());
@@ -2267,11 +2322,11 @@ fn a_whole_lichess_game_leaves_save_and_save_prev_as_they_were_and_the_offline_g
         json!({"cmd":"newGame","colour":"white","strength":1800}),
     );
     send(&mut c, json!({"cmd":"move","from":"e2","to":"e4"}));
-    until_engine(&mut c, "the engine's reply", |c| {
+    until_gos(&mut c, "the engine's reply", |c| {
         c.state()["moves"].as_array().is_some_and(|m| m.len() == 2)
     });
     send(&mut c, json!({"cmd":"move","from":"g1","to":"f3"}));
-    until_engine(&mut c, "the second reply", |c| {
+    until_gos(&mut c, "the second reply", |c| {
         c.state()["moves"].as_array().is_some_and(|m| m.len() == 4)
     });
     let fen = c.state()["fen"].clone();

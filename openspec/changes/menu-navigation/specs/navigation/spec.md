@@ -169,7 +169,7 @@ While a Lichess seek request is open, or a game is open whose lock has not ended
 #### Scenario: Back after the game
 
 - **WHEN** the game ends by checkmate, resignation, time or a draw and the user taps `Back`
-- **THEN** New game is shown with `Lichess` chosen, the lock is dropped and the engine stays off until Play is left
+- **THEN** New game is shown with `Lichess` chosen, the lock is dropped, and the offline game's pending reply may be asked for from then on
 
 #### Scenario: A game the app cannot play
 
@@ -179,7 +179,7 @@ While a Lichess seek request is open, or a game is open whose lock has not ended
 #### Scenario: Back and the engine
 
 - **WHEN** the user plays a Lichess game, taps `Back` after it ended and then `Back` on New game and on Play
-- **THEN** no engine process existed from the seek until Play was shown, and the offline game's pending reply is then asked for
+- **THEN** no engine process existed from the seek until Play was shown, and the lock is dropped so the offline game's pending reply may be asked for from then on
 
 #### Scenario: Only Back's own rectangle is redrawn
 
