@@ -50,12 +50,12 @@ TestCase {
         return Array.from(board.children).filter(c => c.objectName.startsWith("square-"));
     }
 
-    // 1400 px wide, so that every square is 175 px and two grabs can be compared pixel by pixel.
+    // 1296 px wide, so that every square is 162 px and two grabs can be compared pixel by pixel.
     function makeBoard(fen: string): var {
         return createTemporaryObject(boardComponent, testCase, {
                 "fen": fen,
-                "width": 1400,
-                "height": 1400
+                "width": 1296,
+                "height": 1296
             });
     }
 
@@ -63,12 +63,12 @@ TestCase {
         verify(piece.source !== undefined, letter + " is not drawn from a picture");
         verify(String(piece.source).endsWith(fileOf(letter)), letter + ": " + piece.source);
         tryCompare(piece, "status", Image.Ready);
-        compare(piece.implicitWidth, 170, letter);
-        compare(piece.implicitHeight, 170, letter);
+        compare(piece.implicitWidth, 140, letter);
+        compare(piece.implicitHeight, 140, letter);
         // Not scaled.
         compare(piece.fillMode, Image.Pad, letter);
-        compare(piece.paintedWidth, 170, letter);
-        compare(piece.paintedHeight, 170, letter);
+        compare(piece.paintedWidth, 140, letter);
+        compare(piece.paintedHeight, 140, letter);
     }
 
     function test_every_piece_has_its_own_picture() {
@@ -153,8 +153,8 @@ TestCase {
             verify(light !== undefined && dark !== undefined, letter + " is not on both square colours");
             let opaque = 0, white = 0, black = 0, nearEdge = 0;
             // Inside the 1 px border of the square.
-            for (let x = 1; x < 174; x++) {
-                for (let y = 1; y < 174; y++) {
+            for (let x = 1; x < 161; x++) {
+                for (let y = 1; y < 161; y++) {
                     const value = light.red(x, y);
                     if (value !== dark.red(x, y))
                         continue;
@@ -163,7 +163,7 @@ TestCase {
                         white++;
                     else if (value < 55)
                         black++;
-                    if (x < 10 || x >= 165 || y < 10 || y >= 165)
+                    if (x < 10 || x >= 152 || y < 10 || y >= 152)
                         nearEdge++;
                 }
             }
@@ -188,9 +188,9 @@ TestCase {
             compare(board.selected, name);
             const image = grabImage(square);
             let covered = 0;
-            for (let x = 0; x < 175; x++) {
-                for (let y = 0; y < 175; y++) {
-                    if ((x < 10 || x >= 165 || y < 10 || y >= 165) && image.red(x, y) !== 0)
+            for (let x = 0; x < 162; x++) {
+                for (let y = 0; y < 162; y++) {
+                    if ((x < 10 || x >= 152 || y < 10 || y >= 152) && image.red(x, y) !== 0)
                         covered++;
                 }
             }

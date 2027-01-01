@@ -1,4 +1,4 @@
-// One chess piece, drawn from its picture (piece-wK.png and so on, see "The pieces" in
+// One chess piece, drawn from its picture (piece-wK.png and so on, 140×140 px, see "The pieces" in
 // docs/packaging.md). This is the only place that knows how a piece looks.
 import QtQuick
 
