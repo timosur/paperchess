@@ -1,33 +1,38 @@
 ## ADDED Requirements
 
-### Requirement: One Back button has the same place, size, label and icon on every screen
+### Requirement: Every screen has one header with one Back button at its top left
 
-Every screen except the home screen SHALL show one Back button at x 24, y 1722, 200 × 150 px, with the icon `back` above the label `Back`. It SHALL be the same component on every screen, its place, size, label and icon SHALL NOT change with the screen, and no other control on any screen SHALL leave the screen. The home screen SHALL show no Back button. Every other control of a screen SHALL leave x 24–224 × y 1722–1872 free.
+Every screen SHALL show one header, 1404 × 148 px at the top, with the same components on every screen. Every screen except the home screen SHALL show the Back button in it at x 24, y 4, 200 × 140 px, with the icon `back` above the label `Back`; its place, size, label and icon SHALL NOT change. The home screen SHALL show the header and no Back button. No other control SHALL leave a screen.
 
 #### Scenario: The same place on every screen
 
 - **WHEN** each of the screens Play, New game, Practice, Games, the game, Recent games, the viewer, the marked moves, Export, the openings list, an opening, the puzzle choices, a puzzle, sign-in, seek and the Lichess game (over) is rendered at 1404×1872
-- **THEN** the Back button is at x 24, y 1722 with width 200 and height 150, reads `Back`, shows the icon `back`, and nothing else overlaps its rectangle
+- **THEN** the header is at y 0 with height 148, the Back button is at x 24, y 4 with width 200 and height 140, reads `Back`, shows the icon `back`, and no other item overlaps the header
 
-#### Scenario: The home screen has no Back
+#### Scenario: The home screen has a header and no Back
 
 - **WHEN** the home screen is shown, or the screen in the state is unknown, or no state has arrived
-- **THEN** no Back button is drawn
+- **THEN** the header with the title `Paperchess` is drawn at the same place and height as on every screen, the title starts at x 248, and no Back button is drawn
 
 #### Scenario: No other exit is left
 
 - **WHEN** any screen is rendered
-- **THEN** it has no button labelled `Menu`, `Back to menu`, `Back to list`, `Close`, `Recent games` (in the viewer), `Cancel` (in sign-in), `Done` or a second `Back`
+- **THEN** it has no button labelled `Menu`, `Back to menu`, `Back to list`, `Close`, `Recent games` (in the viewer), `Cancel` (in sign-in), `Done` or a second `Back`, and nothing is drawn at x 24, y 1722 except what its own content needs
 
 #### Scenario: The touch target
 
 - **WHEN** the Back button is tapped at its four corners and centre
 - **THEN** each tap sends the command `back` once, and a tap 10 px outside it sends nothing
 
-#### Scenario: Other buttons make room
+#### Scenario: The game screens put their status in the header
 
-- **WHEN** the game, the viewer with its eight buttons and the Lichess game are rendered with the longest labels
-- **THEN** the buttons beside Back start at x 236 or more, are at least 120 px wide and 100 px tall, and no label is cut off
+- **WHEN** the game, the viewer, a puzzle and the Lichess game are rendered
+- **THEN** the status line (y 6–92) and the notice line (y 96–140) are in the header's title slot x 248–1380, and no title is drawn there
+
+#### Scenario: Every screen fits under the header
+
+- **WHEN** every screen is rendered at 1404×1872 with its longest texts (40-character names, 15 captured pieces, the longest status and notices, eight step buttons, 14 list rows, the longest opening name)
+- **THEN** every item lies inside 0–1404 × 148–1872 (or in the header for the title and status), nothing overlaps, no text is cut off, and every button is at least 120 px wide and 100 px tall
 
 ### Requirement: Back goes to one named parent, or leaves an inner mode first
 
@@ -232,3 +237,42 @@ A change of screen SHALL be the full-screen refresh it is today. Back SHALL add 
 
 - **WHEN** the dialog `Resign this game?` or the promotion picker is open
 - **THEN** it is above the Back button, a tap on Back sends nothing, and the dialog's own buttons work
+
+### Requirement: The crowded screens are laid out under the header
+
+The archive viewer, the look at earlier moves, the marked move, the Lichess game, the puzzle, the seek screen and the lists SHALL each fit 1404×1872 under the header with nothing removed but the exit buttons, using the regions named in the scenarios.
+
+#### Scenario: The viewer with eight buttons
+
+- **WHEN** the viewer is shown for an analysed game with `Start`, `Previous`, `Next`, `End`, `Flip board`, `Mistakes`, `Analyse` and `Export`
+- **THEN** the eight buttons are 159 px wide and 152 px tall in the row y 1720–1872, none overlaps, no label is cut off, and the board is 1280 px
+
+#### Scenario: The look at earlier moves and the marked move
+
+- **WHEN** the look is shown, and then a marked move
+- **THEN** the look has five buttons of 261 px and the marked move six of 216 px, in the row y 1720–1872
+
+#### Scenario: The Lichess game
+
+- **WHEN** a Lichess game is rendered at 1404×1872 with clocks, a draw offer and the in-place question
+- **THEN** the header holds the status and notice, the bars are at y 148 and 1524, the board is 1280 px at y 244, the draw offer and the info strip are in y 1620–1720, and the buttons or the question are in y 1720–1872
+
+#### Scenario: The puzzle
+
+- **WHEN** a puzzle is rendered
+- **THEN** the board is 1384 px at y 148, the four buttons are at y 1532 with height 150, the info line, the counts and `Export` are inside y 1682–1872, and no `Back` button is among them
+
+#### Scenario: The seek screen
+
+- **WHEN** the seek screen is rendered choosing, waiting and signed out
+- **THEN** its title starts at y 148 or below, `Cancel seek` is at y 618, nothing overlaps the header, and there is no button at y 1722
+
+#### Scenario: Lists under the header
+
+- **WHEN** Recent games, the marked moves and the openings list are rendered with a full page
+- **THEN** 8, 8 and 14 rows are visible below y 216, 216 and 324, the pager of the first two holds `Newer` and `Older` of 672 × 150, and nothing is cut off
+
+#### Scenario: Screens with a title
+
+- **WHEN** Export, an opening, the puzzle choices and sign-in are rendered
+- **THEN** their titles are in the header, the content starts below y 148, and the board of an opening is still 1080 px at y 160

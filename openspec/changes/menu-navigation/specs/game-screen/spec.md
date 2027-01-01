@@ -1,13 +1,23 @@
 ## ADDED Requirements
 
-### Requirement: The button row starts with the Back slot
+### Requirement: The game screen is laid out under the header
 
-The button row of the game SHALL leave x 24–224 to the Back button, and its other buttons SHALL share x 236–1380 equally with a gap of 12 px. The game SHALL have no `Menu` button. Looking at earlier moves SHALL have no `Close` button: `Back` SHALL leave it and show the running game.
+The game screen SHALL be laid out at 1404×1872 in six regions under the header, whose status and notice lines are in the header. The button row SHALL hold no `Menu` button, and its buttons SHALL share x 24–1380 equally with a gap of 12 px. `Back` SHALL leave the look at earlier moves and show the running game; there SHALL be no `Close` button.
 
-#### Scenario: Three to five buttons beside Back
+#### Scenario: The regions
+
+- **WHEN** the game is rendered at 1404×1872
+- **THEN** the header is y 0–148 (status line y 6–92 and notice line y 96–140 in x 248–1380), the top bar y 148–244, the board y 244–1524, the bottom bar y 1524–1620, the strip (the move list) y 1620–1720 and the button row y 1720–1872, they add up to 1872, the board is 1280 px with squares of 160 px, and nothing overlaps
+
+#### Scenario: Three to five buttons
 
 - **WHEN** the game is shown with `Take back`, `Resign` and `Flip board`, then also with `Connect board`, then also with `Restart engine`
-- **THEN** the buttons are 373, 277 and 219 px wide, all 150 px tall, none overlaps Back, and no label is cut off
+- **THEN** the buttons are 444, 330 and 261 px wide, all 152 px tall, and no label is cut off
+
+#### Scenario: The longest status texts
+
+- **WHEN** the status line shows the mismatch text with eight squares, with two notices, and a 40-character name is in a bar
+- **THEN** the status line shrinks to at most 34 px and is then elided, and nothing overlaps the header's Back button
 
 #### Scenario: Back in the game
 

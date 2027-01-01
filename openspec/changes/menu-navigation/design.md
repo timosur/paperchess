@@ -7,7 +7,7 @@ Observed in the repository at `origin/main` (50b596a, 2027-01-01):
 - `MenuScreen.qml` (368 lines) places every button at a fixed y from 60 to 1856. `Export` sits beside `Recent games` (x 72–972 and 992–1332, y 410).
 - Two screens are reachable from more than one place and already remember it: `Export` (`export.from`: menu, game, viewer or puzzle) and `SignIn` (`sign_in_from_game`, `sign_in_from_seek`).
 - `Back` already exists as a label with two other meanings: one step earlier in the archive viewer (`Texts.stepBack`), the opening detail (`openingStepBack`) and the look at earlier moves; and "leave" in `Puzzles` and the puzzle (`puzzlesBack`), export (`exportBack`) and seek (`seekBack`).
-- `game-screen-players` (open, being built) lays the game screen out as status 130, bar 96, board 1296, bar 96, strip 104, buttons 150 = 1872 px, with no spare pixel, and gives `ScreenButton` an `icon` and the repository `scripts/make-art.pl`. `lichess-play` (merged, not archived) has a Lichess game screen with the same bottom row at y 1722 and forbids leaving a running game.
+- `game-screen-players` (open, being built) lays the game screen out as status 130, bar 96, board 1296, bar 96, strip 104, buttons 150 = 1872 px, with no spare pixel (so a header needs a new layout: decision 2), and gives `ScreenButton` an `icon` and the repository `scripts/make-art.pl`. `lichess-play` (merged, not archived) has a Lichess game screen with the same bottom row at y 1722 and forbids leaving a running game.
 
 Constraints from `AGENTS.md` that this change keeps: a saved game is never lost; the frontend holds no rules and state from the backend is untrusted; no engine in a Lichess game; the game works fully by touch; e-ink redraws stay small; what only the tablet shows is a manual check.
 
@@ -51,54 +51,57 @@ Constraints from `AGENTS.md` that this change keeps: a saved game is never lost;
 
 Other exits that are not navigation and stay: `Cancel` in the two dialogs of offline play, `Cancel` in the unsaved-game dialog (`keepFailed`), `Cancel seek`, `No` in the Lichess question, `Stop` of an analysis.
 
-Reading the table: the exits today are many controls with ten different labels (`Menu`, `Back to menu`, `Back to list`, `Back`, `Close`, `Game`, `Recent games`, `Cancel`, `Done`, and the game-over `Menu`) in at least six different places. Five of them are bottom left at x 24, y 1722, which is the place this change makes the rule.
+Reading the table: the exits today are many controls with ten different labels (`Menu`, `Back to menu`, `Back to list`, `Back`, `Close`, `Game`, `Recent games`, `Cancel`, `Done`, and the game-over `Menu`) in at least six different places. Five of them are bottom left at x 24, y 1722; the others are at the top, in a row or in the middle. This change replaces all of them by the Back button in the header (decision 2).
 
 ## Decisions
 
 ### 1. Menu structure: a home screen and three sub-screens
 
-The home screen has three group buttons and nothing else that moves:
+All menu screens have the header of decision 2 (y 0–148) and their content below it. The home screen has three group buttons and nothing else that moves:
 
 ```text
-y   60– 160  notice line (the save, the archive and the board notices of today, same texts), 100 px
-y  200– 500  Play      1260 × 300 at x 72: icon left, `Play` 56 px, one line below (32 px):
+y    0– 148  header: title `Paperchess` (no Back button)
+y  156– 226  notice line (the save, the archive and the board notices of today, same texts), 70 px
+y  250– 550  Play      1260 × 300 at x 72: icon left, `Play` 56 px, one line below (32 px):
                         the saved game as `Continue` gives it today (`Stockfish · 1800 · You play White · Move 14`),
                         the result of a finished game, or `New game`
-y  540– 840  Practice  1260 × 300: `Practice`, and the puzzle progress line (`312 puzzles · 41 solved`, or `Not tried yet`)
-y  880–1180  Games     1260 × 300: `Games`, and `18 games` (`Recent games could not be read.` when that is so)
-y 1180–1872  free: room for a fourth group; no Back button on this screen
+y  590– 890  Practice  1260 × 300: `Practice`, and the puzzle progress line (`312 puzzles · 41 solved`, or `Not tried yet`)
+y  930–1230  Games     1260 × 300: `Games`, and `18 games` (`Recent games could not be read.` when that is so)
+y 1230–1872  free: room for a fourth group
 ```
 
 **Play** (`Continue`, `New game` and the board choice; the rest of today's menu moved to `New game`):
 
 ```text
-y   60– 160  notice line (board and keep-failed notices)
-y  190– 390  Continue / Look at the last game, 1260 × 200; the slot stays empty when there is no game
-y  410– 610  New game, 1260 × 200: `New game` and the line `Stockfish or Lichess`
-y  660– 710  `Play on`
-y  720– 860  Screen | Chessnut Air, 620 × 140 each (Chessnut Air only where the USB role file exists)
-y  860–1722  free (room for more)
-y 1722–1872  Back slot (x 24, 200 × 150)
+y    0– 148  header: `Play`, Back
+y  156– 226  notice line (board and keep-failed notices)
+y  240– 440  Continue / Look at the last game, 1260 × 200; the slot stays empty when there is no game
+y  460– 660  New game, 1260 × 200: `New game` and the line `Stockfish or Lichess`
+y  710– 760  `Play on`
+y  770– 910  Screen | Chessnut Air, 620 × 140 each (Chessnut Air only where the USB role file exists)
+y  910–1872  free (room for more)
 ```
 
-**New game** (`newGame`): **Lichess belongs inside `New game`; there is no `Play on Lichess` on the home screen or on Play.** The screen has one choice, the opponent, and a panel under it:
+**New game** (`setup`; the command `newGame` that starts a game is unchanged). **Lichess belongs inside `New game`; there is no `Play on Lichess` on the home screen or on Play.** The screen has one choice, the opponent, and a panel under it:
 
 ```text
-y   60– 160  notice line
-y  190– 330  opponent: Stockfish | Lichess, 620 × 140 at x 72 and x 712, the chosen one white on black
-y  370– 1030 the panel of the chosen opponent (same area for both, so nothing moves when the choice changes):
+y    0– 148  header: `New game`, Back
+y  156– 226  notice line
+y  236– 376  opponent: Stockfish | Lichess, 620 × 140 at x 72 and x 712, the chosen one white on black
+y  416–1076  the panel of the chosen opponent (same area for both, so nothing moves when the choice changes):
 
   Stockfish panel                                      Lichess panel
-  y 370 `Colour`;  y 430–570 White|Black|Random        y 370–470 the account line: `Signed in as <name>`,
-  y 600 `Strength`; y 660–800 six strengths, 200×140       `Not signed in. Needs Wi-Fi.` or `Your sign-in has expired.`
-  y 810 the Elo note                                   y 490–650 the one action, 1260 × 160: `Sign in to Lichess`,
-  y 870–1030 Start, 1260 × 160                             `Sign in again` or `Find a game`
-                                                       y 670–770 a note: `Nothing is sent until you sign in.`
+  y  416 `Colour`;  y 476–616 White|Black|Random       y 416–516 the account line: `Signed in as <name>`,
+  y  646 `Strength`; y 706–846 six strengths, 200×140      `Not signed in. Needs Wi-Fi.` or `Your sign-in has expired.`
+  y  856 the Elo note                                  y 536–696 the one action, 1260 × 160: `Sign in to Lichess`,
+  y  916–1076 Start, 1260 × 160                            `Sign in again` or `Find a game`
+                                                       y 716–816 a note: `Nothing is sent until you sign in.`
                                                            (signed out) or the reason `Find a game` is inactive
-                                                       y 790–910 `Sign out`, 1260 × 120 (inactive unless signed in
+                                                       y 836–956 `Sign out`, 1260 × 120 (inactive unless signed in
                                                            and no seek or game is open; the rule of `lichess-play`)
-y 1722–1872  Back slot
+y 1076–1872  free
 ```
+
 
 How the two show up and what they do:
 
@@ -106,45 +109,66 @@ How the two show up and what they do:
 - **Lichess** is always visible and tappable, signed in or not, online or not. **Choosing it sends nothing to the network** and changes no file: the panel only shows what the tablet already knows (the stored sign-in and name). The app therefore stays fully offline until the user taps `Sign in to Lichess` (which starts the sign-in of `lichess-auth`, Wi-Fi only) or, when signed in, `Find a game` (the seek screen of `lichess-seek`). Signed in: `Find a game` opens the seek screen as `lichess-play` built it. Signed out: `Find a game` is not shown and `Sign in to Lichess` is in its slot. Expired: `Sign in again`. When the tablet is offline, `Sign in to Lichess` opens the sign-in screen, which says so with its existing error text and `Try again`; the user is never blocked from the rest of the app. The panel says `Needs Wi-Fi.` in the account line while signed out, so the user knows before tapping. (The tablet cannot know whether Wi-Fi is on without trying, and trying would send something; so the note is a fixed text, not a test.)
 - **The name** `Signed in as <name>` is the one `lichess-auth` stores. Fetching a name that is not yet known is the request `lichess-play` already makes when its menu opens; here it is made when the user chooses Lichess while signed in, never before, so an app that was never signed in stays silent.
 - **`Sign out` and the account** live only in this panel. The old Lichess menu is removed (screen 14). `Sign out` keeps its rule: inactive while a seek or a game is open (those screens do not show New game anyway). It shows no question, as today.
-- **A running Lichess game is continued where it is today**: at the start of the app a running game is resumed straight into the game screen (`lichess-play` decision 9), and Back there is inactive, so the user cannot be in Play or New game while a game runs. `Continue` on Play therefore stays the offline game. If the board member chooses to allow leaving a running game (Open question 5, option a), `Continue` would name it (`Lichess · <opponent> · Your move`) and `New game` would be inactive until it ends (Open question 8).
+- **A running Lichess game is continued where it is today**: at the start of the app a running game is resumed straight into the game screen (`lichess-play` decision 9), and Back there is inactive, so the user cannot be in Play or New game while a game runs. `Continue` on Play therefore stays the offline game. If the board member chooses to allow leaving a running game (board decision 5, option a), `Continue` would name it (`Lichess · <opponent> · Your move`) and `New game` would be inactive until it ends (board decision 8).
 - The engine rule is unchanged: choosing Lichess on this screen does **not** stop the engine; entering the seek screen does (`lichess-play` decision 10).
 
 
-**Practice**: `Puzzles` (1260 × 200 at y 190, with its progress or its `Puzzles are not available while a Lichess game is open.` line) and `Openings` (1260 × 200 at y 410). **Games**: `Recent games` (y 190, 1260 × 200, with the count line) and `Export` (y 410, 1260 × 200; inactive when there is no game to export, as `Export` is hidden today, so the slot does not move).
+**Practice**: `Puzzles` (1260 × 200 at y 240, with its progress or its `Puzzles are not available while a Lichess game is open.` line) and `Openings` (1260 × 200 at y 460). **Games**: `Recent games` (y 240, 1260 × 200, with the count line) and `Export` (y 460, 1260 × 200; inactive when there is no game to export, as `Export` is hidden today, so the slot does not move).
 
-Why sub-screens and not sections: the new-game choices (colour, six strengths, Elo note, Start) need 660 px of the 1872 and the screen is full with them; sections would keep today's crowding, and a collapsed section needs a tap to open and a redraw of everything below it. Sub-screens cost one tap more and one more full-screen refresh, which every change of screen already has. The saved game is named on the home screen, so the user sees it without the extra tap. Slots are fixed: a button that cannot be used (no game, no USB role file, not signed in) is drawn inactive or its slot stays empty, as in the menu today (`start-menu`: "no part moves between the two").
+Why sub-screens and not sections: the new-game choices (colour, six strengths, Elo note, Start) need 660 px of the 1872 and, with the header, the old menu screen would be over full; sections would keep today's crowding, and a collapsed section needs a tap to open and a redraw of everything below it. Sub-screens cost one tap more and one more full-screen refresh, which every change of screen already has. The saved game is named on the home screen, so the user sees it without the extra tap. Slots are fixed: a button that cannot be used (no game, no USB role file, not signed in) is drawn inactive or its slot stays empty, as in the menu today (`start-menu`: "no part moves between the two").
 
 Every button on Play, Practice and Games is at least 1260 × 200 (board choice 620 × 140) and every group button 300 px high; the touch rule (≥ 120 × 100) holds.
 
 The word "the menu" in the main `start-menu` spec means the home screen, except for `Continue`, `Screen` / `Chessnut Air`, which are on Play, and the new-game choices, `Start` and everything about Lichess, which are on New game. The delta says so in one requirement instead of rewriting every scenario.
 
-### 2. One Back button
 
-One component `BackButton.qml`, **one instance in `Main.qml`** above all screens, not one per screen. So its position cannot differ between screens.
+### 2. One header with one Back button (board decision: top left)
+
+One component `Header.qml` with the Back button inside it, **one instance of each in `Main.qml`** above all screens, not one per screen. So neither can differ between screens.
 
 | Property | Value |
 |---|---|
-| Place | x 24, y 1722 (the bottom left; right edge 224) |
-| Size | 200 × 150 (touch target ≥ 140 in both directions) |
-| Look | `ScreenButton` of `game-screen-players`: black 3 px outline, the icon `back` (an arrow to the left, 56 × 56, strokes ≥ 4 px, drawn by `scripts/make-art.pl`) at y 12, the label `Back` below (34 px) |
+| Header | x 0, y 0, 1404 × 148, white, a 3 px black line at y 145–148 (the bottom edge), the same on every screen including Home |
+| Back | x 24, y 4, **200 × 140** (touch target ≥ 140 in both directions), inside the header |
+| Look of Back | `ScreenButton` of `game-screen-players`: black 3 px outline, the icon `back` (an arrow to the left, 56 × 56, strokes ≥ 4 px, drawn by `scripts/make-art.pl`) at y 12, the label `Back` below (34 px) |
 | Label | always `Back`, never a screen-specific text |
-| States | `none` (not drawn; only on Home), `active`, `inactive` (grey, as every inactive `ScreenButton`; a tap sends nothing) |
+| Title slot | x 248, y 0, 1132 × 144: the screen's title (56 px, one line, elided), or on the game screens the status and notice lines (below) |
+| States of Back | `none` (not drawn; only on Home), `active`, `inactive` (grey, a tap sends nothing) |
 | Source | the state field `back` (decision 5) |
 
-Why bottom left, not a header at the top: the layout of `game-screen-players` uses all 1872 px and a header of 100 px would take the board down to about 1170 px. Five screens (export, openings, opening, sign-in, seek) already have their exit at x 24, y 1722, so this is the least change. The bottom row is also where the game's own buttons are, so the user looks there anyway. Open question 4 offers the top left as an alternative; it changes the constants in one file (`BackButton.qml`) and the space each screen reserves.
+**Home has the header and no Back button.** Its slot x 24–224 stays empty and the title `Paperchess` starts at x 248 like every other title. An inactive Back on Home was considered and rejected: a grey `Back` says "there is somewhere to go", and a user who taps it learns nothing. An empty slot moves nothing, because nothing else ever sits in it.
 
-**The rest of each screen makes room.** Every screen keeps x 24–224 × y 1722–1872 free. Rows of buttons in that band start at x 236 and share the width 1144 with a gap of 12 px: n buttons are each (1144 − 12 (n − 1)) / n px wide.
+**The title.** Every screen puts its title in the title slot: `Paperchess`, `Play`, `New game`, `Practice`, `Games`, `Recent games`, `Marked moves`, `Export`, `Openings`, an opening's name (56 px) with its ECO line under it (34 px), `Puzzles`. The screen's own title element (for example `recentTitle`, `exportTitle`, `openingName`) goes. The screens of a game (game, viewer, Lichess game, puzzle) have no title: their status line (48 px, shrinking to 34) and notice line (28 px, italic) sit in the title slot at y 6–92 and y 96–140. They were 86 + 44 px at the top of the screen before, so the header costs those screens only 18 px.
 
-| Screen | Buttons beside Back | Each (n) |
+**Width of the status line shrinks from 1404 to 1132 px** (x 248–1380). The longest texts (`game-screen`: mismatch text with eight squares, two notices, 40-character names) are tested again at this width (task 3.3); if one does not fit, it shrinks to the 34 px minimum and is then elided, as today.
+
+**Why a header at the top left, and what it costs.** The board member decided: Back is top left, where users look for it, and the header makes the place the same on every screen. The cost is 148 px of vertical space on every screen; the table below shows where it is paid.
+
+**Every screen makes room.** x 0–1404 × y 0–148 belongs to the header and nothing else of any screen is drawn there. The bottom-left exits (`Back to menu`, `Back to list`, `Back`, `Cancel`, `Done`, at x 24, y 1722) and the top rows of Recent games and the marked moves (`Menu`, `Game`) are removed (decision 6).
+
+**Vertical layout of each crowded screen** (1404×1872; all y and heights in px):
+
+| Screen | Before (today / after `game-screen-players`) | After this change |
 |---|---|---|
-| Game against Stockfish | `Take back`, `Resign`, `Flip board`, and `Connect board` / `Disconnect board` where there is a USB role file, and `Restart engine` while the engine is stopped (plus whatever `game-screen-players` leaves) | 3 → 373, 4 → 277, 5 → 219 |
-| Look at earlier moves | `Start`, `Previous`, `Next`, `End`, `Flip board` | 5 → 219 |
-| Archive viewer | `Start`, `Previous`, `Next`, `End`, `Flip board`, and up to two of `Mistakes`, `Analyse`/`Stop`, `Export` | 5–8 → 219–132 |
-| Marked move | `List`, `Previous mark`, `Next mark`, `Previous`, `Next`, `Flip board` | 6 → 181 |
-| Lichess game | `Resign` / `Abort`, `Offer draw`, `Flip board`, `Connect board` | 3–4 → 373–277 |
-| Export, sign-in, seek, puzzles, openings | the screen's own actions (`Try again`, `Cancel seek`, the puzzle's `Hint`, `Try again`, `Next`, `Flip`, `Export`) stay where they are; the band above y 1722 is theirs; a button that is in the band moves right of x 236 | — |
+| Game against Stockfish | today: header 176, board **1404** (squares 175), buttons 150, move list 142. `game-screen-players`: status 130, bar 96, board **1296** (162), bar 96, strip 104, buttons 150 = 1872 | header 148 (holds the status and notice), top bar 96 (y 148–244), board **1280** (squares **160**, x 62, y 244–1524), bottom bar 96 (1524–1620), strip 100 (1620–1720, the move list), buttons 152 (1720–1872). Sum 148 + 96 + 1280 + 96 + 100 + 152 = 1872 |
+| Look at earlier moves, archive viewer, marked move (modes of the game screen; assumed to use the same regions: unverified, task 1.1) | today: board 1404; the viewer row 7–9 buttons of 155–200 px | as the game: header 148, bars 96, board 1280, strip 100, row 152. Buttons beside no Back, so the row shares 1356 px: look 5 × 261, viewer 5–8 buttons 261–159 (`Start`, `Previous`, `Next`, `End`, `Flip board`, and up to `Mistakes`, `Analyse` / `Stop`, `Export`), marked move 6 × 216 |
+| Lichess game | `lichess-play`: status 130, bar 96, board 1296, bar 96, info strip 104, buttons 150 | the same regions as the game: header 148, bar 96, board 1280, bar 96, strip 100, buttons 152. The draw-offer row replaces the strip (y 1620–1720); `Resign` / `Abort`, `Offer draw`, `Flip board`, `Connect board` share 1356 px: 3 × 444 or 4 × 330; the in-place question `Yes` / `No` 672 each at y 1720 |
+| Puzzle | status 130, board **1404**, row 150 (four buttons), then the info line (y 1696, 84), the counts (y 1784, 60), `Export` (1140, 1730) and `Back` | header 148 (status in it), board **1384** (squares 173, x 10, y 148–1532), row 150 (1532–1682, four buttons of 351), info line y 1692 (84), counts y 1780 (60), `Export` at x 1140, y 1722, 240 × 100. `Back` is gone. Band 1682–1872 as before (190) |
+| Seek | status 130, title 100, line 50, choices 120, controls from y 450, `Cancel seek` y 600, `Back` y 1722 | header 148 (status in it); title y 148 and everything under it +18 px (line 248, choices 308, controls 468 + 170 × n, `Cancel seek` y 618); `Back` at the bottom goes |
+| Recent games, marked moves | title y 20, page line 112, 8 rows of 150 from y 176, pager row at y 1400 (`Menu`, `Newer`, `Older`), notice | title in the header; page line y 156–206; 8 rows of 150 from y 216 (to 1416); pager row y 1440 with `Newer` and `Older` 672 × 150 each; notice y 1610 |
+| Opening detail | name 10–100, subtitle 100–150, board 1080 at y 160, line y 1250, steps y 1350, idea 1510–1712, `Back to list` 1722 | name and ECO line in the header; the board stays 1080 at y 160 (it starts 12 px below the header); nothing below moves; `Back to list` goes |
+| Openings list | title y 40, sides y 150, list from y 310 (14 rows of 100, to 1710), `Back to menu` y 1722 | title in the header; sides y 164–304; list from y 324 (to 1724) |
+| Puzzle choices | title y 20, source 140 … `Start` 1060, notice 1220 | title in the header; everything under it +20 px (source heading y 160, `Start` y 1080, notice y 1240) |
+| Export | title 40, subject 140, choices 240–790, result area 830–1650, `Back` 1722 | title in the header; subject y 160; the rest unchanged; `Back` goes |
+| Sign-in | status 130, title 100, steps 230–368, note 380, QR 520, Wi-Fi 1120–1254, hint 1440–1620, `Cancel` and `Try again` y 1722 | status in the header; everything under it +18 px; `Try again` alone at x 24, y 1722, 1356 × 150; `Cancel` goes |
 
-The narrowest result, 132 px, meets the 120 px rule. The screens' own tests check it for the longest label. Exact geometry of the puzzle screen (its buttons are at y 1730, 100 px high today) is a task: it gives its actions the band above Back's row or the space right of x 236.
+**The board is as large as it can be with the move list and both bars kept.** On the game screen it shrinks from today's 1404 px to 1296 px (`game-screen-players`) to **1280 px** with this change: −16 px (−1.2 %) against `game-screen-players`, squares 162 → 160 px. It cannot grow further without losing a region: board 1296 would need 16 px more, which the header (+18 over the status area it absorbs) does not leave; dropping the strip (100 px) would give 1376 px but loses the move list, which `game-screen-players` keeps. The pieces (140 px pictures for 162 px squares) stay as they are; the 10 px selection frame still fits a 160 px square (task 3.3 checks). The puzzle board shrinks from 1404 to 1384 px (−20, squares 175 → 173).
+
+**The rest of each screen makes room.** Rows of buttons now use the whole 1356 px width, as they did before the Back slot was planned.
+
+### 2a. Why the header stays 148 px
+
+Touch: Back 200 × 140 is above the 140 px target the board member asked for. Height: 148 = the 130 px status area of the game plus 18 px, so the game loses as little as possible; a header of 140 (Back 132 tall) would break the 140 px target; one of 160 would shrink the board to 1272 (squares 159) for no gain. The 3 px line under the header keeps the game's status text from looking like part of the board.
 
 ### 3. Back rule: an explicit parent per screen, not a stack
 
@@ -170,7 +194,7 @@ Why: (a) the tree is shallow (Home > Play > New game > Seek > Game is the deepes
 | Export | `export.from`: Games, the game, the viewer or the puzzle; Games if unknown |
 | Sign in | the screen it was opened from: New game, Seek, or the resumed Lichess game |
 
-**The game's parent is always Play**, not Home: `Continue`, `Look at the last game`, `Start` and `Rematch` are all on Play, and there is no other way into the game. That is why Open question 2 recommends no `Continue` on Home. Going from the game through `Export` and back returns to the game (`export.from`), as today.
+**The game's parent is always Play**, not Home: `Continue`, `Look at the last game`, `Start` and `Rematch` are all on Play, and there is no other way into the game. That is why board decision 2 recommends no `Continue` on Home. Going from the game through `Export` and back returns to the game (`export.from`), as today.
 
 **Modes before screens.** Some screens have an inner mode that Back leaves first; the parent is used only when no mode is open:
 
@@ -187,7 +211,7 @@ Why: (a) the tree is shallow (Home > Play > New game > Seek > Game is the deepes
 
 **Export.** Opened from Games, the game, the game-over panel, the viewer or a puzzle. Back returns to that screen exactly as it was (the game, the viewer's ply and the puzzle are untouched, as `export_back` does today). An export that is running when Back is tapped: the export is a short local file write, as today, and is finished before the next command is read (no change).
 
-**Lichess: a running game.** Back is drawn in its place and inactive while a seek request or a game is open and its lock has not ended; the backend also ignores `back` then (tested). Reasons: `lichess-play` decision 10 blocks leaving so that the offline game cannot be used as an engine next to an open game and so that nobody leaves by accident; a user who leaves a game on Lichess loses on time. The ways out are in the screen and named: `Resign`, `Abort`, `Offer draw`, `Cancel seek`. When the game is over, cannot be played by the app (`Unsupported`) or its lock has ended, Back becomes active and leads to New game, with Lichess chosen; `Done` goes because Back does the same (`play_done`). Open question 5 offers the alternatives.
+**Lichess: a running game.** Back is drawn in its place and inactive while a seek request or a game is open and its lock has not ended; the backend also ignores `back` then (tested). Reasons: `lichess-play` decision 10 blocks leaving so that the offline game cannot be used as an engine next to an open game and so that nobody leaves by accident; a user who leaves a game on Lichess loses on time. The ways out are in the screen and named: `Resign`, `Abort`, `Offer draw`, `Cancel seek`. When the game is over, cannot be played by the app (`Unsupported`) or its lock has ended, Back becomes active and leads to New game, with Lichess chosen; `Done` goes because Back does the same (`play_done`). board decision 5 offers the alternatives.
 
 **Seek.** Choosing (no request sent): Back → New game, with Lichess still chosen. Waiting for a match: `Cancel seek` is an action with its own label and stays; Back is inactive.
 
@@ -230,7 +254,7 @@ In the archive viewer, the opening detail and the look at earlier moves, `Back` 
 ### 8. Refresh on e-ink
 
 - A change of screen is a full-screen refresh, as today. Going down or up the tree adds no extra refresh. Home, Play, Practice and Games are plain screens with no animation.
-- The Back button is one item of its own. When `back` changes between `active` and `inactive` (the Lichess game ends, sign-in finishes the exchange) only its 200 × 150 rectangle is marked, not the screen. A screen change between two screens that both show Back draws Back again with the rest, as every item.
+- The Back button is one item of its own. When `back` changes between `active` and `inactive` (the Lichess game ends, sign-in finishes the exchange) only its 200 × 140 rectangle is marked, not the screen. A screen change between two screens that both show Back draws Back again with the rest, as every item.
 - A tap on a group button or on Back redraws nothing by itself; the new screen does (no transition).
 - Ghosting of the icon `back` at the same place on every screen is a manual check; because the button is in the same place, a full refresh on navigation leaves no stale copy.
 
@@ -250,7 +274,7 @@ This change modifies only `openspec/specs/` capabilities. The screens of `export
 
 | Change | What clashes | Resolution |
 |---|---|---|
-| `game-screen-players` | the game's button row (`Menu` is the first of four to six buttons of 330/265/216 px); `ScreenButton.icon`; `scripts/make-art.pl` | this change is built after it; the row becomes Back + the others (decision 2); `Menu` is replaced by Back here. If `game-screen-players` is built with `Menu` in its row, task 3.2 removes it. `back` is one more icon in `make-art.pl` |
+| `game-screen-players` | the whole vertical layout of the game screen (status 130, bar 96, board 1296, bar 96, strip 104, buttons 150 = 1872) and the button row (`Menu` is the first of four to six buttons of 330/265/216 px); `ScreenButton.icon`; `scripts/make-art.pl` | this change is built after it and re-lays the screen out (decision 2: header 148 holding the status and notice lines, board 1280, strip 100, buttons 152); `Menu` is removed from the row, so the row has three to five buttons of 444/330/261 px. If `game-screen-players` is built with `Menu` in its row, task 3.2 removes it. `back` is one more icon in `make-art.pl` |
 | `lichess-play` | its Lichess menu (sign-in, `Play a game`, `Sign out`), `Done`, `Back`, `Back to menu` and the rule "Leaving is blocked" | the rule is kept; the exits are renamed; the Lichess menu goes and its three buttons move to the Lichess panel of New game (decision 1); its delta specs name `Done` and `Back to menu`, so archiving it first is needed and task 1.1 re-reads them |
 | `pdf-export` | `Export` on the menu and `exportBack` | `Export` moves to Games; the screen's `Back` becomes the shared one |
 | `rmfakecloud-upload` | the export screen's result area and a setup screen, if any | if it adds a screen, it gets a parent (Export) and Back; task 1.1 checks |
@@ -264,8 +288,8 @@ A separate change, `lichess-game-archive`, will keep and analyse Lichess games l
 ## Risks / Trade-offs
 
 - **More taps to start a game** (`Play`, `New game`, `Start`; three instead of one). Mitigation: the home screen names the saved game, `Continue` is one tap less, the choices are preselected, and `Rematch` on the game-over panel is one tap.
-- **Bottom-left Back is far from the top of the screen**, where many apps put it. Mitigation: it is the same place on every screen (tested), five screens already use it; a manual check with the tablet in the hand (task 9.2) and Open question 4.
-- **An inactive Back in a Lichess game may look like a fault.** Mitigation: the status and the game's own buttons say how to end the game; a manual check (task 9.3). If it confuses, option (a) of Open question 5 is the next step.
+- **The header costs 148 px on every screen.** Mitigation: the game screens put their status and notice lines into it, so they lose only 18 px and the board 16 px (1296 → 1280); the table in decision 2 gives the numbers for each crowded screen and the layout tests check them (task 3.3). The status line is 19 % narrower (1132 px); tested with the longest texts.
+- **An inactive Back in a Lichess game may look like a fault.** Mitigation: the status and the game's own buttons say how to end the game; a manual check (task 9.3). If it confuses, option (a) of board decision 5 is the next step.
 - **Removing wire commands** breaks any test or tool that uses them (`tst_*.qml`, `backend/tests`, QA scripts of earlier changes). Mitigation: task 3.4 lists them by `grep`; an old command is ignored with a line on stderr, never a panic.
 - **Renaming `Back` / `Forward`** changes text in three specs and many tests. Mitigation: one task (5.1) with the grep; labels are constants in `Texts.js`.
-- **Rows get narrower** (down to 132 px) on the busiest viewer. Mitigation: tested with the longest labels; the 120 px rule holds; touch on the tablet is a manual check.
+- **The viewer row** has up to eight buttons of 159 px. Mitigation: tested with the longest labels; the 120 px rule holds; touch on the tablet is a manual check. **A thumb at the top left** is far from the buttons at the bottom; the user moves a hand between the board and Back. A manual check (task 9.2).

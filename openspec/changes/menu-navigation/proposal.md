@@ -8,9 +8,10 @@ The way back is different on every screen. Today the exits are `Menu`, `Back to 
 
 - **A grouped start menu.** The menu becomes a home screen with three group buttons and three sub-screens: `Play` (`Continue` / `Look at the last game`, `New game`, `Screen` / `Chessnut Air`), with Lichess inside `New game` (no `Play on Lichess` entry), `Practice` (`Puzzles`, `Openings`) and `Games` (`Recent games`, `Export`). Every screen has fixed slots: a button that cannot be used is drawn inactive in its place, and nothing moves.
 - **Lichess is a choice inside `New game`.** The `New game` screen offers `Stockfish` (colour, the strengths, `Start`) or `Lichess` (the account line, `Sign in to Lichess` or `Find a game`, `Sign out`). The separate Lichess menu goes. Choosing Lichess sends nothing; the app stays offline until the user signs in or finds a game.
-- **One Back button.** A shared component `BackButton.qml` at the same place on every screen except the home screen: bottom left, x 24, y 1722, 200 × 150 px, arrow icon above the label `Back`. It replaces every exit button: `Menu`, `Back to menu`, `Back to list`, `Close`, `Recent games` (in the viewer), `Cancel` (sign-in), `Done`, `Export`'s and the puzzles' own `Back`.
+- **One header with one Back button.** A shared `Header.qml`, 148 px high, at the top of every screen including Home, with a shared `BackButton.qml` at its top left (x 24, y 4, 200 × 140 px, arrow icon above the label `Back`; not drawn on Home). The screen's title sits in the header; on the game screens the status and notice lines do. It replaces every exit button: `Menu`, `Back to menu`, `Back to list`, `Close`, `Recent games` (in the viewer), `Cancel` (sign-in), `Done`, `Export`'s and the puzzles' own `Back`.
+- **The screens are laid out again for the header** (`design.md` decision 2). The game screen's board goes from 1296 px (`game-screen-players`; 1404 today) to 1280 px (squares 160), the puzzle board from 1404 to 1384 px; the other screens move down or lose their own title. The bottom-left exits go.
 - **One rule for where Back goes.** Every screen has one named parent, kept in one table in the backend; the frontend sends one command `back`. The parent is where the screen is reached from in the menu tree. The two screens that are reachable from several places (export, sign-in) remember where they were opened from, as they do today.
-- **A running Lichess game cannot be left by Back.** While a game or a seek request is open, `Back` is in its place but inactive (grey). It becomes active when the game is over and leads to `New game` with Lichess chosen (`Done` goes). This keeps the Lichess rules of `lichess-play` (no leaving by accident, no engine while a game is open).
+- **A running Lichess game cannot be left by Back.** While a game or a seek request is open, `Back` is in the header but inactive (grey). It becomes active when the game is over and leads to `New game` with Lichess chosen (`Done` goes). This keeps the Lichess rules of `lichess-play` (no leaving by accident, no engine while a game is open).
 - **Step buttons are renamed** `Previous` and `Next` (archive viewer, opening detail, look at earlier moves), because `Back` now means only "leave".
 - **The game-over panel loses `Menu`**: `Back` does that. It keeps `Rematch`, `Look at the board` and `Export`.
 
@@ -33,7 +34,7 @@ Works offline? **Yes, completely.** Nothing here uses the network. The Lichess s
 ### Modified Capabilities
 
 - `start-menu`: the menu is grouped (home, `Play`, `New game`, `Practice`, `Games`), with fixed slots, and Lichess is a choice inside `New game`; the `Menu` button of the game screen becomes `Back`.
-- `game-screen`: the button row starts with the Back slot; the game-over panel has no `Menu`.
+- `game-screen`: the vertical layout with the header (board 1280 px), the button row without `Menu`; the game-over panel has no `Menu`.
 - `game-archive`: the viewer's leave button is `Back`; the step buttons are `Previous` / `Next`.
 - `opening-library`: the list and the detail are reached from `Practice` and left with `Back`; step buttons renamed.
 - `local-puzzles`: the puzzle screens are reached from `Practice`.
@@ -44,7 +45,7 @@ Capabilities that exist only in other open changes (`export`, `lichess-auth`, `l
 ## Impact
 
 - Backend: `controller.rs` (a `Screen` parent table `parent()`, the command `back`, screens `Play`, `Practice`, `Games`, the state field `back`), `controller/export.rs`, `controller/seek.rs`, `controller/play.rs`, `controller/analysis.rs` (their exit handlers are called by `back` and stop being commands of the frontend).
-- Frontend: new `BackButton.qml`; `MenuScreen.qml` split into `HomeScreen`, `PlayScreen`, `PracticeScreen`, `GamesScreen`; every screen loses its own exit button; `Main.qml`, `State.js`, `Texts.js`, `GameScreen.qml`, `GameOverPanel.qml`.
+- Frontend: new `Header.qml` and `BackButton.qml`; `MenuScreen.qml` split into `HomeScreen`, `PlayScreen`, `PracticeScreen`, `GamesScreen`; every screen loses its own exit button; `Main.qml`, `State.js`, `Texts.js`, `GameScreen.qml`, `GameOverPanel.qml`.
 - Pictures: the icons `back`, `play`, `practice`, `games`, `previous`, `next`, drawn by `scripts/make-art.pl` (introduced by `game-screen-players`).
 - Tests: a Rust table test over all screens, QML tests per screen; `README.md`.
 
@@ -52,17 +53,24 @@ Capabilities that exist only in other open changes (`export`, `lichess-auth`, `l
 
 Implement this change **last**: after `game-screen-players` (it brings `ScreenButton` icons, `scripts/make-art.pl` and the button row), after the archive of `lichess-play` and `pdf-export`, and after `rmfakecloud-upload` (it adds one more result area to the export screen, which this change does not touch). Task 1.1 reconciles the specs once these are archived.
 
+## Decisions (board, 2027-01-01)
+
+The board member accepted every recommendation except question 4.
+
+1. **Sub-screens, not sections:** Home with `Play`, `Practice`, `Games` as sub-screens.
+2. **`Continue` only on `Play`:** the game's parent is always `Play`; no `Continue` on Home.
+3. **Groups:** `Play` (`Continue`, `New game` with Stockfish or Lichess), `Practice` (`Puzzles`, `Openings`), `Games` (`Recent games`, `Export`); Lichess is a choice inside `New game`, with no separate entry.
+4. **Back is top left, in a header bar on every screen** (not bottom left, as recommended): one `Header.qml` of 148 px, Back at x 24, y 4, 200 × 140; the layouts are redone for it (`design.md` decision 2).
+5. **A running Lichess game cannot be left:** Back is inactive until the game is over, then leads to `New game`.
+6. **The step buttons are `Previous` and `Next`:** `Back` means only "leave".
+7. **During a seek request** Back is inactive and `Cancel seek` stays as an action.
+8. **A running Lichess game is continued by the resume at start**, as today; `Continue` stays the offline game unless leaving a running game is ever allowed.
+9. **After a failed save** Back still goes to `Play`; the notice stays.
+10. **Lichess is always visible in `New game`:** signed out it leads to sign-in and says `Needs Wi-Fi.`; choosing it sends nothing.
+
 ## Open questions
 
 Each has a recommendation; none blocks planning.
 
-1. **Sub-screens or sections?** Recommendation: sub-screens. The current menu already uses all 1872 px, and the new-game choices alone need about 900 px. Sections on one screen would make the home screen as crowded as today. The cost is one more tap (`Play`, then `Start`); `Play` shows the saved game in its label, so the user sees what is there before opening it.
-2. **Where is `Continue`?** The request groups it under `Play`. Recommendation: only on `Play`, so that the parent of the game screen is always `Play` and Back is predictable. Option: also a `Continue` shortcut on the home screen; then the game's parent would depend on how it was opened, which the one-parent rule forbids.
-3. **Groups.** Recommendation: `Play` (`Continue`, `New game` with Stockfish or Lichess), `Practice` (`Puzzles`, `Openings`), `Games` (`Recent games`, `Export`). `Export` on `Games` exports the saved game, as today. Option: `Lichess` as a fourth group on the home screen. Not recommended: the board member wants Lichess inside `New game`, and it is a way to start a game.
-4. **Where is Back?** Recommendation: bottom left (x 24, y 1722, 200 × 150). Reasons: five screens already have their exit there; the game screen has no spare pixel for a header (the layout of `game-screen-players` adds up to 1872 exactly); it is where the thumb of a hand that holds the tablet at the lower left edge rests. Option: top left in a header bar, which costs 100–130 px on every screen and would shrink the board to about 1170 px. A decision for the person who holds the tablet.
-5. **Back in a running Lichess game.** Recommendation: inactive (grey, in its place) until the game ends; `Resign` / `Abort` / `Offer draw` are the ways out, as `lichess-play` decides. Options: (a) Back asks `Leave the game? It goes on and your clock runs.` and shows Play with the game still running; this needs Play to work beside a running game (`Continue` names it, `New game` is inactive), changes `lichess-play`'s rule "Leaving is blocked" and the engine-off rule, and a user who taps `Continue` needs a way back (Open question 8); (b) Back resigns after a confirmation: not recommended, because Back would lose a game.
-6. **Rename the step buttons?** Recommendation: yes, `Previous` / `Next` with arrow icons, so that `Back` means one thing. Option: keep `Back` / `Forward` and call the new button `Leave`; but the request asks for the label `Back`.
-7. **Back during a seek request.** While `Cancel seek` is shown (a request is open), Back is inactive and `Cancel seek` stays as an action with its own label. Recommendation: keep it, because cancelling ends a request on a server and is not navigation. Option: make Back cancel the seek.
-8. **Where a running Lichess game is continued.** Today a running game is resumed straight into the game screen at start, and Back there is inactive, so `Continue` never has to name it; it stays the offline game. Recommendation: keep it so. Only if Open question 5 option (a) (leave a running game) is chosen does `Continue` name the Lichess game and `New game` become inactive until it ends.
-9. **Back on the game over panel with an unsaved last move** (`The game could not be saved.`). Recommendation: Back still goes to `Play`; the game stays in memory and the notice stays, as the menu does today.
-10. **Lichess when signed out or offline.** Recommendation: Lichess is always visible and tappable in `New game`; signed out it leads to sign-in and says `Needs Wi-Fi.`, and choosing it sends nothing. Option: hide Lichess until the user turned it on in a setting; not recommended, because the user would not find it.
+1. **The viewer's layout.** `design.md` assumes that the archive viewer and the look at earlier moves share the game screen's regions (bars, board, strip, row), as they share `GameScreen.qml`. Recommendation: confirm in task 1.1 when `game-screen-players` is built; if the viewer has its own layout, its board stays as large as the table allows (1404 - 148 header - 152 row - strip).
+2. **A smaller header for the menus.** The menus have room, so a 148 px header there is needed only for sameness. Recommendation: keep it the same height everywhere, as the board member asked.

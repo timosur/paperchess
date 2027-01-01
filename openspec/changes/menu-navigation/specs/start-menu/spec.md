@@ -2,7 +2,7 @@
 
 ### Requirement: The home screen has three groups
 
-The home screen SHALL show three buttons, `Play`, `Practice` and `Games`, each 1260 × 300 px at x 72 (y 200, 540, 880), with an icon, the name and one line below it: the saved game for `Play` (or `New game`), the puzzle progress for `Practice`, the number of games for `Games`. The notices of the menu SHALL appear in a line at y 60. The screen SHALL show no other button and no Back button, and no button SHALL move when a line changes.
+The home screen SHALL show three buttons, `Play`, `Practice` and `Games`, each 1260 × 300 px at x 72 (y 250, 590, 930), with an icon, the name and one line below it: the saved game for `Play` (or `New game`), the puzzle progress for `Practice`, the number of games for `Games`. The notices of the menu SHALL appear in a line at y 60. The screen SHALL show no other button and no Back button, and no button SHALL move when a line changes.
 
 #### Scenario: Three groups
 
@@ -26,7 +26,7 @@ The home screen SHALL show three buttons, `Play`, `Practice` and `Games`, each 1
 
 ### Requirement: Play holds the saved game, New game and the board
 
-`Play` SHALL show in fixed slots `Continue` (or `Look at the last game`) at y 190, `New game` at y 410 (1260 × 200, with the line `Stockfish or Lichess`), and `Play on` with `Screen` and `Chessnut Air` at y 660. The slot of `Continue` SHALL stay empty without a game. `Play` SHALL have no `Play on Lichess` button. What `start-menu` says of `the menu` for `Continue` and `Look at the last game`, `Screen` and `Chessnut Air` SHALL apply to Play.
+`Play` SHALL show in fixed slots `Continue` (or `Look at the last game`) at y 240, `New game` at y 460 (1260 × 200, with the line `Stockfish or Lichess`), and `Play on` with `Screen` and `Chessnut Air` at y 710. The slot of `Continue` SHALL stay empty without a game. `Play` SHALL have no `Play on Lichess` button. What `start-menu` says of `the menu` for `Continue` and `Look at the last game`, `Screen` and `Chessnut Air` SHALL apply to Play.
 
 #### Scenario: Continue
 
@@ -46,11 +46,11 @@ The home screen SHALL show three buttons, `Play`, `Practice` and `Games`, each 1
 #### Scenario: Layout of Play
 
 - **WHEN** Play is rendered at 1404×1872 with a game and without
-- **THEN** nothing overlaps, no text is cut off, no part moves between the two, every button is at least 120 × 100 px, and the rectangle x 24–224 × y 1722–1872 holds only the Back button
+- **THEN** nothing overlaps, no text is cut off, no part moves between the two, every button is at least 120 × 100 px, and the header holds only the title and the Back button
 
 ### Requirement: New game chooses Stockfish or Lichess
 
-The New game screen SHALL show the choice `Stockfish` or `Lichess` (620 × 140 each at y 190; `Stockfish` chosen when the screen opens) and under it one panel of 1260 px width in the same area for both (y 370–1030). The `Stockfish` panel SHALL hold `White`, `Black`, `Random`, the strengths `1320`, `1500`, `1800`, `2100`, `2500` and `Max`, the line `Stockfish's own Elo scale — not a Lichess rating.` and `Start`, with the choices of the last game preselected.
+The New game screen SHALL show the choice `Stockfish` or `Lichess` (620 × 140 each at y 236; `Stockfish` chosen when the screen opens) and under it one panel of 1260 px width in the same area for both (y 416–1076). The `Stockfish` panel SHALL hold `White`, `Black`, `Random`, the strengths `1320`, `1500`, `1800`, `2100`, `2500` and `Max`, the line `Stockfish's own Elo scale — not a Lichess rating.` and `Start`, with the choices of the last game preselected.
 
 #### Scenario: Start a game from New game
 
@@ -118,7 +118,7 @@ The `Lichess` panel SHALL hold the account line, one action (`Sign in to Lichess
 
 ### Requirement: Practice and Games hold the rest
 
-`Practice` SHALL show `Puzzles` (1260 × 200 at y 190, with its progress line or its notice) and `Openings` (1260 × 200 at y 410). `Games` SHALL show `Recent games` (1260 × 200 at y 190, with its count line) and `Export` (1260 × 200 at y 410), which SHALL be drawn inactive, not hidden, when there is no game to export. Both SHALL show the Back button and no other exit.
+`Practice` SHALL show `Puzzles` (1260 × 200 at y 240, with its progress line or its notice) and `Openings` (1260 × 200 at y 460). `Games` SHALL show `Recent games` (1260 × 200 at y 240, with its count line) and `Export` (1260 × 200 at y 460), which SHALL be drawn inactive, not hidden, when there is no game to export. Both SHALL show the Back button and no other exit.
 
 #### Scenario: Practice
 
@@ -148,7 +148,7 @@ The `Lichess` panel SHALL hold the account line, one action (`Sign in to Lichess
 #### Scenario: Layout
 
 - **WHEN** Practice and Games are rendered at 1404×1872
-- **THEN** every button is at least 120 × 100 px, nothing overlaps or is cut off, and Back is at x 24, y 1722
+- **THEN** every button is at least 120 × 100 px, nothing overlaps or is cut off, and Back is at x 24, y 4 in the header
 
 ## MODIFIED Requirements
 
