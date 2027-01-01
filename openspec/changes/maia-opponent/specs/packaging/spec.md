@@ -3,11 +3,10 @@
 ### Requirement: The package ships lc0 and the Maia weights under their licences
 
 Each AppLoad folder SHALL additionally contain `lc0/lc0` (static, for the folder's CPU),
-`lc0/Copying.txt`, `lc0/SOURCE` and the five shipped `weights/maia-*.pb.gz` (`maia-1100`,
-`maia-1300`, `maia-1500`, `maia-1700`, `maia-1900`) with `weights/SOURCE`. `scripts/package.sh`
-SHALL download lc0, the wrap sources and the five weights once into `build/cache/`, each pinned
-by sha256, and cross-build lc0 statically with the eigen backend (flags in `design.md` decision
-6); the zlib http download SHALL stay sha256-pinned.
+`lc0/Copying.txt`, `lc0/SOURCE`, the five shipped `weights/maia-*.pb.gz` with `weights/SOURCE`.
+`scripts/package.sh` SHALL download lc0, the wrap sources and the five weights once into
+`build/cache/`, each pinned by sha256, and cross-build lc0 statically (flags in `design.md`
+decision 6); the zlib http download SHALL stay sha256-pinned.
 
 #### Scenario: Package contents
 

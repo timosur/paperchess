@@ -5,9 +5,8 @@
 The New game screen SHALL show the choice `Stockfish`, `Maia` or `Lichess` in one row (three
 buttons of 400 × 140 px at y 236, `Stockfish` chosen when the screen opens) and one panel of
 1260 px width below it (y 416–1076) that swaps with the choice, so nothing moves. The `Maia`
-panel SHALL hold the colours, the five levels `1100`, `1300`, `1500`, `1700` and `1900` as five
-buttons of 236 × 140 px in one row (touch targets at least 140 px high), a hint line and
-`Start`, with the choices of the last game preselected.
+panel SHALL hold the colours, the five levels as five 236 × 140 px buttons in one row (touch
+targets ≥ 140 px high), a hint line and `Start`, with the choices of the last game preselected.
 
 #### Scenario: Choosing Maia
 
