@@ -31,7 +31,7 @@
 
 - [x] 5.1 `Texts.js`: `stepBack`, `openingStepBack` become `Previous`, the forwards `Next`; the viewer, the opening detail and the look at earlier moves use them with the icons `previous` and `next`; the tests that tap `Back` / `Forward` use the new names. Scenarios: The viewer; An opening; Step and Start/End scenarios of `game-archive` and `opening-library`.
 - [x] 5.2 `GameOverPanel.qml` without `Menu`; the panel covers the board only and not the header. Test in `tst_gameover.qml`: buttons are `Rematch`, `Look at the board` and `Export` (with a game to export), Back leads to Play with `Look at the last game`. Scenario: Back from the panel.
-- [x] 5.3 The panel after `Export`: the result of task 1.3 as a test (`the_panel_does_not_reopen_after_export`). Scenario: Back from Export opened from the game-over panel. `make check` passes.
+- [x] 5.3 The panel after `Export`: the result of task 1.3 as a test (`test_export_on_the_panel_opens_the_screen_and_back_shows_the_panel_again`). Scenario: Back from Export opened from the game-over panel. `make check` passes.
 
 ## 6. Refresh
 

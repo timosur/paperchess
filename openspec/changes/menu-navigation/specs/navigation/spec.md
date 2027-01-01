@@ -125,7 +125,7 @@ Export and sign-in SHALL remember the screen they were opened from, and Back SHA
 #### Scenario: Back from Export opened from the game-over panel
 
 - **WHEN** the game is over, the user taps `Export` on the panel, then `Back`
-- **THEN** the game is shown with the final position and the panel is not shown again
+- **THEN** the game is shown with the final position and the panel is shown again with the result
 
 #### Scenario: Back from Export opened in the viewer
 
