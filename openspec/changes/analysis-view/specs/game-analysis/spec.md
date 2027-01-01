@@ -1,5 +1,24 @@
 ## MODIFIED Requirements
 
+### Requirement: The method is fixed and the engine is not weakened
+
+Each position that is not already decided by the rules SHALL be searched once with `go depth 12 movetime 2000`, **two lines** of play, at the engine's full strength. A position with checkmate or stalemate or insufficient material SHALL NOT be searched and SHALL be given its value by the rules. Scores SHALL be kept from the side to move, as the engine sends them; the first line is the position's evaluation and the second line only the variation shown.
+
+#### Scenario: Game ending in checkmate
+
+- **WHEN** a game that ends in checkmate is analysed
+- **THEN** the last position is stored as `over` `mate` without a search, and every other position has exactly one search (with two lines)
+
+#### Scenario: Full strength after a weak game
+
+- **WHEN** a game played against `Gentle` is analysed
+- **THEN** the analysis engine uses `Skill Level` 20
+
+#### Scenario: The second line does not change the marks
+
+- **WHEN** a position is searched with two lines
+- **THEN** its evaluation, best move and marks are worked out from the first line only
+
 ### Requirement: Moves are classified by the drop in win probability
 
 The app SHALL compute the win probability of the side that moves before and after each move (`win% = 50 + 50 · (2 / (1 + e^(−0.00368208 · cp)) − 1)`, cp limited to ±1000, mate 100 or 0) and classify a drop of at least 5 points as `Inaccuracy` (`?!`), 10 as `Mistake` (`?`), 15 as `Blunder` (`??`). The engine's best move is never classified. Both sides are classified for the move list; `Mistakes`, puzzles and PDF use the user's moves only.
@@ -109,18 +128,18 @@ A result SHALL be used only if its version is 1 or 2, its depth, time per positi
 #### Scenario: An old file
 
 - **WHEN** a version-1 file written before this change is opened
-- **THEN** it is read as before: marks, list evaluations, bar, graph and accuracy show, the variation area is empty until a position is looked at, and the file is not rewritten until new lines are stored
+- **THEN** it is read as before: marks, list evaluations, bar, graph and accuracy show, the variation area is filled in on demand, and the file is not rewritten until a second line is stored
 
 ## ADDED Requirements
 
 ### Requirement: The viewer has its own layout on 1404×1872
 
-The viewer SHALL lay out, below the 148 px header: the board 960 × 960 at x 60, y 156; the bar 36 × 960 at x 16; at x 1036, 352 wide, the move list (y 156, 528), pager (y 692) and variations (y 800, 316); the number, legend and opening (y 1120); the graph (y 1190, 1372 × 260); two stat rows (y 1458, 1524); button rows at y 1594 (5 × 264 × 120) and y 1720 (152). Nothing SHALL overlap, and no player bars SHALL be drawn. Regions SHALL be redrawn separately.
+The viewer SHALL lay out, below the 148 px header: the board 960 × 960 at x 60, y 156; the bar 36 × 960 at x 16; at x 1036, 352 wide, the move list (y 156, 660), pager (y 824) and variations (y 932, 184); the number, legend and opening (y 1120); the graph (y 1190, 1372 × 260); two stat rows (y 1458, 1524); button rows at y 1594 (5 × 264 × 120) and y 1720 (152). Nothing SHALL overlap, and no player bars SHALL be drawn. Regions SHALL be redrawn separately.
 
 #### Scenario: The regions
 
 - **WHEN** the viewer shows an analysed game of 40 moves
-- **THEN** the board is 960 × 960 at (60, 156), the bar is 36 × 960 at (16, 156), the list 352 × 528 at (1036, 156), the variations 352 × 316 at (1036, 800), the graph 1372 × 260 at (16, 1190), the two button rows at y 1594 and y 1720, nothing overlaps and nothing lies below y 1872
+- **THEN** the board is 960 × 960 at (60, 156), the bar is 36 × 960 at (16, 156), the list 352 × 660 at (1036, 156), the variations 352 × 184 at (1036, 932), the graph 1372 × 260 at (16, 1190), the two button rows at y 1594 and y 1720, nothing overlaps and nothing lies below y 1872
 
 #### Scenario: The longest texts
 
@@ -168,7 +187,7 @@ The bar SHALL show the win probability of White of the position on show, white a
 
 ### Requirement: The move list shows each move with its evaluation and symbol
 
-The move list SHALL show one row per move number: White's and Black's move in SAN, each with its evaluation after it (`+0.4`, `−1.2`, `#3`, `#−3`, `·` if not scored) and its symbol in bold. The current move SHALL be highlighted and a tap on a move SHALL show the position after it. Eight rows SHALL be visible, scrolled by a pager; the backend SHALL send a window of ten rows only.
+The move list SHALL show one row per move number: White's and Black's move in SAN, each with its evaluation after it (`+0.4`, `−1.2`, `#3`, `#−3`, `·` if not scored) and its symbol in bold. The current move SHALL be highlighted and a tap on a move SHALL show the position after it. Ten rows SHALL be visible, scrolled by a pager; the backend SHALL send a window of twelve rows only.
 
 #### Scenario: A row
 
@@ -193,85 +212,100 @@ The move list SHALL show one row per move number: White's and Black's move in SA
 #### Scenario: A very long game
 
 - **WHEN** the game has 1 000 plies
-- **THEN** each state holds at most ten list rows, the list scrolls to the tapped ply from the graph, and the state message stays about as large as for a short game
+- **THEN** each state holds at most twelve list rows, the list scrolls to the tapped ply from the graph, and the state message stays about as large as for a short game
 
-### Requirement: The three best variations of the position on show are computed on demand
+### Requirement: The two best variations of the position on show are shown
 
-The viewer SHALL show the three best lines of the position on show, each with its evaluation and up to five SAN moves, computed by the local engine for that position only (three lines, `go depth 12 movetime 3000`), 600 ms after the user stops on it, and kept. A change of position SHALL stop a running search. The full-game pass SHALL stay as it is, and the lines SHALL NOT be searched while it runs.
+The viewer SHALL show below the move list the two best lines of the position on show, each with its evaluation and up to five SAN moves. For a position of the analysis they SHALL come from the result file with no engine run. Where no second line is stored (an old or stopped analysis, no analysis, a branch) they SHALL be searched on demand with two lines, 600 ms after the user stops on it, never while the full-game pass runs.
 
-#### Scenario: Three lines
+#### Scenario: Two lines from the file
 
-- **WHEN** the user stops on the position after 12 moves
-- **THEN** after the search the area shows three rows, each with an evaluation (`+0.4`) and moves (`Nf3 Nc6 Bb5 a6 Ba4`), and `MultiPV` is set back to 1 afterwards
+- **WHEN** the user steps to any position of a game that was analysed with this version
+- **THEN** the area shows two rows at once, each with an evaluation (`+0.4`) and moves (`Nf3 Nc6 Bb5 a6 Ba4`), and no engine process is started and no `go` is logged
+
+#### Scenario: An old analysis
+
+- **WHEN** the user steps to a position of a version-1 analysis that has no second line
+- **THEN** after 600 ms the area reads `Thinking…`, one search with `MultiPV 2` runs, the second line is stored in the file, `MultiPV` is set back to 1, and stepping back to that position later needs no engine
 
 #### Scenario: Stepping quickly
 
-- **WHEN** the user taps `Next` five times within one second
+- **WHEN** the user taps `Next` five times within one second in an old analysis
 - **THEN** only one search is started, for the last position, and the earlier positions get none
 
-#### Scenario: Cached
+#### Scenario: Cached after a restart
 
-- **WHEN** the user comes back to a position whose lines were found before, also after a restart of the app
-- **THEN** the lines show at once, and no engine process is started
+- **WHEN** the user opens the game again after a restart of the app
+- **THEN** the stored lines show at once, and no engine process is started
 
 #### Scenario: During the full-game pass
 
-- **WHEN** the full-game pass is running and the user steps to a new position
-- **THEN** no lines are searched, the area reads `Lines are shown when the analysis has finished or is stopped.`
+- **WHEN** the full-game pass is running and the user steps to a position it has not finished
+- **THEN** no search is started and the area reads `Lines are shown when the analysis has finished or is stopped.`; a finished position shows its stored lines
 
-#### Scenario: Fewer than three moves
+#### Scenario: Fewer than two moves
 
-- **WHEN** the position has two legal moves
-- **THEN** two rows are shown, and for a checkmate the area reads `No moves.`
+- **WHEN** the position has one legal move
+- **THEN** one row is shown, and for a checkmate or stalemate the area reads `No moves.`
 
 #### Scenario: Engine missing or failing
 
-- **WHEN** the engine cannot be started, or dies during the search
-- **THEN** the area reads `Stockfish is not available.`, the game, the analysis file and every other region are unchanged
+- **WHEN** the engine cannot be started, or dies during a fill-in search
+- **THEN** the area reads `Stockfish is not available.`, the game, the analysis file and every other region are unchanged, and stored lines are still shown
 
 #### Scenario: A Lichess game is open
 
 - **WHEN** a locking Lichess marker exists, or a seek, a game or a puzzle is open
-- **THEN** no engine process is started, no `go` is logged, the area shows cached lines only, and the notice reads `Not available while a Lichess game is open.`
+- **THEN** no engine process is started, no `go` is logged, the area shows stored lines only, and the notice reads `Not available while a Lichess game is open.`
 
 #### Scenario: A seek starts during a search
 
-- **WHEN** a lines search is running and a seek is started
+- **WHEN** a fill-in search is running and a seek is started
 - **THEN** the search stops, the engine process is gone before the seek goes on, and nothing half-finished is stored
 
-#### Scenario: Time
+### Requirement: The full-game pass searches two lines and stores the second
 
-- **WHEN** the search is made on a reMarkable 2
-- **THEN** it takes about 1.5 to 3 seconds (an unverified estimate; measured by a manual check)
+The full-game pass SHALL search each undecided position with two lines (`MultiPV 2`, `go depth 12 movetime 2000`) and store the second line as `alt` of that position: `cp` or `mate` and 1 to 6 legal UCI moves, the first different from the best move. A file with an `alt` SHALL be version 2, otherwise 1; both are read. The 256 KiB limit stays; if exceeded, the `alt` of the last plies are left out. Explore positions are not stored.
 
-### Requirement: The cached lines are stored in the result file within limits
+#### Scenario: Two lines for every position
 
-The result file SHALL take an optional `lines` object (ply to one to three lines, each with one of `cp` or `mate` and 1 to 8 legal UCI moves). A file with lines SHALL be version 2, otherwise version 1; both SHALL be read. At most 120 plies SHALL be cached, the file limit of 256 KiB stays, and writing is atomic after a finished search. Explore and variation positions SHALL NOT be stored.
+- **WHEN** a game of 40 moves is analysed
+- **THEN** each of the 81 positions that is not over is searched once with `setoption name MultiPV value 2` and the file is version 2 with an `alt` for every position that has a second legal move, and the notice progress reads `Analysing… n of 81 · …` as before
 
-#### Scenario: Lines are written
+#### Scenario: No second line
 
-- **WHEN** a search for ply 23 finishes
-- **THEN** the file is version 2 and holds `lines["23"]` with three entries, and the positions and the digest are unchanged
+- **WHEN** a position has only one legal move, is over, or the engine gave no exact second line at the depth of the first
+- **THEN** that position has no `alt`, the analysis goes on, and the viewer fills it in on demand
 
-#### Scenario: More than 120 plies
+#### Scenario: The size
 
-- **WHEN** lines for a 121st ply are found
-- **THEN** the oldest cached ply is dropped and the file has 120
+- **WHEN** a game of 1 000 plies is analysed
+- **THEN** the file is below 256 KiB, and if it would not be, the `alt` of the last plies are left out and the first lines are all kept
 
-#### Scenario: Hostile lines
+#### Scenario: Going on with an old partial file
 
-- **WHEN** a file has lines for ply 5000, a fourth line, a `pv` with an illegal move, a `cp` of 99 999 999, both `cp` and `mate`, or an unknown field
+- **WHEN** a version-1 file with 40 positions is continued
+- **THEN** the 40 old positions stay without `alt` and the new ones get theirs, and the file is then version 2
+
+#### Scenario: Hostile second line
+
+- **WHEN** a file has an `alt` with an illegal move, a first move equal to `best`, seven moves, a `cp` of 99 999 999, both `cp` and `mate`, an unknown field, or an `alt` on an over position
 - **THEN** the file is ignored and kept once as `.damaged`, the viewer shows the plain game with `Analyse`, nothing panics, and the saved game and the archive are unchanged
+
+#### Scenario: Hostile engine output
+
+- **WHEN** the engine sends a second line with an unknown `multipv`, a duplicate rank, a move that is not legal, or a score bound
+- **THEN** that line is dropped, the first line is used as before, and nothing panics
 
 #### Scenario: The file cannot be written
 
-- **WHEN** the disk is full or read-only after a search
+- **WHEN** the disk is full or read-only after a fill-in
 - **THEN** the notice reads `The analysis could not be saved.`, the lines stay shown, and the saved game is unchanged
 
-#### Scenario: Engine output is hostile
+#### Scenario: Time
 
-- **WHEN** the engine sends a line with an unknown `multipv`, a duplicate rank, a move that is not legal, or a score bound
-- **THEN** that line is dropped and nothing panics
+- **WHEN** a game of 40 moves is analysed on a reMarkable 2
+- **THEN** the pass takes about 1 to 2.5 minutes, at most 81 × 2 s (an unverified estimate, measured by a manual check)
 
 ### Requirement: The game is shown as a graph and a tap jumps to a move
 
@@ -357,17 +391,17 @@ Tapping a variation SHALL open it as a branch at the position on show: the board
 
 #### Scenario: A hostile command
 
-- **WHEN** `lineOpen` arrives with index 3, −1 or `"x"`, or `branchStep` with an unknown `to`
+- **WHEN** `lineOpen` arrives with index 2, −1 or `"x"`, or `branchStep` with an unknown `to`
 - **THEN** nothing changes and nothing panics
 
 ### Requirement: The user can explore own moves offline
 
-`Explore` SHALL open a branch at the position on show in which the user plays legal moves, each position evaluated by the local engine with three lines. The branch SHALL hold at most 80 plies, live in memory only, and be dropped by `Game`, `Back`, leaving the viewer or closing the app. The game, archive and analysis file SHALL NOT change. `Explore` SHALL be inactive and the engine off while a Lichess game, seek or puzzle is open, the lock marker exists, or the full-game pass runs.
+`Explore` SHALL open a branch at the position on show in which the user plays legal moves, each position evaluated by the local engine with two lines. The branch SHALL hold at most 80 plies, live in memory only, and be dropped by `Game`, `Back`, leaving the viewer or closing the app. The game, archive and analysis file SHALL NOT change. `Explore` SHALL be inactive and the engine off while a Lichess game, seek or puzzle is open, the lock marker exists, or the full-game pass runs.
 
 #### Scenario: Own moves
 
 - **WHEN** the user taps `Explore` at move 12 and plays `Nc3` and then, after the reply, `e4`
-- **THEN** the board shows each move, the list area shows the branch, the bar and the number follow each evaluation, and the variations show the best lines of the new position
+- **THEN** the board shows each move, the list area shows the branch, the bar and the number follow each evaluation, and the variations show the two best lines of the new position
 
 #### Scenario: Nothing is saved
 
