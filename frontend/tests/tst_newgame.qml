@@ -73,6 +73,18 @@ TestCase {
         verify(H.find(setup, "choice-stockfish").chosen);
     }
 
+    // Review N1: an expired token still offers a tappable `Sign in again`.
+    function test_sign_in_again_can_be_tapped_when_the_token_expired() {
+        const setup = makeSetup(lichessState("expired"));
+        tap(setup, "choice-lichess");
+        compare(H.find(setup, "lichess-action").label, "Sign in again");
+        verify(H.find(setup, "lichess-action").active, "Sign in again can be tapped");
+        tap(setup, "lichess-action");
+        compare(setup.backend.commands[setup.backend.commands.length - 1], {
+            "cmd": "signIn"
+        });
+    }
+
     // Spec scenario "The Lichess panel sends nothing until the user acts": the four account states.
     function test_the_lichess_panel_in_the_four_account_states() {
         // Signed out: `Needs Wi-Fi.` and `Sign in to Lichess`.

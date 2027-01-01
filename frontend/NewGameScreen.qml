@@ -246,7 +246,7 @@ Rectangle {
         y: 536
         width: 1260
         height: 160
-        active: setup.ready && (setup.signedIn || !setup.expired)
+        active: setup.ready
         label: setup.expired ? Texts.lichessSignInAgain : (setup.signedIn ? Texts.lichessPlay : Texts.lichessSignIn)
         onClicked: setup.send({
                 "cmd": setup.signedIn ? "play" : "signIn"
