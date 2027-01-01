@@ -6,21 +6,21 @@ This change gives the game screen one layout that serves the game against Stockf
 
 ## What Changes
 
-- **Player bars** above and below the board. The bar above belongs to the side whose pieces are at the top of the board, the bar below to the side at the bottom, so `Flip board` swaps them. Each bar shows a drawn avatar, the name, a rating text when there is one, the pieces that side has captured and, for the side ahead, the material lead (`+3`). Against Stockfish the opponent bar shows `Stockfish` and its strength (`Strong`) as text the backend sends; a later Elo number (change `engine-elo`) needs no change in the screen. The user's bar shows `You`, with no rating offline.
+- **Player bars** above and below the board. The bar above belongs to the side whose pieces are at the top of the board, the bar below to the side at the bottom, so `Flip board` swaps them. Each bar shows a drawn avatar, the name, a rating text when there is one, the pieces that side has captured and, for the side ahead, the material lead (`+3`). Against Stockfish the opponent bar shows `Stockfish` and its strength (`1800` or `Max`, the label `engine-elo` built) as text the backend sends. The user's bar shows `You`, with no rating offline.
 - **Avatars** are drawn by the app (a robot for Stockfish, a generic figure for people). Lichess's API has no profile pictures, and nothing is loaded from a network.
 - **A clock box in each bar** at a fixed place, shown only when the backend sends a clock text. Offline games send none, so no clock is drawn. `lichess-play` defines the clocks; this change defines where they sit so that the two fit.
 - **The backend computes the captured pieces and the material lead** and sends them in the state message (`players`). The frontend holds no chess rules.
 - **One layout for 1404×1872**: status area 130, bar 96, board 1296, bar 96, strip 104 (the move list offline, the info strip in Lichess games), buttons 150. This is the layout `lichess-play` already plans for its game; the offline screen adopts it. The board shrinks from 1404 to 1296 px (squares 162 px instead of 175), so the pieces are drawn again at a smaller size.
-- **The opponent line goes**: the bars name the players. `Stockfish · Strong · You play Black` stays in the menu's `Continue` button.
+- **The opponent line goes**: the bars name the players. `Stockfish · 1800 · You play Black` stays in the menu's `Continue` button.
 - **Buttons with icons**: `Menu`, `Take back`, `Resign`, `Flip board`, `Connect board` / `Disconnect board` and `Restart engine` each get an own-drawn icon above the label, in a row whose buttons all have the same size. Confirmations stay as they are.
 
 Works offline? **Yes, completely.** Nothing here uses the network; the avatars, icons and piece pictures are files of the app.
 
 ## Out of scope
 
-- An offline clock, an Elo or rating for the user, Elo numbers for Stockfish (change `engine-elo`; the bar only shows the text it is sent).
+- An offline clock, an Elo or rating for the user.
 - Profile pictures from Lichess or any network image; letters as avatars (fonts differ between tablets).
-- Showing the user's own Lichess rating beyond the text `lichess-play` sends; titles, flags, online dots.
+- Showing the user's own Lichess rating beyond the number `lichess-play` already shows (`You (1710)`); titles, flags, online dots.
 - Changes to `lichess-play`'s files (see Open questions), to `README.md` before the change is built, or to `openspec/specs/`.
 - A new piece set; only the size of the pictures changes.
 - The marks of move targets (dots and capture marks): they are fixed by the separate bug fix PAPER-24 and stay as that fix leaves them.
@@ -45,11 +45,11 @@ None. The screen already has its capability.
 
 ## Order relative to `lichess-play`
 
-`lichess-play` is not yet implemented. This change is implemented after it: that way the Lichess game screen already exists with its two clock boxes and this change adds the bars' content, the icons and the marks to both screens in one step, instead of `lichess-play` building bars that are rebuilt a week later. If this change is built first, `lichess-play` takes over the bars, the `players` message and the button row from here. `design.md` (decision 9) lists what clashes.
+`lichess-play` is built and merged into `main` (#39; its change folder is not yet archived). This change is implemented after it: the Lichess game screen (`LichessGameScreen.qml`) already exists with its two clock boxes and this change adds the bars' content, the icons and the marks to both screens in one step, instead of `lichess-play` building bars that are rebuilt a week later. If this change is built first, `lichess-play` takes over the bars, the `players` message and the button row from here. `design.md` (decision 9) lists what clashes.
 
 ## Open questions
 
-Each has a recommendation; none blocks planning.
+Questions 1–3 are settled by the built `lichess-play` and `design.md` decision 9: two QML files sharing `PlayerBar.qml`; the clock text in `players.<colour>.clock` and `clockRunning` next to the unchanged `lichess` fields; bars follow the board. Each question has a recommendation; none blocks planning.
 
 1. **Is `lichess-play`'s game screen the same QML component as the offline game screen?** Recommendation: yes, one `GameScreen` that reads `players`, a strip and a button list from the state. Its design decision 14 already uses the same geometry. Needs a note in `lichess-play`'s `design.md` (decision 14) and `tasks.md` section 6 (the screen); not edited here.
 2. **Name of the clock fields.** `lichess-play` does not yet say how the clock text reaches the screen. Recommendation: `players.<colour>.clock` (text such as `9:58`, formatted by the backend) and `players.<colour>.clockRunning`, as defined here; `lichess-play` should use these names instead of its own.

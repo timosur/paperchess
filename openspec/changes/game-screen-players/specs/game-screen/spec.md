@@ -6,8 +6,8 @@ The game screen SHALL show a player bar of 96 px above the board and one below i
 
 #### Scenario: Against Stockfish at the start
 
-- **WHEN** a new game as White against Stockfish at `Strong` is shown
-- **THEN** the top bar reads `Stockfish` and `Strong` with the engine avatar, the bottom bar reads `You` with the person avatar and no rating, neither bar shows a captured piece or a lead, and no clock box is drawn
+- **WHEN** a new game as White against Stockfish at `1800` is shown
+- **THEN** the top bar reads `Stockfish` and `1800` with the engine avatar, the bottom bar reads `You` with the person avatar and no rating, neither bar shows a captured piece or a lead, and no clock box is drawn
 
 #### Scenario: The user plays Black
 
@@ -21,7 +21,7 @@ The game screen SHALL show a player bar of 96 px above the board and one below i
 
 #### Scenario: The rating is text from the backend
 
-- **WHEN** the state's `players.black.rating` is `≈1800` instead of `Strong`
+- **WHEN** the state's `players.black.rating` is `≈1800` instead of `1800`
 - **THEN** the bar shows `≈1800` and nothing else in the screen changes
 
 #### Scenario: Long and hostile texts
@@ -247,4 +247,4 @@ When the user can move and no other status applies, the status line SHALL read `
 
 **Reason**: The player bars name both sides for the whole game, so the first header line is no longer needed and its 46 px go to the bars.
 
-**Migration**: The opponent bar shows `Stockfish` and the strength; the user's colour is shown by the side of the board. The text `Stockfish · Strong · You play Black` stays in the start menu's `Continue` button and in the state's `opponent` field.
+**Migration**: The opponent bar shows `Stockfish` and the strength label; the user's colour is shown by the side of the board. The text `Stockfish · Strong · You play Black` stays in the start menu's `Continue` button and in the state's `opponent` field.
