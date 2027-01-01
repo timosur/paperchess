@@ -111,7 +111,7 @@ TestCase {
     }
 
     // Spec scenarios "Same shape as the layout" and "A tap after scaling"
-    function test_the_board_fills_the_width_at_1404x1872_and_1620x2160_data() {
+    function test_the_board_is_scaled_with_the_content_at_1404x1872_and_1620x2160_data() {
         return [
             {
                 "tag": "1404x1872",
@@ -126,27 +126,28 @@ TestCase {
         ];
     }
 
-    function test_the_board_fills_the_width_at_1404x1872_and_1620x2160(data) {
+    function test_the_board_is_scaled_with_the_content_at_1404x1872_and_1620x2160(data) {
         const win = makeWindow(data.w, data.h);
         const r = rectOf(win, "board");
-        fuzzyCompare(r.x, 0, 0.5);
-        fuzzyCompare(r.width, data.w, 0.5);
-        fuzzyCompare(r.height, data.w, 0.5);
+        const scale = data.w / 1404;
+        fuzzyCompare(r.x, 54 * scale, 0.5);
+        fuzzyCompare(r.width, 1296 * scale, 0.5);
+        fuzzyCompare(r.height, 1296 * scale, 0.5);
         checkMove(win);
         // Windows made earlier still exist and overlap this one.
         checkEdgeTaps(data.w, data.h);
     }
 
     // Spec scenarios "Paper Pro Move" and "A tap after scaling"
-    function test_the_board_is_954_wide_on_954x1696_with_the_band_left_over_empty() {
+    function test_the_board_is_scaled_on_954x1696_with_the_band_left_over_empty() {
         const win = makeWindow(954, 1696);
         const r = rectOf(win, "board");
-        fuzzyCompare(r.x, 0, 0.5);
-        fuzzyCompare(r.width, 954, 0.5);
-        fuzzyCompare(r.height, 954, 0.5);
+        fuzzyCompare(r.x, 54 * 954 / 1404, 0.5);
+        fuzzyCompare(r.width, 1296 * 954 / 1404, 0.5);
+        fuzzyCompare(r.height, 1296 * 954 / 1404, 0.5);
         // The content is 954×1271 and centred: the same band above and below it stays empty.
-        const content = rectOf(win, "opponentLine");
-        const bottom = rectOf(win, "moveList");
+        const content = rectOf(win, "statusLine");
+        const bottom = rectOf(win, "buttons");
         const band = (1696 - 1872 * 954 / 1404) / 2;
         fuzzyCompare(content.y, band, 0.5);
         fuzzyCompare(bottom.y + bottom.height, 1696 - band, 0.5);

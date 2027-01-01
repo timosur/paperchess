@@ -6,7 +6,7 @@ Observed in the repository (2026-12-30):
 - `BoardView.qml` draws, per square, the border, the last-move frame, the check ring, the coordinates, the piece (`Piece.qml`, 170 px pictures shown at stored size) and the move targets.
 - The `dirty` set (`Board.js`, `GameScreen.qml`) names squares, the move list, opponent, status and notice.
 - The backend (`controller.rs`, `state()`) sends one flat state message; `game.rs` holds the rules (shakmaty). The frontend holds none.
-- `lichess-play` (not implemented) plans, in its design decision 14, a game screen of: status 130, opponent bar 96, board 1296 (squares 162, x offset 54), own bar 96, info strip 104, buttons 150, with a 360×96 clock box at x 1020 in each bar and no avatar, captured pieces or move list.
+- `lichess-play` (built, merged as #39) has, as `LichessGameScreen.qml`, next to `GameScreen.qml`, a game screen of: status 130, opponent bar 96, board 1296 (squares 162, x offset 54), own bar 96, info strip 104, buttons 150, with a 360×96 clock box at x 1020 in each bar and no avatar, captured pieces or move list.
 
 Constraints from `AGENTS.md`: the frontend holds no chess rules; state from the backend is untrusted; the sandbox Qt has no SVG plugin (pieces are PNG); own art or GPL-3.0-compatible art with its origin noted; no network at runtime; what only the tablet shows is a manual check.
 
@@ -67,14 +67,14 @@ State message, new field `players` (always present, always complete; `State.js` 
 ```json
 "players": {
   "white": { "name": "You", "kind": "person", "rating": "", "captured": "pp", "lead": 2, "clock": "", "clockRunning": false },
-  "black": { "name": "Stockfish", "kind": "engine", "rating": "Strong", "captured": "", "lead": 0, "clock": "", "clockRunning": false }
+  "black": { "name": "Stockfish", "kind": "engine", "rating": "1800", "captured": "", "lead": 0, "clock": "", "clockRunning": false }
 }
 ```
 
 - Keyed by colour, not by position: the frontend puts the colour that is at the bottom of the board (`orientation`) in the bottom bar. Flipping needs no message from the backend beyond `orientation`.
 - `name` (the text of `texts.rs`): `Stockfish` / `You` offline; Lichess names come from `lichess-play`.
 - `kind`: `engine` or `person`; anything else is drawn as `person`. It selects the avatar (decision 4).
-- `rating`: text the backend sends, shown as is: the strength (`Gentle`, `Easy`, `Normal`, `Strong`, `Max`) for Stockfish today, a Lichess rating such as `1832`, or empty. A future `engine-elo` changes only this text in `texts.rs`. Wording of the Elo (`≈1800`) is that change's business.
+- `rating`: text the backend sends, shown as is: the strength label of `engine-elo` (`Strength::label`: an Elo number such as `1800`, or `Max`) for Stockfish, a Lichess rating such as `1832` (a number, no brackets, none when Lichess sent none), or empty.
 - `clock`, `clockRunning`: owned by `lichess-play`. Offline they are `""` and `false`, so no clock box is drawn. The backend formats the text (`9:58`, `0:09.8`); the screen does no time arithmetic. `clockRunning` inverts the box.
 - Sanitised in `State.js` (the whole message is untrusted): `name` ≤ 40 characters, `rating` ≤ 20, `kind` one of two values, `captured` must match `^[qrbnpQRBNP]{0,15}$` (anything else becomes empty), `lead` an integer 0–39, `clock` match `^[0-9:.]{0,10}$`, `clockRunning` only `true` counts. A missing or wrong `players` becomes the defaults above. A name that is wider than its space is elided, never overlapping the next element.
 
@@ -94,13 +94,17 @@ Row: x margin 24, gap 12, y 1722, 150 px high; the buttons share the 1356 px equ
 
 | Visible buttons | Width |
 |---|---|
-| `Menu`, `Take back`, `Resign`, `Flip board` | 330 |
-| and `Connect board` / `Disconnect board` (tablets with the USB role file) | 265 |
-| and `Restart engine` (only while the engine is stopped) | 216 |
+| `Menu`, `Moves`, `Take back`, `Resign`, `Flip board` | 261.6 |
+| and `Connect board` / `Disconnect board` (tablets with the USB role file) or `Restart engine` (only while the engine is stopped) | 216 |
+| and both | 183.4 |
 
-Every width is at least 120 px and every button 150 px tall, which meets the touch rule (120×100). Labels are unchanged (`Menu`, `Take back`, `Resign`, `Flip board`, `Connect board`, `Disconnect board`, `Restart engine`), because tests and the user's habits depend on them and because icons alone are ambiguous. `Resign` keeps its dialog `Resign this game?` with `Resign` and `Cancel`, still over the screen (`ConfirmDialog`); `Start a new game?` in the menu is unchanged. In Lichess games `lichess-play`'s own in-place confirmation stays; only its buttons get icons (`resign`, `abort`, `draw`, `flip`, `board`, `done`).
+Every width is at least 120 px and every button 150 px tall, which meets the touch rule (120×100). Labels are unchanged (`Menu`, `Moves`, `Take back`, `Resign`, `Flip board`, `Connect board`, `Disconnect board`, `Restart engine`), because tests and the user's habits depend on them and because icons alone are ambiguous. `Resign` keeps its dialog `Resign this game?` with `Resign` and `Cancel`, still over the screen (`ConfirmDialog`); `Start a new game?` in the menu is unchanged. In Lichess games `lichess-play`'s own in-place confirmation stays; only its buttons get icons (`resign`, `abort`, `draw`, `flip`, `board`, `done`).
 
-Order: `Menu`, `Take back`, `Resign`, `Flip board`, `Connect board`, `Restart engine`, as today. The button order of Lichess games is that of `lichess-play`.
+Order: `Menu`, `Moves`, `Take back`, `Resign`, `Flip board`, `Connect board`, `Restart engine`, as today. The rows of the viewing modes (look at the running game, archived game, Mistakes) keep their text-only buttons and their widths; they move to y 1722 with the row. The button order of Lichess games is that of `lichess-play`.
+
+### 5a. The viewing modes share the layout
+
+`GameScreen.qml` is also the viewer (an earlier move of the running game, an archived game, Mistakes mode). It takes the same layout: bars above and below the board, the move list in the 104 px strip (in Mistakes mode the evaluation bar takes its top 36 px and the list the remaining 68 px), the viewer's own button row at y 1722. The bars show the players of the game on show with the pieces captured up to the ply shown: for the running game the backend sends `players` for the ply looked at, for an archived game from the archive entry (`Stockfish` with its strength, `You`). No clocks.
 
 ### 6. Move targets are not part of this change
 
@@ -137,12 +141,14 @@ This change is implemented **after** `lichess-play`. Its geometry already matche
 What clashes if the order were reversed or the two meet in review:
 
 1. `lichess-play` ADDs the requirement `The Lichess game screen fits two clocks` to `game-screen`. When `lichess-play` is archived first, this change's delta needs one MODIFIED requirement for it (bar content, icons, flip) and the layout requirement then exists twice for two screens. Task 1.1 does this reconciliation before anything is built. If this change were archived first, `lichess-play`'s delta would ADD a requirement that overlaps ours.
-2. `lichess-play` names the state fields for the clocks itself; Open question 2 settles the names.
-3. `lichess-play` builds a Lichess game screen; Open question 1 recommends one shared component. If the two exist separately by then, task 4.1 merges them.
+2. As built, `lichess-play` sends `lichess.opponent` and `lichess.own` (`Bob (1832)`, `You (1710)`), `lichess.clocks.{opponent,own}` (text) and `lichess.running` (`own`, `opponent` or null), and marks `opponent`, `own` and `clocks` dirty by role, not by screen position. The backend now also sends `players` (by colour, built from the same values: name, the rating as its own text, `clock`, `clockRunning`); the `lichess` fields stay: `LichessGameScreen.qml` now reads `players` through `PlayerBar.qml` and the position-based dirty set, and nothing else reads them, so removing them (backend, `State.js`, about 40 test lines, the `lichess-play` specs) is a follow-up.
+3. The Lichess game screen is its own file, `LichessGameScreen.qml`, next to `GameScreen.qml`, with its own `Board.gameSnapshot` and `gameDirtySet`. Task 4.1 lets both use `PlayerBar.qml` and the shared button row; the two files stay two (different strips, confirmations and command sets).
 4. Wording: "opponent bar" (Open question 3); `<name> (1832)` becomes name `<name>`, rating `1832`.
 5. Both change `GameScreen.qml` and `State.js` heavily: merge conflicts are expected, not independent edits. Neither change may be implemented in parallel with the other.
 
-None of this edits `lichess-play`'s files; a person who owns it decides on the three questions.
+The delta of `lichess-play` (`openspec/changes/lichess-play/specs/game-screen`) is not archived yet, so `The Lichess game screen fits two clocks` is not in `openspec/specs/` and this change cannot MODIFY it (`openspec validate` would fail). Whoever archives second reconciles the two deltas: the requirement names "opponent bar" and "own bar", which become the top and the bottom bar here.
+
+The ratings of both sides reach the screen as numbers in `players.<colour>.rating`; a game against Stockfish shows the strength label (`1800`, `Max`). The clocks reach `players` as the same strings as `lichess.clocks`, with `clockRunning` true for the colour whose clock runs.
 
 ## Risks / Trade-offs
 

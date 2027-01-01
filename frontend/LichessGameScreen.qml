@@ -1,6 +1,7 @@
 // The Lichess game screen at 1404×1872 (lichess-play, design decision 14): the status and notice
-// strip, the opponent's bar with its clock box, a 1296 px board (162 px squares), the own bar and
-// clock box, the info strip, and a row of four buttons of 330 px. `Resign` and `Abort` ask in
+// strip, the player bar of the colour at the top of the board (`PlayerBar.qml`, with its clock box),
+// a 1296 px board (162 px squares), the bar below it, the info strip, and a row of four buttons of
+// 330 px. The bars follow the board, so `Flip board` swaps them with their clocks. `Resign` and `Abort` ask in
 // place: the row becomes `Yes, …` and `No`, the info strip the question; the board and the clocks
 // stay. It shows what the backend's state says (the `lichess` object and the usual game fields)
 // and has no chess rules and no move list. Nothing is animated; a clock tick changes one box.
@@ -24,7 +25,10 @@ Rectangle {
     readonly property bool canOfferDraw: info !== null && info.canOfferDraw === true
     readonly property bool opponentOffers: info !== null && info.opponentOffersDraw === true
     readonly property bool signInAgain: info !== null && info.signInAgain === true
-    readonly property string running: info !== null && info.running ? info.running : ""
+    // The bars follow the board: the colour at its top, and both sides' content (`players`).
+    readonly property string topColour: gameState !== null && gameState.orientation === "black" ? "white" : "black"
+    readonly property string bottomColour: topColour === "white" ? "black" : "white"
+    readonly property var players: gameState !== null && gameState.players ? gameState.players : null
     readonly property string boardState: gameState !== null && gameState.board ? gameState.board : "disconnected"
     readonly property bool boardAvailable: gameState !== null && gameState.boardAvailable === true
 
@@ -42,11 +46,13 @@ Rectangle {
             "squares": [],
             "status": false,
             "notice": false,
-            "opponent": false,
-            "own": false,
+            "bars": {
+                "top": false,
+                "bottom": false
+            },
             "clocks": {
-                "opponent": false,
-                "own": false
+                "top": false,
+                "bottom": false
             },
             "infoStrip": false,
             "buttons": false
@@ -89,16 +95,12 @@ Rectangle {
     function snapshotNow(): var {
         const s = gameState;
         const l = lichessOf(s);
-        const clocks = l ? l.clocks : {
-            "opponent": "",
-            "own": ""
-        };
         const asked = askingOf(l, confirm);
         const offer = l !== null && l.opponentOffersDraw === true && !asked && l.canDone !== true;
         const notice = offer ? l.info : (s && s.notice ? s.notice : "");
         const info = asked ? (confirm === "resign" ? Texts.gameResignQuestion : Texts.gameAbortQuestion) : (l ? l.info : "");
         const keys = l ? [l.canAbort, l.canResign, l.canOfferDraw, l.opponentOffersDraw, l.canDone, l.signInAgain, asked, s.board, s.boardAvailable] : [];
-        return Board.gameSnapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", Board.marks(s ? s.lastMove : null, s ? s.check : null), s && s.status ? s.status : "", notice, l ? l.opponent : "", l ? l.own : "", clocks, l ? l.running : null, info, keys.join(":"));
+        return Board.gameSnapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", Board.marks(s ? s.lastMove : null, s ? s.check : null), s && s.status ? s.status : "", notice, s && s.players ? s.players : null, info, keys.join(":"));
     }
 
     function markDirty(): void {
@@ -171,42 +173,13 @@ Rectangle {
         text: screen.noticeText
     }
 
-    // ---- the opponent's bar ----
+    // ---- the bar above the board: the colour at the top of it ----
 
-    Text {
-        objectName: "opponentBar"
-        x: 24
+    PlayerBar {
+        objectName: "barTop"
+        x: 0
         y: 130
-        width: 980
-        height: 96
-        elide: Text.ElideRight
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 44
-        text: screen.info !== null ? screen.info.opponent : ""
-    }
-
-    // The box of the side to move is drawn inverted (white on black): the turn is visible
-    // without colour.
-    Rectangle {
-        objectName: "clockOpponent"
-        x: 1020
-        y: 130
-        width: 360
-        height: 96
-        color: screen.running === "opponent" ? "black" : "white"
-        border.width: 3
-        border.color: "black"
-
-        Text {
-            objectName: "clockOpponentText"
-            anchors.fill: parent
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            font.pixelSize: 56
-            font.bold: true
-            color: screen.running === "opponent" ? "white" : "black"
-            text: screen.info !== null ? screen.info.clocks.opponent : ""
-        }
+        player: screen.players !== null ? screen.players[screen.topColour] : null
     }
 
     BoardView {
@@ -234,40 +207,13 @@ Rectangle {
         }
     }
 
-    // ---- the own bar ----
+    // ---- the bar below the board ----
 
-    Text {
-        objectName: "ownBar"
-        x: 24
+    PlayerBar {
+        objectName: "barBottom"
+        x: 0
         y: 1522
-        width: 980
-        height: 96
-        elide: Text.ElideRight
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 44
-        text: screen.info !== null ? screen.info.own : ""
-    }
-
-    Rectangle {
-        objectName: "clockOwn"
-        x: 1020
-        y: 1522
-        width: 360
-        height: 96
-        color: screen.running === "own" ? "black" : "white"
-        border.width: 3
-        border.color: "black"
-
-        Text {
-            objectName: "clockOwnText"
-            anchors.fill: parent
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            font.pixelSize: 56
-            font.bold: true
-            color: screen.running === "own" ? "white" : "black"
-            text: screen.info !== null ? screen.info.clocks.own : ""
-        }
+        player: screen.players !== null ? screen.players[screen.bottomColour] : null
     }
 
     // ---- the info strip (y 1618–1722) ----
@@ -338,6 +284,7 @@ Rectangle {
         width: 330
         height: 150
         label: Texts.gameResign
+        icon: "resign.png"
         active: screen.canResign
         onClicked: screen.ask("resign")
     }
@@ -350,6 +297,7 @@ Rectangle {
         width: 330
         height: 150
         label: Texts.gameAbort
+        icon: "abort.png"
         onClicked: screen.ask("abort")
     }
 
@@ -361,6 +309,7 @@ Rectangle {
         width: 330
         height: 150
         label: Texts.gameOfferDraw
+        icon: "draw.png"
         active: screen.canOfferDraw
         onClicked: screen.send({
                 "cmd": "drawOffer"
@@ -375,6 +324,7 @@ Rectangle {
         width: 330
         height: 150
         label: Texts.buttonFlip
+        icon: "flip.png"
         onClicked: screen.send({
                 "cmd": "flip"
             })
@@ -388,6 +338,7 @@ Rectangle {
         width: 330
         height: 150
         label: screen.boardState === "disconnected" ? Texts.buttonConnectBoard : Texts.buttonDisconnectBoard
+        icon: screen.boardState === "disconnected" ? "board.png" : "board-off.png"
         onClicked: screen.send({
                 "cmd": screen.boardState === "disconnected" ? "connectBoard" : "disconnectBoard"
             })
@@ -431,6 +382,7 @@ Rectangle {
         width: 1356
         height: 150
         label: Texts.gameDone
+        icon: "done.png"
         onClicked: screen.send({
                 "cmd": "done"
             })

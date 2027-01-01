@@ -261,7 +261,10 @@ TestCase {
         compare(screen.dirty.moveRows, []);
         compare(screen.dirty.buttons, false);
         compare(screen.dirty.bar, false);
-        compare(screen.dirty.opponent, false);
+        compare(screen.dirty.bars, {
+                "top": false,
+                "bottom": false
+            });
     }
 
     function test_the_end_of_a_run_redraws_the_button_and_the_move_list_not_the_board() {
@@ -422,16 +425,17 @@ TestCase {
         const row = button(screen, "marksButtons");
         const bar = button(screen, "evalBar");
         const list = button(screen, "moveList");
-        compare(board.width, 1404);
-        compare(board.height, 1404);
-        compare(row.y, board.y + board.height);
-        compare(row.height, 150);
-        compare(bar.y, row.y + row.height);
+        compare(board.width, 1296);
+        compare(board.height, 1296);
+        compare(bar.y, 1618);
         compare(bar.height, 36);
         compare(bar.width, 1404);
         compare(list.y, bar.y + bar.height);
-        compare(list.height, 106);
-        compare(list.y + list.height, 1872);
+        compare(list.height, 68);
+        compare(list.y + list.height, 1722);
+        compare(row.y, 1722);
+        compare(row.height, 150);
+        compare(row.y + row.height, 1872);
         let right = row.x;
         for (const b of row.children) {
             verify(b.width >= 200 && b.height >= 150, b.objectName);
@@ -454,10 +458,10 @@ TestCase {
             const screen = makeScreen(archived(3, a));
             const row = button(screen, "stepButtons");
             const board = button(screen, "board");
-            compare(row.y, board.y + board.height);
+            compare(row.y, 1722);
             const list = button(screen, "moveList");
-            compare(list.y, row.y + row.height);
-            compare(list.height, 142, "no bar outside Mistakes mode");
+            compare(list.y, 1618);
+            compare(list.height, 104, "no bar outside Mistakes mode");
             verify(!button(screen, "evalBar").visible);
             let right = row.x;
             let n = 0;
@@ -487,14 +491,14 @@ TestCase {
         const played = button(screen, "arrow-played");
         const better = button(screen, "arrow-better");
         verify(played.visible && better.visible);
-        // g1 and f3 on a board 1404 wide, white at the bottom: squares of 175 or 176 px.
-        const g1 = Board.squareCentre("g1", "white", 1404);
-        const f3 = Board.squareCentre("f3", "white", 1404);
+        // g1 and f3 on a board 1296 wide, white at the bottom: squares of 162 px.
+        const g1 = Board.squareCentre("g1", "white", 1296);
+        const f3 = Board.squareCentre("f3", "white", 1296);
         compare(played.x, g1.x);
         compare(played.y, g1.y);
         fuzzyCompare(played.width, Math.hypot(f3.x - g1.x, f3.y - g1.y), 0.001);
         fuzzyCompare(played.rotation, Math.atan2(f3.y - g1.y, f3.x - g1.x) * 180 / Math.PI, 0.001);
-        const b1 = Board.squareCentre("b1", "white", 1404);
+        const b1 = Board.squareCentre("b1", "white", 1296);
         compare(better.x, b1.x);
         compare(better.y, b1.y);
         // The hollow arrow is thin and has no fill, the other is thick and solid.
@@ -506,7 +510,7 @@ TestCase {
         const board = button(screen, "board");
         compare(layer.x, board.x);
         compare(layer.y, board.y);
-        compare(layer.width, 1404);
+        compare(layer.width, 1296);
     }
 
     function test_a_board_at_the_bottom_for_black_mirrors_the_arrows() {
@@ -514,12 +518,12 @@ TestCase {
                 "orientation": "black"
             }));
         const played = button(screen, "arrow-played");
-        const g1 = Board.squareCentre("g1", "black", 1404);
+        const g1 = Board.squareCentre("g1", "black", 1296);
         compare(played.x, g1.x);
         compare(played.y, g1.y);
-        // The squares are 175 or 176 px wide, so the mirror is exact to a pixel.
-        fuzzyCompare(g1.x, 1404 - Board.squareCentre("g1", "white", 1404).x, 1);
-        fuzzyCompare(g1.y, 1404 - Board.squareCentre("g1", "white", 1404).y, 1);
+        // The squares are 162 px wide, so the mirror is exact to a pixel.
+        fuzzyCompare(g1.x, 1296 - Board.squareCentre("g1", "white", 1296).x, 1);
+        fuzzyCompare(g1.y, 1296 - Board.squareCentre("g1", "white", 1296).y, 1);
         compare(button(screen, "arrows").orientation, "black");
     }
 
@@ -530,7 +534,7 @@ TestCase {
                 "orientation": "black"
             });
         verify(button(screen, "arrow-better").x !== before);
-        compare(button(screen, "arrow-better").x, Board.squareCentre("b1", "black", 1404).x);
+        compare(button(screen, "arrow-better").x, Board.squareCentre("b1", "black", 1296).x);
     }
 
     function test_stepping_away_from_the_marked_ply_hides_the_arrows_and_stepping_back_shows_them() {
@@ -786,7 +790,7 @@ TestCase {
                 "evaluation": null
             }));
         verify(!button(none, "evalBar").visible);
-        compare(button(none, "moveList").height, 142);
+        compare(button(none, "moveList").height, 104);
         const viewer = makeScreen(archived(2, H.analysis({
                 "state": "done",
                 "evaluation": {

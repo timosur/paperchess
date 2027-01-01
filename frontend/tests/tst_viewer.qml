@@ -287,9 +287,11 @@ TestCase {
             const board = H.find(screen, "board");
             const list = H.find(screen, "moveList");
             verify(row.visible);
-            compare(row.y, board.y + board.height);
-            compare(list.y, row.y + row.height);
-            compare(list.y + list.height, 1872);
+            compare(row.y, 1722);
+            compare(list.y, 1618);
+            compare(list.y + list.height, row.y);
+            compare(row.y + row.height, 1872);
+            verify(board.y + board.height + 96 <= list.y);
             let total = 0;
             for (const b of row.children) {
                 if (!b.visible)
@@ -326,7 +328,10 @@ TestCase {
         compare(screen.dirty.moveRows, [0]);
         compare(screen.dirty.status, true);
         compare(screen.dirty.buttons, false);
-        compare(screen.dirty.opponent, false);
+        compare(screen.dirty.bars, {
+                "top": false,
+                "bottom": false
+            });
         // Ply 2 to 3 moves the highlight from row 0 to row 1.
         screen.backend.state = looking(2, {
                 "fen": fenAfterE4E5

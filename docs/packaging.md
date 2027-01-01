@@ -142,17 +142,26 @@ The pieces are the `cburnett` set by Colin M.L. Burnett, licensed GPL-2.0-or-lat
 `public/piece/cburnett/` of <https://github.com/lichess-org/lila> at commit
 `63d3e5025b18497003f2590959d7f00e48ebbd89`, unchanged, in `assets/pieces/`.
 
-The app ships PNG files (`frontend/piece-<colour><piece>.png`, 170×170 px, transparent background,
-never scaled), because the sandbox's Qt has no SVG plugin and the tablet's may not either. They are
+The app ships PNG files (`frontend/piece-<colour><piece>.png`, 140×140 px, transparent background,
+never scaled; 162 px squares leave the 10 px selection frame free), because the sandbox's Qt has no SVG plugin and the tablet's may not either. They are
 rendered by hand and committed; `make check` and `make package` render nothing. To make them again,
 on a Mac with `uv` and Homebrew's `cairo`, from the repository root:
 
 ```sh
 for n in wK wQ wR wB wN wP bK bQ bR bB bN bP; do
     DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib uv run --no-project --with cairosvg==2.8.2 \
-        cairosvg "assets/pieces/$n.svg" -o "frontend/piece-$n.png" --output-width 170 --output-height 170
+        cairosvg "assets/pieces/$n.svg" -o "frontend/piece-$n.png" --output-width 140 --output-height 140
 done
 ```
+
+The captured pieces of the player bars are the same drawings at 36×36 px
+(`frontend/small-<colour><piece>.png`, queen, rook, bishop, knight and pawn of both colours), made
+the same way with `--output-width 36 --output-height 36`. The avatars (`avatar-engine`,
+`avatar-person`, 72×72) and the icons of the buttons (56×56) are our own work, drawn by
+`perl scripts/make-art.pl frontend` (core Perl only) and committed; `scripts/check-art.pl` checks
+their sizes and content as part of `make check`. The board pieces and the captured pieces in the
+sandbox were rendered with `resvg`, not `cairosvg`; the icons and avatars are drawn by
+`scripts/make-art.pl`.
 
 ## The wrapper
 

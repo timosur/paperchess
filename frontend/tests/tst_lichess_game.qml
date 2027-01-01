@@ -59,7 +59,7 @@ TestCase {
         return !(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y);
     }
 
-    readonly property var everything: ["gameStatus", "gameNotice", "opponentBar", "clockOpponent", "gameBoard", "ownBar", "clockOwn", "infoStrip", "game-draw-accept", "game-draw-decline", "game-signin", "game-resign", "game-abort", "game-draw", "game-flip", "game-board", "game-yes", "game-no", "game-done"]
+    readonly property var everything: ["gameStatus", "gameNotice", "barTop", "gameBoard", "barBottom", "infoStrip", "game-draw-accept", "game-draw-decline", "game-signin", "game-resign", "game-abort", "game-draw", "game-flip", "game-board", "game-yes", "game-no", "game-done"]
 
     // The visible named parts stay on the screen, do not overlap, and do not cut their text.
     function checkLayout(screen) {
@@ -91,11 +91,12 @@ TestCase {
         const screen = make();
         compare(screen.width, 1404);
         compare(screen.height, 1872);
-        compare(box(screen, "opponentBar"), [24, 130, 980, 96]);
-        compare(box(screen, "clockOpponent"), [1020, 130, 360, 96]);
+        compare(box(screen, "barTop"), [0, 130, 1404, 96]);
+        compare(H.find(H.find(screen, "barTop"), "barClock").x, 1020);
+        compare(H.find(H.find(screen, "barTop"), "barClock").width, 360);
         compare(box(screen, "gameBoard"), [54, 226, 1296, 1296]);
-        compare(box(screen, "ownBar"), [24, 1522, 980, 96]);
-        compare(box(screen, "clockOwn"), [1020, 1522, 360, 96]);
+        compare(box(screen, "barBottom"), [0, 1522, 1404, 96]);
+        compare(H.find(H.find(screen, "barBottom"), "barClock").x, 1020);
         compare(box(screen, "infoStrip"), [24, 1618, 1356, 104]);
         // Four buttons of 330 px with gaps of 12 px.
         compare(box(screen, "game-resign"), [24, 1722, 330, 150]);
@@ -110,15 +111,63 @@ TestCase {
         compare(H.find(screen, "square-e2").height, 162);
         verify(H.find(screen, "moveList") === null, "no MoveList");
         const shown = checkLayout(screen);
-        compare(shown, ["gameStatus", "opponentBar", "clockOpponent", "gameBoard", "ownBar", "clockOwn", "infoStrip", "game-resign", "game-draw", "game-flip", "game-board"]);
+        compare(shown, ["gameStatus", "barTop", "gameBoard", "barBottom", "infoStrip", "game-resign", "game-draw", "game-flip", "game-board"]);
         compare(H.find(screen, "game-resign").label, "Resign");
         compare(H.find(screen, "game-draw").label, "Offer draw");
         compare(H.find(screen, "game-flip").label, "Flip board");
         compare(H.find(screen, "game-board").label, "Connect board");
-        compare(H.find(screen, "opponentBar").text, "Bob (1832)");
-        compare(H.find(screen, "ownBar").text, "You (1710)");
+        compare(H.find(H.find(screen, "barTop"), "barName").text, "Bob");
+        compare(H.find(H.find(screen, "barTop"), "barRating").text, "1832");
+        compare(H.find(H.find(screen, "barBottom"), "barName").text, "You");
+        compare(H.find(H.find(screen, "barBottom"), "barRating").text, "1710");
         compare(H.find(screen, "infoStrip").text, "Rapid 10 + 5 · casual · 2. Nf3");
         compare(H.find(screen, "gameStatus").text, "Your move.");
+    }
+
+    // game-screen-players 6.1: the buttons of the Lichess game carry their icons.
+    function test_the_buttons_of_the_lichess_game_carry_icons() {
+        const icons = {
+            "game-resign": "resign.png",
+            "game-draw": "draw.png",
+            "game-flip": "flip.png",
+            "game-board": "board.png"
+        };
+        const screen = make({}, {
+            "boardAvailable": true
+        });
+        for (const name in icons) {
+            const b = H.find(screen, name);
+            verify(b.visible, name);
+            compare(String(H.find(b, "buttonIcon").source).split("/").pop(), icons[name], name);
+        }
+        const early = make({
+                "canAbort": true,
+                "canResign": false
+            });
+        compare(String(H.find(H.find(early, "game-abort"), "buttonIcon").source).split("/").pop(), "abort.png");
+        const over = make({
+                "canDone": true
+            });
+        compare(String(H.find(H.find(over, "game-done"), "buttonIcon").source).split("/").pop(), "done.png");
+    }
+
+    // game-screen-players: the bars follow the board, with their clocks, after `Flip board`.
+    function test_the_bars_swap_with_their_clocks_when_the_board_is_flipped() {
+        const screen = make({
+                "running": "own"
+            });
+        compare(H.find(H.find(screen, "barTop"), "barName").text, "Bob");
+        compare(H.find(H.find(screen, "barBottom"), "barClockText").text, "10 min");
+        screen.backend.state = H.gameState({
+                "running": "own"
+            }, {
+                "orientation": "black"
+            });
+        compare(H.find(H.find(screen, "barTop"), "barName").text, "You");
+        compare(H.find(H.find(screen, "barTop"), "barClockText").text, "10 min");
+        compare(H.find(H.find(screen, "barTop"), "barClock").color.toString(), "#000000");
+        compare(H.find(H.find(screen, "barBottom"), "barName").text, "Bob");
+        compare(H.find(H.find(screen, "barBottom"), "barClockText").text, "9 min");
     }
 
     function test_abort_takes_the_place_of_resign_before_two_plies() {
@@ -193,24 +242,24 @@ TestCase {
         const screen = make({
                 "running": "own"
             });
-        compare(H.find(screen, "clockOwn").color.toString(), "#000000");
-        compare(H.find(screen, "clockOwnText").color.toString(), "#ffffff");
-        compare(H.find(screen, "clockOpponent").color.toString(), "#ffffff");
-        compare(H.find(screen, "clockOpponentText").color.toString(), "#000000");
-        compare(H.find(screen, "clockOwnText").text, "10 min");
-        compare(H.find(screen, "clockOpponentText").text, "9 min");
+        compare(H.find(H.find(screen, "barBottom"), "barClock").color.toString(), "#000000");
+        compare(H.find(H.find(screen, "barBottom"), "barClockText").color.toString(), "#ffffff");
+        compare(H.find(H.find(screen, "barTop"), "barClock").color.toString(), "#ffffff");
+        compare(H.find(H.find(screen, "barTop"), "barClockText").color.toString(), "#000000");
+        compare(H.find(H.find(screen, "barBottom"), "barClockText").text, "10 min");
+        compare(H.find(H.find(screen, "barTop"), "barClockText").text, "9 min");
         screen.backend.state = H.gameState({
                 "running": "opponent"
             });
-        compare(H.find(screen, "clockOwn").color.toString(), "#ffffff");
-        compare(H.find(screen, "clockOpponent").color.toString(), "#000000");
-        compare(H.find(screen, "clockOpponentText").color.toString(), "#ffffff");
+        compare(H.find(H.find(screen, "barBottom"), "barClock").color.toString(), "#ffffff");
+        compare(H.find(H.find(screen, "barTop"), "barClock").color.toString(), "#000000");
+        compare(H.find(H.find(screen, "barTop"), "barClockText").color.toString(), "#ffffff");
         // Nobody runs (before two plies, or after the end): both plain.
         screen.backend.state = H.gameState({
                 "running": null
             });
-        compare(H.find(screen, "clockOwn").color.toString(), "#ffffff");
-        compare(H.find(screen, "clockOpponent").color.toString(), "#ffffff");
+        compare(H.find(H.find(screen, "barBottom"), "barClock").color.toString(), "#ffffff");
+        compare(H.find(H.find(screen, "barTop"), "barClock").color.toString(), "#ffffff");
     }
 
     // game-screen: Only changed areas refresh
@@ -220,11 +269,13 @@ TestCase {
             "squares": [],
             "status": false,
             "notice": false,
-            "opponent": false,
-            "own": false,
+            "bars": {
+                "top": false,
+                "bottom": false
+            },
             "clocks": {
-                "opponent": false,
-                "own": false
+                "top": false,
+                "bottom": false
             },
             "infoStrip": false,
             "buttons": false
@@ -232,8 +283,8 @@ TestCase {
         // The first state: everything.
         compare(screen.dirty.squares.length, 64);
         compare(screen.dirty.clocks, {
-                "opponent": true,
-                "own": true
+                "top": true,
+                "bottom": true
             });
         // The same message again: nothing.
         screen.backend.state = H.gameState({});
@@ -260,12 +311,12 @@ TestCase {
         compare(screen.dirty.squares.slice().sort(), ["e2", "e4"]);
         compare(screen.dirty.infoStrip, true);
         compare(screen.dirty.clocks, {
-                "opponent": true,
-                "own": true
+                "top": true,
+                "bottom": true
             });
         compare(screen.dirty.buttons, false);
-        compare(screen.dirty.opponent, false);
-        compare(screen.dirty.own, false);
+        compare(screen.dirty.bars.top, false);
+        compare(screen.dirty.bars.bottom, false);
         // A flipped board redraws every square.
         screen.backend.state = H.gameState({
                 "running": "opponent",
@@ -292,8 +343,8 @@ TestCase {
                 }
             });
         compare(screen.dirty.clocks, {
-                "opponent": false,
-                "own": true
+                "top": false,
+                "bottom": true
             });
         compare(screen.dirty.squares, []);
         compare(screen.dirty.status, false);
@@ -307,8 +358,8 @@ TestCase {
                 }
             });
         compare(screen.dirty.clocks, {
-                "opponent": true,
-                "own": false
+                "top": true,
+                "bottom": false
             });
         // A tick of the running side alone: the same text again changes nothing.
         screen.backend.state = H.gameState({
@@ -318,8 +369,8 @@ TestCase {
                 }
             });
         compare(screen.dirty.clocks, {
-                "opponent": false,
-                "own": false
+                "top": false,
+                "bottom": false
             });
     }
 
@@ -340,15 +391,15 @@ TestCase {
         for (const name of ["game-resign", "game-abort", "game-draw", "game-flip", "game-board"])
             verify(!H.find(screen, name).visible, name);
         verify(H.find(screen, "gameBoard").visible);
-        verify(H.find(screen, "clockOwn").visible && H.find(screen, "clockOpponent").visible);
+        verify(H.find(H.find(screen, "barBottom"), "barClock").visible && H.find(H.find(screen, "barTop"), "barClock").visible);
         compare(H.find(screen, "gameBoard").fen, fen);
         // The refresh area: the info strip and the row of buttons only.
         compare(screen.dirty.infoStrip, true);
         compare(screen.dirty.buttons, true);
         compare(screen.dirty.squares, []);
         compare(screen.dirty.clocks, {
-                "opponent": false,
-                "own": false
+                "top": false,
+                "bottom": false
             });
         compare(screen.backend.commands, []);
         checkLayout(screen);
@@ -420,10 +471,10 @@ TestCase {
                 }
             });
         verify(H.find(screen, "game-yes").visible);
-        compare(H.find(screen, "clockOwnText").text, "9 min");
+        compare(H.find(H.find(screen, "barBottom"), "barClockText").text, "9 min");
         compare(screen.dirty.clocks, {
-                "opponent": false,
-                "own": true
+                "top": false,
+                "bottom": true
             });
         compare(screen.dirty.infoStrip, false);
         compare(screen.dirty.buttons, false);
@@ -518,8 +569,8 @@ TestCase {
             });
         verify(H.find(screen, "game-done").visible);
         verify(!H.find(screen, "game-resign").visible);
-        compare(H.find(screen, "opponentBar").text, "");
-        compare(H.find(screen, "clockOwnText").text, "");
+        compare(H.find(H.find(screen, "barTop"), "barName").text, "Opponent");
+        compare(H.find(H.find(screen, "barBottom"), "barClockText").text, "");
         mouseClick(H.find(screen, "game-done"));
         compare(screen.backend.commands, [{
                 "cmd": "done"

@@ -71,10 +71,39 @@ function marks(lastMove, check, hint) {
     return out;
 }
 
+// The two bars and the two clock boxes of a `players` object, as text per colour: a bar changes when
+// its name, rating, kind, captured pieces or lead do, a clock box when its text or its inversion
+// does (game-screen-players, design decision 7). A missing or odd `players` gives empty text.
+function signatures(players) {
+    var out = { "bars": { "white": "", "black": "" }, "clocks": { "white": "", "black": "" } };
+    var colours = ["white", "black"];
+    for (var i = 0; i < colours.length; i++) {
+        var p = players && typeof players === "object" ? players[colours[i]] : null;
+        if (p && typeof p === "object") {
+            out.bars[colours[i]] = [p.name, p.rating, p.kind, p.captured, p.lead].join("|");
+            out.clocks[colours[i]] = p.clock + "|" + (p.clockRunning === true);
+        }
+    }
+    return out;
+}
+
+// The bars and the clock boxes that changed, by place on the screen (`top` and `bottom` follow
+// `orientation`). Flipping the board moves both bars and both clocks, so all of them are marked.
+function barsChanged(prev, next) {
+    if (prev.orientation !== next.orientation)
+        return { "bars": { "top": true, "bottom": true }, "clocks": { "top": true, "bottom": true } };
+    var bottom = next.orientation === "black" ? "black" : "white";
+    var top = bottom === "white" ? "black" : "white";
+    return {
+        "bars": { "top": prev.players.bars[top] !== next.players.bars[top], "bottom": prev.players.bars[bottom] !== next.players.bars[bottom] },
+        "clocks": { "top": prev.players.clocks[top] !== next.players.clocks[top], "bottom": prev.players.clocks[bottom] !== next.players.clocks[bottom] }
+    };
+}
+
 // What a screen shows, for the dirty set: the position, the side at the bottom, the marks, the
-// move list and the three lines of the header.
-function snapshot(fen, orientation, moves, status, opponent, notice, markSet, current, mode, arrows, bar) {
-    return { "fen": fen, "orientation": orientation, "marks": markSet, "moves": JSON.stringify(moves), "status": status, "opponent": opponent, "notice": notice, "current": current === undefined ? -1 : current, "mode": mode === undefined ? "live" : mode, "arrows": arrows === undefined ? "" : arrows, "bar": bar === undefined ? "" : bar };
+// move list, the two status lines and the players.
+function snapshot(fen, orientation, moves, status, players, notice, markSet, current, mode, arrows, bar) {
+    return { "fen": fen, "orientation": orientation, "marks": markSet, "moves": JSON.stringify(moves), "status": status, "players": signatures(players), "notice": notice, "current": current === undefined ? -1 : current, "mode": mode === undefined ? "live" : mode, "arrows": arrows === undefined ? "" : arrows, "bar": bar === undefined ? "" : bar };
 }
 
 // The squares whose piece or mark differs between two snapshots, in board order.
@@ -100,12 +129,13 @@ function moveRow(ply) {
 // first draw, everything). Squares are named; a flipped board redraws all of them.
 function dirtySet(prev, next) {
     if (prev === null)
-        return { "squares": allSquares(), "moveList": true, "opponent": true, "status": true, "notice": true, "moveRows": [], "buttons": true, "bar": true };
+        return { "squares": allSquares(), "moveList": true, "bars": { "top": true, "bottom": true }, "clocks": { "top": true, "bottom": true }, "status": true, "notice": true, "moveRows": [], "buttons": true, "bar": true };
     var squares = prev.orientation !== next.orientation ? allSquares() : changedSquaresOf(prev, next);
     // Arrows that changed (the old ones go, the new ones come): every square in the rectangle of
     // the two squares of each, besides the squares whose piece or mark changed.
     if (prev.arrows !== next.arrows && prev.orientation === next.orientation)
         squares = unionSquares(squares, arrowSquares(prev.arrows + " " + next.arrows));
+    var changed = barsChanged(prev, next);
     return {
         "squares": squares,
         "moveList": prev.moves !== next.moves,
@@ -114,7 +144,8 @@ function dirtySet(prev, next) {
         // The row of buttons changes with the mode (live, looking back, archived game).
         "buttons": prev.mode !== next.mode,
         "bar": prev.bar !== next.bar,
-        "opponent": prev.opponent !== next.opponent,
+        "bars": changed.bars,
+        "clocks": changed.clocks,
         "status": prev.status !== next.status,
         "notice": prev.notice !== next.notice
     };
@@ -189,8 +220,8 @@ function unionSquares(a, b) {
 // What the game screen shows: the position and marks, the side at the bottom, the status and
 // notice lines, the two bars, the two clock boxes (text, and whether the box is inverted), the
 // info strip and the row of buttons as one text (it changes when a label or an active flag does).
-function gameSnapshot(fen, orientation, markSet, status, notice, opponent, own, clocks, running, info, buttonsKey) {
-    return { "fen": fen, "orientation": orientation, "marks": markSet, "status": status, "notice": notice, "opponent": opponent, "own": own, "clockOpponent": clocks.opponent + "|" + (running === "opponent"), "clockOwn": clocks.own + "|" + (running === "own"), "info": info, "buttons": buttonsKey };
+function gameSnapshot(fen, orientation, markSet, status, notice, players, info, buttonsKey) {
+    return { "fen": fen, "orientation": orientation, "marks": markSet, "status": status, "notice": notice, "players": signatures(players), "info": info, "buttons": buttonsKey };
 }
 
 // The areas to redraw: the squares whose piece changed (a flipped board redraws all of them), the
@@ -198,14 +229,14 @@ function gameSnapshot(fen, orientation, markSet, status, notice, opponent, own, 
 // strip and the row of buttons. `prev` null: the first draw, everything.
 function gameDirtySet(prev, next) {
     if (prev === null)
-        return { "squares": allSquares(), "status": true, "notice": true, "opponent": true, "own": true, "clocks": { "opponent": true, "own": true }, "infoStrip": true, "buttons": true };
+        return { "squares": allSquares(), "status": true, "notice": true, "bars": { "top": true, "bottom": true }, "clocks": { "top": true, "bottom": true }, "infoStrip": true, "buttons": true };
+    var changed = barsChanged(prev, next);
     return {
         "squares": prev.orientation !== next.orientation ? allSquares() : changedSquaresOf(prev, next),
         "status": prev.status !== next.status,
         "notice": prev.notice !== next.notice,
-        "opponent": prev.opponent !== next.opponent,
-        "own": prev.own !== next.own,
-        "clocks": { "opponent": prev.clockOpponent !== next.clockOpponent, "own": prev.clockOwn !== next.clockOwn },
+        "bars": changed.bars,
+        "clocks": changed.clocks,
         "infoStrip": prev.info !== next.info,
         "buttons": prev.buttons !== next.buttons
     };

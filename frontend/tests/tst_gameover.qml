@@ -75,7 +75,7 @@ TestCase {
     }
 
     // The buttons are at least 120×100 px, and the panel lies on the board only
-    function test_buttons_are_large_and_the_panel_leaves_the_header_free() {
+    function test_buttons_are_large_and_the_panel_covers_the_board_only() {
         const screen = makeScreen(playing({}));
         screen.backend.state = over({});
         for (const name of ["gameOverRematch", "gameOverLook", "gameOverMenu"]) {
@@ -83,8 +83,13 @@ TestCase {
             verify(b.width >= 120 && b.height >= 100, name);
         }
         const p = panel(screen);
-        compare(p.y, screen.headerHeight);
-        compare(p.height, screen.boardSize);
+        compare(p.y, 226);
+        compare(p.x, 54);
+        compare(p.width, 1296);
+        compare(p.height, 1296);
+        // The bars stay visible and uncovered.
+        compare(H.find(screen, "barTop").y + 96, p.y);
+        compare(H.find(screen, "barBottom").y, p.y + p.height);
     }
 
 

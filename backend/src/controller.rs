@@ -1908,6 +1908,10 @@ impl Controller {
             for (key, value) in self.play_fields() {
                 map.insert(key.into(), value);
             }
+        } else if self.screen == Screen::Game {
+            // A locked Lichess game before its stream (`Screen::Game` is only the Lichess game
+            // screen; the offline game is `Screen::Offline`): not the offline game's players.
+            map.insert("players".into(), play::no_game_players());
         }
         for (key, value) in self.catalogue.state(self.screen == Screen::Openings) {
             map.insert(key.into(), value);
@@ -2032,6 +2036,18 @@ impl Controller {
                     r.entry.colour.color() == Color::White
                 )),
             ),
+            (
+                "players",
+                stockfish_players(
+                    r.entry.colour.color(),
+                    r.entry.strength,
+                    &crate::material::at_ply(
+                        &r.positions,
+                        r.entry.moves.iter().map(String::as_str),
+                        r.ply,
+                    ),
+                ),
+            ),
             ("strength", json!(r.entry.strength)),
             ("gameOver", json!(false)),
             ("check", json!(check.map(|sq| sq.to_string()))),
@@ -2103,8 +2119,11 @@ impl Controller {
             .is_check()
             .then(|| pos.board().king_of(pos.turn()))
             .flatten();
+        let material = g.material_at(shown);
+        let players = stockfish_players(g.user(), g.strength(), &material);
         json!({
             "fen": if look.is_some() { fen_of(pos) } else { g.fen() },
+            "players": players,
             "orientation": side(g.orientation()),
             "turn": side(pos.turn()),
             "userColour": side(g.user()),
@@ -2365,4 +2384,47 @@ pub fn serve(
             }
         }
     }
+}
+
+/// The `players` of a game against Stockfish: `You` for the user's colour, `Stockfish` with its
+/// strength label for the other, both with what they captured and their lead, and no clocks.
+pub(crate) fn stockfish_players(
+    user: Color,
+    strength: u16,
+    material: &crate::material::Material,
+) -> Value {
+    let label = Strength::from_number(strength)
+        .unwrap_or(DEFAULT_STRENGTH)
+        .label();
+    let side = |c: Color| {
+        let (name, kind, rating) = if c == user {
+            (texts::YOU, "person", "")
+        } else {
+            (texts::STOCKFISH, "engine", label.as_str())
+        };
+        player_json(name, kind, rating, material, c, "", false)
+    };
+    json!({ "white": side(Color::White), "black": side(Color::Black) })
+}
+
+/// One side of the `players` object of the state message (design decision 3 of
+/// `game-screen-players`): who it is, what it has captured, its lead and its clock.
+pub(crate) fn player_json(
+    name: &str,
+    kind: &str,
+    rating: &str,
+    material: &crate::material::Material,
+    colour: Color,
+    clock: &str,
+    clock_running: bool,
+) -> Value {
+    json!({
+        "name": name,
+        "kind": kind,
+        "rating": rating,
+        "captured": material.captured(colour),
+        "lead": material.lead(colour),
+        "clock": clock,
+        "clockRunning": clock_running,
+    })
 }

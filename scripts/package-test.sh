@@ -42,6 +42,11 @@ check_manifest() { # manifest
 # The twelve piece pictures (frontend/Piece.qml). A missing one would leave a square empty.
 pieces=
 for c in w b; do for p in K Q R B N P; do pieces="$pieces piece-$c$p.png"; done; done
+# The game screen's own pictures (game-screen-players; scripts/make-art.pl and the renders of
+# docs/packaging.md): avatars, icons and the captured pieces.
+art="avatar-engine.png avatar-person.png"
+for i in menu moves takeback resign flip board board-off restart abort draw done; do art="$art $i.png"; done
+for c in w b; do for p in Q R B N P; do art="$art small-$c$p.png"; done; done
 
 check_qrc() { # qrc
     # An alias with a folder or a test/stub name, or a file from a subfolder of frontend/.
@@ -52,7 +57,7 @@ check_qrc() { # qrc
         pass "the resource list holds no tests/ or stub files"
     fi
     grep -q 'alias="Main.qml"' "$1" && pass "the resource list has Main.qml" || fail "no Main.qml in the resource list"
-    for n in $pieces; do
+    for n in $pieces $art; do
         grep -q "alias=\"$n\"" "$1" && pass "the resource list has $n" || fail "no $n in the resource list"
     done
 }
@@ -232,6 +237,14 @@ check_crate_notices() { # target third-party-file rust-crates-file label
     fi
 }
 
+# The pictures of the game screen: size and content (scripts/check-art.pl).
+check_art() {
+    out=$(perl scripts/check-art.pl frontend) && pass "the avatars, icons and pieces have the stated sizes and content" || {
+        fail "a picture of the game screen is wrong"
+        echo "$out" | grep "^FAIL"
+    }
+}
+
 mkdir_tmp() { tmp=$(mktemp -d "${TMPDIR:-/tmp}/paperchess-pkg.XXXXXX"); trap 'rm -rf "$tmp"' EXIT; }
 
 case "$mode" in
@@ -241,6 +254,7 @@ case "$mode" in
     scripts/make-qrc.sh "$tmp" > "$tmp/resources.qrc"
     check_qrc "$tmp/resources.qrc"
     check_png package/icon.png
+    check_art
     check_one_net
     check_puzzle_checks
     check_puzzles puzzles

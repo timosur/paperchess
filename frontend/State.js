@@ -413,6 +413,39 @@ function exportView(v) {
     };
 }
 
+// The two sides of the game screen's bars (`game-screen-players`). Each side always has every field
+// and a bounded one: a name of at most 40 characters, a rating text of at most 20, the kind `engine`
+// or `person`, captured pieces as at most 15 FEN letters, a lead from 0 to 39, a clock of digits,
+// `:` and `.` (at most 10 characters) and `clockRunning` only for `true`. Anything else becomes
+// the default: `Opponent` or `You`, a person, no pieces, no lead, no clock.
+var MAX_PLAYER_NAME = 40;
+var MAX_RATING = 20;
+var CAPTURED = /^[qrbnpQRBNP]{0,15}$/;
+var CLOCK = /^[0-9:.]{0,10}$/;
+var MAX_LEAD = 39;
+
+function player(v, fallbackName) {
+    var p = isObject(v) ? v : {};
+    var name = typeof p.name === "string" && p.name.length > 0 ? p.name.substring(0, MAX_PLAYER_NAME) : fallbackName;
+    return {
+        "name": name,
+        "kind": oneOf(p.kind, ["engine", "person"], "person"),
+        "rating": typeof p.rating === "string" ? p.rating.substring(0, MAX_RATING) : "",
+        "captured": typeof p.captured === "string" && CAPTURED.test(p.captured) ? p.captured : "",
+        "lead": count(p.lead, 0, MAX_LEAD, 0),
+        "clock": typeof p.clock === "string" && CLOCK.test(p.clock) ? p.clock : "",
+        "clockRunning": p.clockRunning === true
+    };
+}
+
+function players(v, userColour) {
+    var p = isObject(v) ? v : {};
+    return {
+        "white": player(p.white, userColour === "white" ? "You" : "Opponent"),
+        "black": player(p.black, userColour === "black" ? "You" : "Opponent")
+    };
+}
+
 // `value` is whatever JSON.parse gave; the result is null when it is not an object at all.
 function sanitize(value) {
     if (!isObject(value))
@@ -453,6 +486,7 @@ function sanitize(value) {
         "status": text(value.status),
         "notice": text(value.notice),
         "opponent": text(value.opponent),
+        "players": players(value.players, oneOf(value.userColour, sides, "white")),
         "strength": strength(value.strength),
         "gameOver": value.gameOver === true,
         "check": typeof value.check === "string" && SQUARE.test(value.check) ? value.check : null,

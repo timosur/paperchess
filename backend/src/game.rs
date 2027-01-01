@@ -8,6 +8,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::material::{self, Material};
 use crate::texts;
 use shakmaty::fen::Fen;
 use shakmaty::uci::UciMove;
@@ -289,6 +290,31 @@ impl Game {
     /// The position after `ply` plies (`0` is the start); `None` beyond the game.
     pub fn position_at(&self, ply: usize) -> Option<&Chess> {
         self.positions.get(ply)
+    }
+
+    /// The pieces taken and the lead of both sides after `ply` plies (`0` is the start, past
+    /// the end is the end). Replayed from the moves each time, so take back and a restored save
+    /// need nothing kept.
+    pub fn material_at(&self, ply: usize) -> Material {
+        material::at_ply(
+            &self.positions,
+            self.plies.iter().map(|p| p.uci.as_str()),
+            ply,
+        )
+    }
+
+    /// The letters of the pieces `colour` has captured, queen first.
+    #[cfg(test)]
+    pub fn captured(&self, colour: Color) -> String {
+        self.material_at(self.plies.len())
+            .captured(colour)
+            .to_string()
+    }
+
+    /// The material lead of `colour` on the board, `0` when it is not ahead.
+    #[cfg(test)]
+    pub fn lead(&self, colour: Color) -> u8 {
+        self.material_at(self.plies.len()).lead(colour)
     }
 
     fn pos(&self) -> &Chess {
