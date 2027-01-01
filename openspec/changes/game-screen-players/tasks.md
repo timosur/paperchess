@@ -6,7 +6,7 @@
 
 ## 2. Frontend state: `players` is sanitised
 
-- [ ] 2.1 `State.js`: `sanitize` returns `players` for both colours with the bounds of design decision 3 (`name` ≤ 40, `rating` ≤ 20, `kind` of two values else `person`, `captured` matching `^[qrbnpQRBNP]{0,15}$` else empty, `lead` an integer 0–39 else `0`, `clock` matching `^[0-9:.]{0,10}$` else empty, `clockRunning` only `true`); a missing or wrong `players` gives the defaults (`Opponent`, `You`). Tests in `frontend/tests` (hostile states: 5,000-character name, `kind: 7`, `captured: "zzz"`, `lead: -4`, `lead: 1e9`, a `players` that is a text or an array, clock `"<script>"`); the screen test renders each without errors. `make check` passes.
+- [x] 2.1 `State.js`: `sanitize` returns `players` for both colours with the bounds of design decision 3 (`name` ≤ 40, `rating` ≤ 20, `kind` of two values else `person`, `captured` matching `^[qrbnpQRBNP]{0,15}$` else empty, `lead` an integer 0–39 else `0`, `clock` matching `^[0-9:.]{0,10}$` else empty, `clockRunning` only `true`); a missing or wrong `players` gives the defaults (`Opponent`, `You`). Tests in `frontend/tests` (hostile states: 5,000-character name, `kind: 7`, `captured: "zzz"`, `lead: -4`, `lead: 1e9`, a `players` that is a text or an array, clock `"<script>"`); the screen test renders each without errors. `make check` passes.
 
 ## 3. Own art: avatars, icons, captured pieces, smaller pieces
 
