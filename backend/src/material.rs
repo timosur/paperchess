@@ -159,6 +159,29 @@ mod tests {
     }
 
     #[test]
+    fn at_ply_replays_1100_plies_with_captures_in_no_time() {
+        let mut list = String::from("e2e4 d7d5 e4d5 d8d5 b1c3 d5a2 a1a2 ");
+        list.push_str(&"g8f6 g1f3 f6g8 f3g1 ".repeat(273));
+        list.push_str("g8f6");
+        let mut pos = Chess::default();
+        let mut positions = vec![pos.clone()];
+        let ucis: Vec<&str> = list.split_whitespace().collect();
+        for uci in &ucis {
+            let m = uci.parse::<UciMove>().unwrap().to_move(&pos).unwrap();
+            pos.play_unchecked(m);
+            positions.push(pos.clone());
+        }
+        assert_eq!(ucis.len(), 1100);
+        let t = Instant::now();
+        let m = at_ply(&positions, ucis.iter().copied(), 1100);
+        assert!(t.elapsed() < Duration::from_millis(50), "{:?}", t.elapsed());
+        assert_eq!(m.captured(Color::White), "qp");
+        assert_eq!(m.captured(Color::Black), "PP");
+        assert_eq!((m.lead(Color::White), m.lead(Color::Black)), (8, 0));
+        assert!(m.captured.iter().all(|c| c.len() <= MAX_CAPTURED));
+    }
+
+    #[test]
     fn the_lead_is_capped_at_39() {
         let fen: Chess = "4k3/8/8/8/8/8/QQQQQQQQ/4K3 b - - 0 1"
             .parse::<shakmaty::fen::Fen>()
