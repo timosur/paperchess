@@ -53,7 +53,7 @@ Rectangle {
         height: 300
         active: home.ready
         icon: "play.png"
-        label: Texts.homePlay + "\n" + (home.hasGame ? (home.gameOver ? Texts.menuLookAtLastGame : Texts.menuContinue) : Texts.newGameOrLichess)
+        label: Texts.homePlay + "\n" + (!home.hasGame ? Texts.menuNewGame : (home.gameOver ? home.gameState.status : Texts.continueLine(home.gameState.opponent, home.gameState.moves.length)))
         onClicked: home.send({
                 "cmd": "openPlay"
             })

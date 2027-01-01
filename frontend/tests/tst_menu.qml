@@ -88,6 +88,21 @@ TestCase {
             "opponent": "Stockfish · 1800 · You play White"
         })
 
+    // Review N8: Home Play names the saved game, and shows `New game` without one.
+    function test_home_play_names_the_saved_game() {
+        const home = makeHome(H.state({
+            "screen": "menu",
+            "gameInProgress": true,
+            "opponent": "Stockfish · 1800 · You play White",
+            "moves": new Array(26).fill("e4")
+        }));
+        compare(H.find(home, "home-play").label, "Play\nStockfish · 1800 · You play White · Move 14");
+        const empty = makeHome(H.state({
+            "screen": "menu"
+        }));
+        compare(H.find(empty, "home-play").label, "Play\nNew game");
+    }
+
     // Spec scenario "The home screen has three groups": Home shows Play, Practice, Games and
     // sends the group commands; before the first state the buttons do nothing.
     function test_the_home_screen_has_three_groups() {

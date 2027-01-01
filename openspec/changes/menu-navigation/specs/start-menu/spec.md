@@ -7,7 +7,7 @@ The home screen SHALL show three buttons, `Play`, `Practice` and `Games`, each 1
 #### Scenario: Three groups
 
 - **WHEN** the app starts with no saved game
-- **THEN** the home screen shows `Play` with `New game`, `Practice` with `Not tried yet` and `Games` with `0 games`, nothing else, and no Back button
+- **THEN** the home screen shows `Play` with `New game`, `Practice` with `Not tried yet` and `Games` with `No games yet`, nothing else, and no Back button
 
 #### Scenario: A game in progress
 
