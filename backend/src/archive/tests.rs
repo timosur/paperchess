@@ -707,3 +707,47 @@ fn every_game_is_yielded_newest_first_from_the_files_alone() {
     // No games folder: nothing, no error.
     assert_eq!(games(&tmp.dir().join("elsewhere")).count(), 0);
 }
+
+// ---- Maia entries (maia-opponent) ----
+
+#[test]
+fn a_maia_game_is_archived_with_source_maia_and_its_level() {
+    let mut g = Game::new(shakmaty::Color::White, 1500);
+    g.set_opponent(crate::engine::Opponent::Maia);
+    g.user_move_uci("e2e4").unwrap();
+    let t = Tmp::new();
+    let e = Entry::from_game(&g, 1_800_000_000).unwrap();
+    assert_eq!(e.source, Source::Maia);
+    assert_eq!(e.strength, 1500);
+    store(t.dir(), &e).unwrap();
+    let json: serde_json::Value =
+        serde_json::from_slice(&fs::read(t.dir().join("games").join(format!("{}.json", e.id))).unwrap())
+            .unwrap();
+    assert_eq!(json["source"], "maia");
+    let back = load(t.dir(), &e.id).unwrap();
+    assert_eq!(back, e);
+    let s = e.summary();
+    assert_eq!(s.source, Source::Maia);
+    assert_eq!(crate::texts::row_detail(&s, 1_800_000_000).starts_with("Maia · 1500 · "), true);
+}
+
+#[test]
+fn a_maia_entry_with_an_unshipped_level_reads_as_the_nearest_shipped_one() {
+    let mut e = entry(9, &FOOLS, GameResult::Black, Reason::Checkmate, 1_800_000_000);
+    e.source = Source::Maia;
+    e.strength = 1200;
+    let bytes = encode(&e).unwrap();
+    // The stored number is not rewritten in the file...
+    let t = Tmp::new();
+    write(t.dir(), &e).unwrap();
+    let raw: serde_json::Value = serde_json::from_slice(
+        &fs::read(t.dir().join("games").join(format!("{}.json", e.id))).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(raw["strength"], 1200);
+    // ...but reading maps it to 1300.
+    let back = load(t.dir(), &e.id).unwrap();
+    assert_eq!(back.strength, 1300);
+    assert_eq!(back.source, Source::Maia);
+    let _ = bytes;
+}

@@ -15,7 +15,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use shakmaty::Color;
 
-use crate::engine::Strength;
+use crate::engine::{maia_level, Opponent, Strength};
 use crate::game::{Game, RestoreError, Status};
 
 /// Where the tablet keeps the game: outside `/home/root/xovi/exthome/appload/<name>/`, which an
@@ -45,12 +45,41 @@ enum ColourName {
     Black,
 }
 
+/// The opponent kind as the save file holds it (`"stockfish"` / `"maia"`). Absent in older
+/// files: Stockfish.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+enum OpponentName {
+    #[default]
+    Stockfish,
+    Maia,
+}
+
+impl OpponentName {
+    fn of(o: Opponent) -> OpponentName {
+        match o {
+            Opponent::Stockfish => OpponentName::Stockfish,
+            Opponent::Maia => OpponentName::Maia,
+        }
+    }
+
+    fn to_opponent(self) -> Opponent {
+        match self {
+            OpponentName::Stockfish => Opponent::Stockfish,
+            OpponentName::Maia => Opponent::Maia,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SaveFile {
     version: u32,
     colour: ColourName,
     strength: u16,
+    /// The opponent kind. Absent in older files: `"stockfish"`.
+    #[serde(default)]
+    opponent: OpponentName,
     #[serde(rename = "startFen")]
     start_fen: String,
     moves: Vec<String>,
@@ -80,6 +109,8 @@ pub enum Damage {
     /// A version this app does not know.
     Version,
     /// A strength that is neither a number from 1320 to 3190, 20 (`Max`) nor an old level.
+    /// An `opponent` value that is neither `"stockfish"` nor `"maia"` fails the parse, so it is
+    /// `Syntax` like any other field that does not fit.
     Strength,
     /// The moves do not replay.
     Replay(RestoreError),
@@ -96,6 +127,7 @@ pub fn encode(game: &Game) -> io::Result<Vec<u8>> {
             Color::Black => ColourName::Black,
         },
         strength: game.strength(),
+        opponent: OpponentName::of(game.opponent()),
         start_fen: game.start_fen(),
         moves: game.moves().iter().map(|m| m.to_string()).collect(),
         resigned: game.status() == Status::Resigned,
@@ -114,7 +146,13 @@ pub fn decode(bytes: &[u8]) -> Result<Game, Damage> {
         return Err(Damage::Version);
     }
     let file: SaveFile = serde_json::from_slice(bytes).map_err(|_| Damage::Syntax)?;
-    let strength = Strength::from_saved(file.strength).ok_or(Damage::Strength)?;
+    let opponent = file.opponent.to_opponent();
+    // For Maia the number is a level; one that is not shipped maps to the nearest shipped one,
+    // ties to the higher (`1200` → `1300`), like the old-level migration, never damaged.
+    let strength = match opponent {
+        Opponent::Stockfish => Strength::from_saved(file.strength).ok_or(Damage::Strength)?,
+        Opponent::Maia => Strength::Elo(maia_level(file.strength)),
+    };
     let user = match file.colour {
         ColourName::White => Color::White,
         ColourName::Black => Color::Black,
@@ -127,6 +165,7 @@ pub fn decode(bytes: &[u8]) -> Result<Game, Damage> {
         file.resigned,
     )
     .map_err(Damage::Replay)?;
+    game.set_opponent(opponent);
     // A bad id is damage whatever else the file holds.
     if let Some(id) = &file.game_id {
         if !game.set_id(id) {

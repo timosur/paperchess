@@ -17,7 +17,7 @@ use shakmaty::uci::UciMove;
 use shakmaty::zobrist::Zobrist64;
 use shakmaty::{CastlingMode, Chess, Color, EnPassantMode, Position};
 
-use crate::engine::Strength;
+use crate::engine::{maia_level, Opponent, Strength};
 use crate::game::{is_game_id, Game, Status, MAX_PLIES};
 use crate::save::{create_data_dir, write_synced, MAX_SAVE_BYTES};
 
@@ -42,6 +42,24 @@ const DAMAGED_EXT: &str = ".damaged";
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     Stockfish,
+    Maia,
+}
+
+impl Source {
+    fn of(o: Opponent) -> Source {
+        match o {
+            Opponent::Stockfish => Source::Stockfish,
+            Opponent::Maia => Source::Maia,
+        }
+    }
+
+    /// The name the screens show.
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Stockfish => crate::texts::STOCKFISH,
+            Source::Maia => crate::texts::MAIA,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,7 +118,7 @@ pub struct Entry {
     pub id: String,
     pub source: Source,
     pub colour: Colour,
-    /// `Strength::number`: 1320 to 3190, or 20 for `Max`.
+    /// `Strength::number`: 1320 to 3190, or 20 for `Max`; for `Maia` a shipped level.
     pub strength: u16,
     #[serde(rename = "startFen")]
     pub start_fen: String,
@@ -117,6 +135,7 @@ pub struct Entry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Summary {
     pub id: String,
+    pub source: Source,
     pub colour: Colour,
     pub strength: u16,
     pub result: GameResult,
@@ -162,7 +181,7 @@ impl Entry {
         Some(Entry {
             version: VERSION,
             id: game.id().to_string(),
-            source: Source::Stockfish,
+            source: Source::of(game.opponent()),
             colour: Colour::of(user),
             strength: game.strength(),
             start_fen: game.start_fen(),
@@ -176,6 +195,7 @@ impl Entry {
     pub fn summary(&self) -> Summary {
         Summary {
             id: self.id.clone(),
+            source: self.source,
             colour: self.colour,
             strength: self.strength,
             result: self.result,
@@ -237,9 +257,18 @@ pub fn decode(bytes: &[u8]) -> Result<Entry, Damage> {
     if !is_game_id(&entry.id) {
         return Err(Damage::Id);
     }
-    if Strength::from_number(entry.strength).is_none() {
-        return Err(Damage::Strength);
-    }
+    // For Maia the number is a level; one that is not shipped maps to the nearest shipped one,
+    // ties to the higher, as in the save file.
+    let entry = Entry {
+        strength: match entry.source {
+            Source::Stockfish => {
+                Strength::from_number(entry.strength).ok_or(Damage::Strength)?;
+                entry.strength
+            }
+            Source::Maia => maia_level(entry.strength),
+        },
+        ..entry
+    };
     if entry.moves.len() > MAX_PLIES {
         return Err(Damage::TooLong);
     }

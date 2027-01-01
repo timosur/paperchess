@@ -103,9 +103,9 @@ check_pair() { # armv7 folder, aarch64 folder
     same=1
     for f in $a; do
         case "$f" in
-        ./backend/paperchess|./stockfish/stockfish) continue ;;
+        ./backend/paperchess|./stockfish/stockfish|./lc0/lc0) continue ;;
         # Only the lines that name the CPU (target, compiler, build command) may differ.
-        ./SOURCE|./stockfish/SOURCE)
+        ./SOURCE|./stockfish/SOURCE|./lc0/SOURCE)
             [ "$(grep -v -E '^(Built with|Backend|Build command|Compiler|Target) ' "$1/$f")" = "$(grep -v -E '^(Built with|Backend|Build command|Compiler|Target) ' "$2/$f")" ] \
                 || { fail "$f differs between the two folders"; same=0; }
             continue ;;
@@ -297,6 +297,9 @@ THIRD_PARTY.md
 backend/entry
 backend/paperchess
 icon.png
+lc0/Copying.txt
+lc0/SOURCE
+lc0/lc0
 licenses/LGPL-2.1.txt
 licenses/glibc-copyright.txt
 licenses/rust-crates.txt
@@ -306,20 +309,27 @@ puzzles/bundled.tsv
 resources.rcc
 stockfish/Copying.txt
 stockfish/SOURCE
-stockfish/stockfish'
+stockfish/stockfish
+weights/SOURCE
+weights/maia-1100.pb.gz
+weights/maia-1300.pb.gz
+weights/maia-1500.pb.gz
+weights/maia-1700.pb.gz
+weights/maia-1900.pb.gz'
     have=$(cd "$pkg" && find . -type f | sed 's|^\./||' | sort)
     if [ "$have" = "$(printf %s "$want")" ]; then
         pass "the folder holds exactly the files of the package"
     else
         fail "the file list is not the package's: $(echo "$have" | tr '\n' ' ')"
     fi
-    for x in backend/entry backend/paperchess stockfish/stockfish; do
+    for x in backend/entry backend/paperchess stockfish/stockfish lc0/lc0; do
         [ -x "$pkg/$x" ] && pass "$x is executable" || fail "$x is not executable"
     done
     check_manifest "$pkg/manifest.json"
     check_png "$pkg/icon.png"
     check_elf "$pkg/backend/paperchess" "$arch"
     check_elf "$pkg/stockfish/stockfish" "$arch"
+    check_elf "$pkg/lc0/lc0" "$arch"
     cmp -s backend/entry "$pkg/backend/entry" && pass "backend/entry is the wrapper of the repository" || fail "backend/entry differs"
     # The compiled resources: what is in resources.rcc, found in its name table (UTF-16BE).
     perl -e '
@@ -337,6 +347,32 @@ stockfish/stockfish'
         && pass "stockfish/Copying.txt is the GPL-3.0 text" || fail "stockfish/Copying.txt is not the GPL-3.0 text"
     for needle in 'sf_19' 'edb0d9db6731067ec50ce619ff372b463bc4dd5d' "make build ARCH=$sf_arch" 'github.com/official-stockfish/Stockfish' 'nn-1a298aa575a0.nnue'; do
         grep -q "$needle" "$pkg/stockfish/SOURCE" && pass "stockfish/SOURCE names $needle" || fail "stockfish/SOURCE lacks $needle"
+    done
+    # lc0 and the five Maia weights: static ELF of the right CPU, pinned sha256, sane size.
+    head -5 "$pkg/lc0/Copying.txt" | grep -q 'GNU GENERAL PUBLIC LICENSE' \
+        && grep -q 'Version 3, 29 June 2007' "$pkg/lc0/Copying.txt" \
+        && pass "lc0/Copying.txt is the GPL-3.0 text" || fail "lc0/Copying.txt is not the GPL-3.0 text"
+    for needle in 'v0.32.1' 'fd71a2d921b689c5f479d3227c3806c8e272d9c5' 'b326b154221a6eb91977bdccf11d6f89e8547875' 'github.com/LeelaChessZero/lc0' 'eigen' 'statically linked'; do
+        grep -q "$needle" "$pkg/lc0/SOURCE" && pass "lc0/SOURCE names $needle" || fail "lc0/SOURCE lacks $needle"
+    done
+    lc0_size=$(wc -c < "$pkg/lc0/lc0")
+    [ "$lc0_size" -gt 1000000 ] && pass "lc0/lc0 is a real binary ($lc0_size bytes)" || fail "lc0/lc0 is small ($lc0_size bytes)"
+    # The weight pins come from package.sh itself, so the two scripts cannot drift apart.
+    maia_sha() { sed -n "s/^MAIA_$1_SHA256=//p" scripts/package.sh; }
+    for level in 1100 1300 1500 1700 1900; do
+        w=$pkg/weights/maia-$level.pb.gz
+        [ -f "$w" ] || { fail "$w is missing"; continue; }
+        want=$(maia_sha "$level")
+        [ -n "$want" ] || { fail "package.sh has no MAIA_${level}_SHA256"; continue; }
+        got=$(sha256sum "$w" | cut -d' ' -f1)
+        [ "$got" = "$want" ] && pass "weights/maia-$level.pb.gz matches its pinned sha256" \
+            || fail "weights/maia-$level.pb.gz does not match the pinned sha256 $want (has $got)"
+        grep -q "$want" "$pkg/weights/SOURCE" && pass "weights/SOURCE names the sha256 of maia-$level" \
+            || fail "weights/SOURCE lacks the sha256 of maia-$level"
+        size=$(wc -c < "$w")
+        [ "$size" -gt 1000000 ] && [ "$size" -lt 2000000 ] \
+            && pass "weights/maia-$level.pb.gz has the size of a Maia net ($size bytes)" \
+            || fail "weights/maia-$level.pb.gz has an odd size ($size bytes)"
     done
     # Paperchess's own licence and source note, and the notices for the linked libraries.
     cmp -s LICENSE "$pkg/LICENSE" && head -5 "$pkg/LICENSE" | grep -q 'GNU GENERAL PUBLIC LICENSE' \

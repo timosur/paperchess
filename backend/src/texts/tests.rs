@@ -114,7 +114,7 @@ fn every_text_is_written_in_a_spec() {
 // ---- the archive rows ----
 
 mod rows {
-    use crate::archive::{Colour, GameResult, Reason, Summary};
+    use crate::archive::{Colour, GameResult, Reason, Source, Summary};
     use crate::texts::*;
 
     // 2026-12-30 12:00:00 UTC
@@ -123,6 +123,7 @@ mod rows {
     fn s(colour: Colour, result: GameResult, reason: Reason, plies: usize, at: u64) -> Summary {
         Summary {
             id: "0".repeat(16),
+            source: Source::Stockfish,
             colour,
             strength: 1800,
             result,
@@ -612,4 +613,65 @@ fn the_game_action_texts() {
     assert_eq!(DRAW_OFFERED, "Draw offered.");
     assert_eq!(offers_draw("Bob"), "Bob offers a draw.");
     assert_eq!(has_left("Bob"), "Bob has left the game.");
+}
+
+// ---- Maia rows and headers (maia-opponent) ----
+
+mod maia_rows {
+    use crate::archive::{Colour, GameResult, Reason, Source, Summary};
+    use crate::texts::*;
+
+    // 2026-12-30 12:00:00 UTC
+    const NOW: u64 = 1_798_632_000;
+
+    fn maia(colour: Colour, result: GameResult, reason: Reason, plies: usize) -> Summary {
+        Summary {
+            id: "0".repeat(16),
+            source: Source::Maia,
+            colour,
+            strength: 1500,
+            result,
+            reason,
+            plies,
+            ended_at: NOW - 2 * 86_400,
+        }
+    }
+
+    #[test]
+    fn a_maia_row_reads_maia_level() {
+        // Spec scenario "A Maia game in the list".
+        let m = maia(Colour::White, GameResult::White, Reason::Checkmate, 31);
+        assert_eq!(row_result(&m), "You won — checkmate");
+        assert_eq!(
+            row_detail(&m, NOW),
+            "Maia · 1500 · You played White · 16 moves · 28 Dec"
+        );
+    }
+
+    #[test]
+    fn maia_result_texts_name_maia() {
+        let lost = maia(Colour::White, GameResult::Black, Reason::Checkmate, 31);
+        assert_eq!(result_status(&lost).as_deref(), Some("Checkmate — Maia wins."));
+        let resigned = maia(Colour::White, GameResult::Black, Reason::Resigned, 10);
+        assert_eq!(result_status(&resigned).as_deref(), Some("You resigned — Maia wins."));
+    }
+
+    #[test]
+    fn maia_headers_and_export_subjects() {
+        assert_eq!(opponent(MAIA, "1500", true), "Maia · 1500 · You play White");
+        assert_eq!(
+            opponent_played(MAIA, "1500", false),
+            "Maia · 1500 · You played Black"
+        );
+        assert_eq!(
+            export_subject(MAIA, "1500", 26),
+            "Game against Maia · 1500 · Move 14"
+        );
+        assert_eq!(
+            export_subject_archived(MAIA, "1500", 26, 10),
+            "Archived game against Maia · 1500 · Move 10 of 26"
+        );
+        assert_eq!(MAIA_STOPPED, "Maia stopped.");
+        assert_eq!(MAIA_THINKING, "Maia is thinking…");
+    }
 }

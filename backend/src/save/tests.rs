@@ -699,7 +699,7 @@ fn a_resigned_game_stays_over_after_restart() {
     let (r, message) = restored(load(tmp.dir()));
     assert_eq!(message, None);
     assert_eq!(r.status(), Status::Resigned);
-    assert_eq!(r.status_text(), Some("You resigned — Stockfish wins."));
+    assert_eq!(r.status_text().as_deref(), Some("You resigned — Stockfish wins."));
     assert_eq!(r.moves(), g.moves());
     assert_eq!(r.engine(), EngineState::Idle);
     assert_eq!(r.pending_reply(), None);
@@ -913,4 +913,67 @@ fn an_id_that_is_not_valid_is_damaged() {
 fn a_valid_id_is_kept() {
     let json = valid_json(r#""e4""#, r#","gameId":"9f2c41d07ab3e655""#);
     assert_eq!(decode(json.as_bytes()).unwrap().id(), "9f2c41d07ab3e655");
+}
+
+// ---- the opponent kind (maia-opponent) ----
+
+#[test]
+fn an_old_save_without_an_opponent_kind_loads_as_stockfish_and_the_next_save_holds_it() {
+    // Spec scenario "An old save without an opponent kind".
+    let json = valid_json("\"e4\"", "");
+    assert!(!json.contains("opponent"));
+    let (g, _) = restored(load_bytes(&json));
+    assert_eq!(g.opponent(), crate::engine::Opponent::Stockfish);
+    assert_eq!(g.strength(), 1800);
+    let out: serde_json::Value = serde_json::from_slice(&enc(&g)).unwrap();
+    assert_eq!(out["opponent"], "stockfish");
+    assert_eq!(out["strength"], 1800);
+}
+
+#[test]
+fn a_maia_game_is_saved_and_continued_with_its_level() {
+    // Spec scenario "A Maia game is saved and continued".
+    let mut g = Game::new(White, 1500);
+    g.set_opponent(crate::engine::Opponent::Maia);
+    play(&mut g, "e2e4 e7e5");
+    let out: serde_json::Value = serde_json::from_slice(&enc(&g)).unwrap();
+    assert_eq!(out["opponent"], "maia");
+    assert_eq!(out["strength"], 1500);
+    let (g, _) = restored(load_bytes(&String::from_utf8(enc(&g)).unwrap()));
+    assert_eq!(g.opponent(), crate::engine::Opponent::Maia);
+    assert_eq!(g.strength(), 1500);
+    assert_eq!(g.moves(), vec!["e4", "e5"]);
+}
+
+#[test]
+fn an_unknown_opponent_kind_is_damaged() {
+    // Spec scenario "An unknown opponent kind": the file counts as damaged.
+    let json = valid_json("\"e4\"", ",\"opponent\":\"maia2\"");
+    assert!(matches!(decode(json.as_bytes()), Err(Damage::Syntax)));
+    assert!(matches!(load_bytes(&json), Loaded::NewGame { message: Some(MSG_NEW) }));
+}
+
+#[test]
+fn a_saved_maia_level_that_is_not_shipped_maps_to_the_nearest_shipped_one() {
+    // Spec scenario "A saved Maia level that is not shipped": 1200 → 1300, ties up, and the
+    // next save holds 1300.
+    for (saved, shipped) in [(1200u16, 1300u16), (1400, 1500), (1600, 1700), (1000, 1100), (2000, 1900)] {
+        let json = valid_json("\"e4\"", &format!(",\"opponent\":\"maia\"")).replace(
+            "\"strength\":1800",
+            &format!("\"strength\":{saved}"),
+        );
+        let (g, _) = restored(load_bytes(&json));
+        assert_eq!(g.opponent(), crate::engine::Opponent::Maia);
+        assert_eq!(g.strength(), shipped, "saved {saved}");
+        let out: serde_json::Value = serde_json::from_slice(&enc(&g)).unwrap();
+        assert_eq!(out["strength"], shipped, "the next save holds the shipped level");
+        assert_eq!(out["opponent"], "maia");
+    }
+}
+
+/// Decode from text, through the load path of a directory.
+fn load_bytes(json: &str) -> Loaded {
+    let t = Tmp::new();
+    t.write("save", json.as_bytes());
+    load(t.dir())
 }

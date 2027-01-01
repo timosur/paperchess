@@ -89,7 +89,10 @@ fn settings(dir: &Dir) -> Settings {
     Settings {
         data_dir: dir.0.clone(),
         engine_path: PathBuf::from("/bin/bash"),
-        engine_args: vec![script.into_os_string(), dir.log().into_os_string()],
+        engine_args: vec![script.clone().into_os_string(), dir.log().into_os_string()],
+        lc0_path: PathBuf::from("/bin/bash"),
+        lc0_args: vec![script.into_os_string(), dir.log().into_os_string()],
+        weights_dir: dir.0.join("weights"),
         movetime_ms: Some(100),
         role_path: dir.0.join("role"),
         role_available: true,

@@ -30,7 +30,7 @@ use crate::board::position::encode_leds;
 use crate::board::recognition::{self, BoardStatus, Params, Recognizer};
 use crate::engine::{
     apply_event, available_engine, cleanup_if_over, request_pending, Applied, Engine, EngineConfig,
-    Strength, DEFAULT_ENGINE_PATH, DEFAULT_STRENGTH,
+    EngineKind, Opponent, Strength, DEFAULT_ENGINE_PATH, DEFAULT_STRENGTH,
 };
 use crate::game::{EngineState, Game, Status};
 use crate::lichess::client::NetError;
@@ -86,6 +86,11 @@ const MAX_COMMAND_BYTES: usize = 4096;
 ///   own folder when it exists, else [`DEFAULT_ENGINE_PATH`]);
 /// - `PAPERCHESS_ENGINE_ARG`: one argument for it, such as the script of a fake engine run by
 ///   `bash`;
+/// - `PAPERCHESS_LC0_ENGINE`: lc0, the engine of Maia games (default: `../lc0/lc0` from the
+///   backend's own folder when it exists, else [`DEFAULT_LC0_PATH`]);
+/// - `PAPERCHESS_LC0_ENGINE_ARG`: one argument for it, as for `PAPERCHESS_ENGINE_ARG`;
+/// - `PAPERCHESS_WEIGHTS_DIR`: where the `maia-<level>.pb.gz` files are (default: `../weights`
+///   from the backend's own folder when it exists, else the folder of `PAPERCHESS_LC0_ENGINE`);
 /// - `PAPERCHESS_MOVETIME_MS`: the engine's time per move, in milliseconds (default 3000), clamped
 ///   to 50–10000.
 ///   to 50–10000;
@@ -101,6 +106,10 @@ pub struct Settings {
     pub data_dir: PathBuf,
     pub engine_path: PathBuf,
     pub engine_args: Vec<OsString>,
+    /// lc0 (Maia's engine) and its weight files, for games against Maia.
+    pub lc0_path: PathBuf,
+    pub lc0_args: Vec<OsString>,
+    pub weights_dir: PathBuf,
     pub movetime_ms: Option<u64>,
     pub role_path: PathBuf,
     /// The role file exists, learnt once at start (`from_env`): the only test of "the board can
@@ -130,6 +139,13 @@ impl Settings {
                 .map(PathBuf::from)
                 .unwrap_or_else(default_engine),
             engine_args: var("PAPERCHESS_ENGINE_ARG").into_iter().collect(),
+            lc0_path: var("PAPERCHESS_LC0_ENGINE")
+                .map(PathBuf::from)
+                .unwrap_or_else(default_lc0),
+            lc0_args: var("PAPERCHESS_LC0_ENGINE_ARG").into_iter().collect(),
+            weights_dir: var("PAPERCHESS_WEIGHTS_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(default_weights_dir),
             movetime_ms: var("PAPERCHESS_MOVETIME_MS")
                 .and_then(|v| v.to_str().and_then(|s| s.parse::<u64>().ok()))
                 .map(|ms| ms.clamp(MIN_MOVETIME_MS, MAX_MOVETIME_MS)),
@@ -164,6 +180,28 @@ fn default_engine() -> PathBuf {
 fn packaged_engine(backend_dir: &std::path::Path) -> Option<PathBuf> {
     let engine = backend_dir.parent()?.join("stockfish").join("stockfish");
     engine.is_file().then_some(engine)
+}
+
+/// The package's lc0 for a backend binary in `backend_dir`, when it is there.
+fn default_lc0() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| {
+            let lc0 = exe.parent()?.parent()?.join("lc0").join("lc0");
+            lc0.is_file().then_some(lc0)
+        })
+        .unwrap_or_else(|| PathBuf::from(crate::engine::DEFAULT_LC0_PATH))
+}
+
+/// The package's Maia weight files for a backend binary in `backend_dir`, when there.
+fn default_weights_dir() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| {
+            let w = exe.parent()?.parent()?.join("weights");
+            w.is_dir().then_some(w)
+        })
+        .unwrap_or_else(|| PathBuf::from("/usr/share/paperchess/weights"))
 }
 
 /// Which screen the frontend shows (start-menu design decision 1). The game, the engine and the
@@ -236,7 +274,7 @@ pub struct Controller {
     /// could not be kept); cleared when the game goes on or a write works.
     archive_failed: bool,
     /// A new game waits for the answer to `Start without keeping the old game?`.
-    pending_new: Option<(Color, Strength)>,
+    pending_new: Option<(Color, Opponent, u16)>,
     /// The ply of the running game the user looks at (`Moves`); memory only, never saved. The game
     /// goes on behind it.
     look: Option<usize>,
@@ -403,34 +441,69 @@ impl Controller {
         &self.game
     }
 
-    /// The strength of the game in hand (a game always holds a valid number).
+    /// The strength of the game in hand (a game always holds a valid number). For a Maia game the
+    /// number is the level, carried as an `Elo`.
     fn game_strength(&self) -> Strength {
-        Strength::from_number(self.game.strength()).unwrap_or(DEFAULT_STRENGTH)
+        match self.game.opponent() {
+            Opponent::Stockfish => {
+                Strength::from_number(self.game.strength()).unwrap_or(DEFAULT_STRENGTH)
+            }
+            Opponent::Maia => Strength::Elo(crate::engine::maia_level(self.game.strength())),
+        }
     }
 
+    /// The engine config for the game in hand: lc0 for a Maia game, Stockfish otherwise (and for
+    /// every analysis, which always uses [`crate::engine::analysis_config`]).
     fn engine_config(&self) -> EngineConfig {
-        let mut cfg = EngineConfig::new(self.settings.engine_path.clone(), self.game_strength());
-        cfg.args = self.settings.engine_args.clone();
+        let mut cfg = match self.game.opponent() {
+            Opponent::Stockfish => {
+                let mut c = EngineConfig::new(self.settings.engine_path.clone(), self.game_strength());
+                c.args = self.settings.engine_args.clone();
+                c
+            }
+            Opponent::Maia => EngineConfig::lc0(
+                self.settings.lc0_path.clone(),
+                self.settings.lc0_args.clone(),
+                self.game_strength().number(),
+                self.settings.weights_dir.clone(),
+            ),
+        };
         if let Some(ms) = self.settings.movetime_ms {
             cfg.movetime_ms = ms;
         }
         cfg
     }
 
-    /// Make sure a running engine exists; `false` when it cannot be started.
+    /// The engine binary of the game's opponent, for the availability check.
+    fn engine_binary(&self) -> (&std::path::Path, &[OsString]) {
+        match self.game.opponent() {
+            Opponent::Stockfish => (&self.settings.engine_path, &self.settings.engine_args),
+            Opponent::Maia => (&self.settings.lc0_path, &self.settings.lc0_args),
+        }
+    }
+
+    /// Make sure a running engine exists; `false` when it cannot be started. At most one engine
+    /// process exists: a running one of the other kind is replaced, never joined.
     fn ensure_engine(&mut self) -> bool {
-        // No engine help in a Lichess game: never started in a Lichess mode.
+        // No engine help in a Lichess game: neither kind is started in a Lichess mode.
         if self.lichess_mode() {
             return false;
         }
-        if self.engine.as_ref().is_some_and(|e| e.is_alive()) {
+        if self
+            .engine
+            .as_ref()
+            .is_some_and(|e| e.is_alive() && e.kind() == EngineKind::of(self.game.opponent()))
+        {
             return true;
         }
-        if available_engine(&self.settings.engine_path.to_string_lossy()).is_none()
-            && self.settings.engine_args.is_empty()
-        {
+        let (path, args) = self.engine_binary();
+        if available_engine(&path.to_string_lossy()).is_none() && args.is_empty() {
             self.engine = None;
             return false;
+        }
+        // A running engine of the other kind is stopped first: never two processes.
+        if let Some(engine) = self.engine.as_mut() {
+            engine.quit();
         }
         self.engine = Engine::start(self.engine_config()).ok();
         self.engine.as_ref().is_some_and(|e| e.is_alive())
@@ -756,11 +829,11 @@ impl Controller {
             "seekBack" => self.leave_seek(),
             "continueGame" if self.offline_mode() => self.continue_game(),
             "newGame" if self.offline_mode() => {
-                self.new_game(text("colour"), command.get("strength"))
+                self.new_game(text("colour"), command.get("strength"), text("opponent"))
             }
             "confirmNewGame" if self.offline_mode() => {
-                if let Some((colour, strength)) = self.pending_new.take() {
-                    self.begin_game(colour, strength);
+                if let Some((colour, opponent, strength)) = self.pending_new.take() {
+                    self.begin_game(colour, opponent, strength);
                 }
             }
             "cancelNewGame" => {}
@@ -956,7 +1029,7 @@ impl Controller {
         }
     }
 
-    fn new_game(&mut self, colour: Option<&str>, strength: Option<&Value>) {
+    fn new_game(&mut self, colour: Option<&str>, strength: Option<&Value>, opponent: Option<&str>) {
         let colour = match colour {
             Some("white") => Color::White,
             Some("black") => Color::Black,
@@ -965,20 +1038,37 @@ impl Controller {
                 return;
             }
         };
-        let strength = strength
+        let opponent = match opponent {
+            None | Some("stockfish") => Opponent::Stockfish,
+            Some("maia") => Opponent::Maia,
+            _ => {
+                eprintln!("paperchess: ignored `newGame` with a bad opponent");
+                return;
+            }
+        };
+        let number = strength
             .and_then(Value::as_u64)
-            .and_then(|s| u16::try_from(s).ok())
-            .and_then(Strength::from_number);
-        let Some(strength) = strength else {
+            .and_then(|s| u16::try_from(s).ok());
+        let Some(number) = number else {
             eprintln!("paperchess: ignored `newGame` with a bad strength");
             return;
         };
-        if !self.keep_old_game() {
-            // The user is asked; the old game stays where it is until they say so.
-            self.pending_new = Some((colour, strength));
+        // A new game takes only a number of its own kind: an Elo strength (or `Max`) for
+        // Stockfish, a shipped Maia level for Maia.
+        let ok = match opponent {
+            Opponent::Stockfish => Strength::from_number(number).is_some(),
+            Opponent::Maia => crate::engine::MAIA_LEVELS.contains(&number),
+        };
+        if !ok {
+            eprintln!("paperchess: ignored `newGame` with a bad strength for {opponent:?}");
             return;
         }
-        self.begin_game(colour, strength);
+        if !self.keep_old_game() {
+            // The user is asked; the old game stays where it is until they say so.
+            self.pending_new = Some((colour, opponent, number));
+            return;
+        }
+        self.begin_game(colour, opponent, number);
     }
 
     /// The old game goes into the archive before a new one replaces it: an ended game that is
@@ -1011,20 +1101,35 @@ impl Controller {
         mine == stored
     }
 
-    /// Replace the game by a new one.
-    fn begin_game(&mut self, colour: Color, strength: Strength) {
+    /// Replace the game by a new one against `opponent` at `strength` (an Elo number or `Max`
+    /// for Stockfish, a shipped level for Maia).
+    fn begin_game(&mut self, colour: Color, opponent: Opponent, strength: u16) {
         self.board_notice = None;
         self.pending_new = None;
         self.archive_failed = false;
         self.look = None;
         self.screen = Screen::Offline;
-        self.game = Game::new(colour, strength.number());
-        // A running engine starts the game over; a stopped or ended one is started fresh.
+        self.game = Game::new(colour, strength);
+        self.game.set_opponent(opponent);
+        // A running engine of the same kind starts the game over; one of the other kind, a
+        // stopped or an ended one is replaced (at most one engine process at a time).
+        let strength = match opponent {
+            Opponent::Stockfish => Strength::from_number(strength).unwrap_or(DEFAULT_STRENGTH),
+            Opponent::Maia => Strength::Elo(strength),
+        };
         let reused = match self.engine.as_mut() {
-            Some(engine) if engine.is_alive() => engine.new_game(strength).is_ok(),
+            Some(engine)
+                if engine.is_alive() && engine.kind() == EngineKind::of(opponent) =>
+            {
+                engine.new_game(strength).is_ok()
+            }
             _ => false,
         };
         if !reused {
+            // An engine of the other kind says `quit` before it is replaced.
+            if let Some(engine) = self.engine.as_mut() {
+                engine.quit();
+            }
             self.engine = None;
         }
         self.changed();
@@ -1765,10 +1870,14 @@ impl Controller {
             return Owned(texts::looking_at(ply, self.game.uci_moves().len()));
         }
         if let Some(over) = self.game.status_text() {
-            return Borrowed(over);
+            return Owned(over);
         }
+        let opponent_name = self.game.opponent().name();
         if self.game.engine() == EngineState::Stopped {
-            return Borrowed(texts::ENGINE_STOPPED);
+            return Borrowed(match self.game.opponent() {
+                Opponent::Stockfish => texts::ENGINE_STOPPED,
+                Opponent::Maia => texts::MAIA_STOPPED,
+            });
         }
         if self.correction.is_some() {
             return Borrowed(texts::PROMOTED_TO_QUEEN);
@@ -1785,10 +1894,13 @@ impl Controller {
             .as_ref()
             .is_some_and(Recognizer::awaiting_engine_move)
         {
-            return Borrowed(texts::MAKE_ENGINE_MOVE);
+            return Owned(texts::make_engine_move(opponent_name));
         }
         if self.game.engine() == EngineState::Thinking {
-            return Borrowed(texts::THINKING);
+            return Borrowed(match self.game.opponent() {
+                Opponent::Stockfish => texts::THINKING,
+                Opponent::Maia => texts::MAIA_THINKING,
+            });
         }
         if self.users_turn_on_the_board() {
             return Borrowed(texts::YOUR_MOVE_ON_BOARD);
@@ -1830,16 +1942,16 @@ impl Controller {
     /// archive write (the board's own notices come back after `Close`).
     fn look_notice(&self) -> String {
         let waiting = if self.lights_on && self.board.phase() == Phase::Connected {
-            Some(texts::WAITING_ENGINE_MOVE)
+            Some(texts::waiting_engine_move(self.game.opponent().name()))
         } else if self.game.status() == Status::Playing && self.game.turn() == self.game.user() {
-            Some(texts::WAITING_YOUR_MOVE)
+            Some(texts::WAITING_YOUR_MOVE.to_string())
         } else {
             None
         };
         [
             waiting,
-            self.save_failed.then_some(texts::SAVE_FAILED),
-            self.archive_failed.then_some(texts::ARCHIVE_FAILED),
+            self.save_failed.then_some(texts::SAVE_FAILED.to_string()),
+            self.archive_failed.then_some(texts::ARCHIVE_FAILED.to_string()),
         ]
         .into_iter()
         .flatten()
@@ -2018,7 +2130,7 @@ impl Controller {
             .is_check()
             .then(|| pos.board().king_of(pos.turn()))
             .flatten();
-        let strength = Strength::from_number(r.entry.strength).unwrap_or(DEFAULT_STRENGTH);
+        let source = r.entry.source;
         vec![
             ("fen", json!(fen_of(pos))),
             ("orientation", json!(side(r.orientation))),
@@ -2032,13 +2144,21 @@ impl Controller {
             (
                 "opponent",
                 json!(texts::opponent_played(
-                    &strength.label(),
+                    source.name(),
+                    &strength_label(
+                        match source {
+                            crate::archive::Source::Stockfish => Opponent::Stockfish,
+                            crate::archive::Source::Maia => Opponent::Maia,
+                        },
+                        r.entry.strength
+                    ),
                     r.entry.colour.color() == Color::White
                 )),
             ),
             (
                 "players",
-                stockfish_players(
+                opponent_players_by_source(
+                    source,
                     r.entry.colour.color(),
                     r.entry.strength,
                     &crate::material::at_ply(
@@ -2109,9 +2229,8 @@ impl Controller {
             .and_then(|i| ucis.get(i))
             .map(|uci| json!({ "from": uci.get(0..2), "to": uci.get(2..4) }));
         let opponent = texts::opponent(
-            &Strength::from_number(g.strength())
-                .unwrap_or(DEFAULT_STRENGTH)
-                .label(),
+            g.opponent().name(),
+            &strength_label(g.opponent(), g.strength()),
             g.user() == Color::White,
         );
         let pos = g.position_at(shown).unwrap_or_else(|| g.position());
@@ -2120,7 +2239,7 @@ impl Controller {
             .then(|| pos.board().king_of(pos.turn()))
             .flatten();
         let material = g.material_at(shown);
-        let players = stockfish_players(g.user(), g.strength(), &material);
+        let players = opponent_players(g.user(), g.opponent(), g.strength(), &material);
         json!({
             "fen": if look.is_some() { fen_of(pos) } else { g.fen() },
             "players": players,
@@ -2386,25 +2505,50 @@ pub fn serve(
     }
 }
 
-/// The `players` of a game against Stockfish: `You` for the user's colour, `Stockfish` with its
-/// strength label for the other, both with what they captured and their lead, and no clocks.
-pub(crate) fn stockfish_players(
+/// The label of a strength number: the Elo/`Max` label for Stockfish, the (shipped) level for
+/// Maia.
+fn strength_label(opponent: Opponent, number: u16) -> String {
+    match opponent {
+        Opponent::Stockfish => Strength::from_number(number)
+            .unwrap_or(DEFAULT_STRENGTH)
+            .label(),
+        Opponent::Maia => crate::engine::maia_level(number).to_string(),
+    }
+}
+
+/// The `players` of an offline game: `You` for the user's colour, the opponent's name with its
+/// strength label for the other (`Stockfish` `1800`, `Maia` `1500`), both with what they
+/// captured and their lead, and no clocks.
+pub(crate) fn opponent_players(
     user: Color,
+    opponent: Opponent,
     strength: u16,
     material: &crate::material::Material,
 ) -> Value {
-    let label = Strength::from_number(strength)
-        .unwrap_or(DEFAULT_STRENGTH)
-        .label();
+    let (name, label) = (opponent.name(), strength_label(opponent, strength));
     let side = |c: Color| {
         let (name, kind, rating) = if c == user {
             (texts::YOU, "person", "")
         } else {
-            (texts::STOCKFISH, "engine", label.as_str())
+            (name, "engine", label.as_str())
         };
         player_json(name, kind, rating, material, c, "", false)
     };
     json!({ "white": side(Color::White), "black": side(Color::Black) })
+}
+
+/// [`opponent_players`] for an archived game, whose opponent kind is its `source`.
+pub(crate) fn opponent_players_by_source(
+    source: crate::archive::Source,
+    user: Color,
+    strength: u16,
+    material: &crate::material::Material,
+) -> Value {
+    let opponent = match source {
+        crate::archive::Source::Stockfish => Opponent::Stockfish,
+        crate::archive::Source::Maia => Opponent::Maia,
+    };
+    opponent_players(user, opponent, strength, material)
 }
 
 /// One side of the `players` object of the state message (design decision 3 of

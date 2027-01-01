@@ -74,7 +74,10 @@ struct Doc {
     fen: String,
     title: String,
     last_move: Option<(Square, Square)>,
+    /// The strength label (`1800`, `1500`) and the opponent's lower-case name for the file
+    /// stem (`stockfish`, `maia`).
     label: String,
+    slug_name: &'static str,
     /// The mistake pages of the analysis, for an archived game that has one.
     marks: Vec<MistakePage>,
 }
@@ -166,7 +169,7 @@ impl Controller {
         // `(id, plies, label, bytes)`: what is written, and what names the file.
         let built = if subject == Subject::Puzzle {
             self.puzzle_bytes()
-                .map(|bytes| (String::new(), 0, "puzzle".to_string(), bytes))
+                .map(|bytes| (String::new(), 0, "puzzle".to_string(), "puzzle", bytes))
         } else {
             self.doc(now).ok_or(texts::EXPORT_CANNOT).and_then(|doc| {
                 let bytes = match name {
@@ -189,12 +192,18 @@ impl Controller {
                     .and_then(document::finish)
                     .map_err(|e| e.text())?,
                 };
-                Ok((doc.id, doc.game.sans.len(), doc.label, bytes))
+                Ok((
+                    doc.id,
+                    doc.game.sans.len(),
+                    doc.label,
+                    doc.slug_name,
+                    bytes,
+                ))
             })
         };
         let result = match built {
             Err(text) => failed(name, text.to_string()),
-            Ok((id, plies, label, bytes)) => {
+            Ok((id, plies, label, doc_slug_name, bytes)) => {
                 // One game, one stem: the PDF and the PGN of the same game (same id, same
                 // number of moves) take the time of the first of them.
                 let now = match &self.export.stem {
@@ -204,7 +213,7 @@ impl Controller {
                 let slug = if what == Kind::Puzzle {
                     "puzzle".to_string()
                 } else {
-                    format!("stockfish-{label}")
+                    format!("{}-{label}", doc_slug_name)
                 };
                 match files::export(&self.settings.data_dir, what, ext, &slug, now, &bytes) {
                     Ok(path) => {
@@ -238,7 +247,23 @@ impl Controller {
     }
 
     fn strength(&self) -> Strength {
-        Strength::from_number(self.game.strength()).unwrap_or(DEFAULT_STRENGTH)
+        match self.game.opponent() {
+            crate::engine::Opponent::Stockfish => {
+                Strength::from_number(self.game.strength()).unwrap_or(DEFAULT_STRENGTH)
+            }
+            crate::engine::Opponent::Maia => Strength::Elo(crate::engine::maia_level(
+                self.game.strength(),
+            )),
+        }
+    }
+
+    /// The opponent's name and its label for the documents (`Maia` / `1500`).
+    fn opponent_names(&self) -> (&'static str, String) {
+        let label = self.strength().label();
+        match self.game.opponent() {
+            crate::engine::Opponent::Stockfish => (texts::STOCKFISH, label),
+            crate::engine::Opponent::Maia => (texts::MAIA, label),
+        }
     }
 
     /// The game or archived game the screen is about, as the documents take it.
@@ -255,8 +280,14 @@ impl Controller {
         let g = &self.game;
         let user_white = g.user() == Color::White;
         let label = self.strength().label();
+        let (opp_name, _) = self.opponent_names();
+        let slug_name = self.game.opponent().as_str();
         let you = "You".to_string();
-        let engine = format!("Stockfish ({label})");
+        // The documents name the opponent `Stockfish (1800)` or `Maia 1500`.
+        let engine = match g.opponent() {
+            crate::engine::Opponent::Stockfish => format!("{opp_name} ({label})"),
+            crate::engine::Opponent::Maia => format!("{opp_name} {label}"),
+        };
         let (outcome, termination) = match g.status() {
             Status::Playing => (Outcome::InProgress, None),
             Status::Checkmate { winner } => (
@@ -305,7 +336,7 @@ impl Controller {
                 },
                 black: if user_white { engine } else { you },
                 date: (year, month, day),
-                status_text: g.status_text().unwrap_or("").to_string(),
+                status_text: g.status_text().unwrap_or_default(),
                 bottom: g.orientation(),
             },
             id: g.id().to_string(),
@@ -313,6 +344,7 @@ impl Controller {
             title: texts::export_position_title(ucis.len()),
             last_move: last_move_of(ucis.last().copied()),
             label,
+            slug_name,
             marks: Vec::new(),
         }
     }
@@ -350,13 +382,26 @@ impl Controller {
     fn export_line(&self) -> String {
         match (self.export.subject, &self.review) {
             (Subject::Archive, Some(r)) => {
-                let label = Strength::from_number(r.entry.strength)
-                    .unwrap_or(DEFAULT_STRENGTH)
-                    .label();
-                texts::export_subject_archived(&label, r.entry.moves.len(), r.ply)
+                let label = match r.entry.source {
+                    crate::archive::Source::Stockfish => Strength::from_number(r.entry.strength)
+                        .unwrap_or(DEFAULT_STRENGTH)
+                        .label(),
+                    crate::archive::Source::Maia => {
+                        crate::engine::maia_level(r.entry.strength).to_string()
+                    }
+                };
+                texts::export_subject_archived(
+                    r.entry.source.name(),
+                    &label,
+                    r.entry.moves.len(),
+                    r.ply,
+                )
             }
             (Subject::Puzzle, _) => texts::EXPORT_SUBJECT_PUZZLE.to_string(),
-            _ => texts::export_subject(&self.strength().label(), self.game.moves().len()),
+            _ => {
+                let (name, label) = self.opponent_names();
+                texts::export_subject(name, &label, self.game.moves().len())
+            }
         }
     }
 }
@@ -365,11 +410,22 @@ impl Controller {
 fn archive_doc(r: &Review, now: SystemTime) -> Doc {
     let e = &r.entry;
     let user_white = e.colour.color() == Color::White;
-    let label = Strength::from_number(e.strength)
-        .unwrap_or(DEFAULT_STRENGTH)
-        .label();
+    let label = match e.source {
+        crate::archive::Source::Stockfish => Strength::from_number(e.strength)
+            .unwrap_or(DEFAULT_STRENGTH)
+            .label(),
+        crate::archive::Source::Maia => crate::engine::maia_level(e.strength).to_string(),
+    };
+    let slug_name = match e.source {
+        crate::archive::Source::Stockfish => "stockfish",
+        crate::archive::Source::Maia => "maia",
+    };
     let you = "You".to_string();
-    let engine = format!("Stockfish ({label})");
+    // The documents name the opponent `Stockfish (1800)` or `Maia 1500`.
+    let engine = match e.source {
+        crate::archive::Source::Stockfish => format!("{} ({label})", e.source.name()),
+        crate::archive::Source::Maia => format!("{} {label}", e.source.name()),
+    };
     let outcome = match e.result {
         GameResult::White => Outcome::WhiteWins,
         GameResult::Black => Outcome::BlackWins,
@@ -402,8 +458,7 @@ fn archive_doc(r: &Review, now: SystemTime) -> Doc {
             black: if user_white { engine } else { you },
             date: (year, month, day),
             status_text: texts::result_status(&e.summary())
-                .unwrap_or(texts::EXPORT_NOT_FINISHED)
-                .to_string(),
+                .unwrap_or_else(|| texts::EXPORT_NOT_FINISHED.to_string()),
             bottom: r.orientation,
         },
         id: e.id.clone(),
@@ -413,6 +468,7 @@ fn archive_doc(r: &Review, now: SystemTime) -> Doc {
             .checked_sub(1)
             .and_then(|i| last_move_of(e.moves.get(i).map(String::as_str))),
         label,
+        slug_name,
         marks: r.an.mistake_pages(),
     }
 }

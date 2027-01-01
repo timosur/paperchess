@@ -9,6 +9,14 @@ fn fake_engine() -> Vec<OsString> {
         .into_os_string()]
 }
 
+/// A fake lc0: the same fake engine, driven through `PAPERCHESS_LC0_ENGINE` semantics. The log
+/// file is the second argument, like the stockfish fake's first.
+fn fake_lc0() -> Vec<OsString> {
+    vec![Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fake_engine.sh")
+        .into_os_string()]
+}
+
 struct Dir(PathBuf);
 
 impl Dir {
@@ -37,6 +45,9 @@ fn settings(dir: &Dir) -> Settings {
         data_dir: dir.0.clone(),
         engine_path: PathBuf::from("/bin/bash"),
         engine_args: fake_engine(),
+        lc0_path: PathBuf::from("/bin/bash"),
+        lc0_args: fake_lc0(),
+        weights_dir: dir.0.join("weights"),
         movetime_ms: Some(100),
         role_path: dir.0.join("role"),
         role_available: true,
@@ -2773,7 +2784,7 @@ fn a_new_game_clears_the_look() {
     let dir = Dir::new();
     let mut c = four_plies(&dir);
     look(&mut c, json!(1));
-    c.begin_game(Color::White, DEFAULT_STRENGTH);
+    c.begin_game(Color::White, crate::engine::Opponent::Stockfish, DEFAULT_STRENGTH.number());
     assert_eq!(view(&c), Value::Null);
 }
 
@@ -5250,4 +5261,336 @@ fn looking_at_an_earlier_move_of_the_running_game_shows_the_pieces_taken_up_to_i
     assert_eq!(c.state()["view"]["ply"], 3);
     assert_eq!(players(&c)["white"]["captured"], "p");
     assert_eq!(players(&c)["black"]["captured"], "");
+}
+
+// ---- Maia (the lc0 opponent, maia-opponent sections 3 and 4) ----
+
+mod maia {
+    use super::*;
+    use crate::engine::{EngineKind, Opponent};
+
+    fn engine_script() -> OsString {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fake_engine.sh")
+            .into_os_string()
+    }
+
+    /// Settings where both fake engines log to the same file: `quit`/`uci` order is visible.
+    fn logged_settings(dir: &Dir, log: &Path) -> Settings {
+        let mut s = settings(dir);
+        s.engine_args = vec![engine_script(), log.into()];
+        s.lc0_args = vec![engine_script(), log.into()];
+        s
+    }
+
+    fn new_maia_game(c: &mut Controller, colour: &str, level: u16) {
+        cmd(
+            c,
+            json!({"cmd": "newGame", "colour": colour, "strength": level, "opponent": "maia"}),
+        );
+    }
+
+    fn log_lines(log: &Path) -> Vec<String> {
+        fs::read_to_string(log)
+            .unwrap_or_default()
+            .lines()
+            .map(String::from)
+            .collect()
+    }
+
+    // Spec scenario "Play against Maia starts lc0" (engine spec) + the header and bars.
+    #[test]
+    fn a_new_game_against_maia_starts_lc0_with_the_levels_net() {
+        let dir = Dir::new();
+        let log = dir.0.join("engine.log");
+        let mut c = Controller::new(logged_settings(&dir, &log));
+        new_maia_game(&mut c, "white", 1500);
+        let s = c.state();
+        assert_eq!(s["opponent"], "Maia · 1500 · You play White");
+        assert_eq!(s["players"]["white"]["name"], "You");
+        assert_eq!(s["players"]["black"]["name"], "Maia");
+        assert_eq!(s["players"]["black"]["rating"], "1500");
+        assert_eq!(s["strength"], 1500);
+        assert_eq!(
+            c.engine.as_ref().unwrap().kind(),
+            EngineKind::Lc0,
+            "lc0 runs, not Stockfish"
+        );
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+        let lines = log_lines(&log);
+        let weights: Vec<&String> = lines
+            .iter()
+            .filter(|l| l.starts_with("setoption name WeightsFile"))
+            .collect();
+        assert_eq!(weights.len(), 1);
+        assert!(
+            weights[0].ends_with("weights/maia-1500.pb.gz"),
+            "{}",
+            weights[0]
+        );
+        assert!(lines.contains(&"setoption name NNCacheSize value 0".to_string()));
+        assert!(lines.contains(&"go nodes 1".to_string()));
+        assert!(!lines.iter().any(|l| l.starts_with("go movetime")));
+        assert!(!lines.iter().any(|l| l.contains("UCI_Elo") || l.contains("Skill Level")));
+        // The save holds the opponent.
+        match save::load(&dir.0) {
+            Loaded::Restored { game, .. } => {
+                assert_eq!(game.opponent(), Opponent::Maia);
+                assert_eq!(game.strength(), 1500);
+            }
+            Loaded::NewGame { .. } => panic!("no save"),
+        }
+    }
+
+    #[test]
+    fn a_new_game_against_maia_as_black_makes_maia_move_first() {
+        let dir = Dir::new();
+        let log = dir.0.join("engine.log");
+        let mut c = Controller::new(logged_settings(&dir, &log));
+        new_maia_game(&mut c, "black", 1100);
+        let s = c.state();
+        assert_eq!(s["engine"], "thinking");
+        assert_eq!(s["status"], texts::MAIA_THINKING);
+        wait_until(&mut c, |c| c.game().moves().len() == 1);
+        assert_eq!(log_lines(&log).last().map(String::as_str), Some("go nodes 1"));
+    }
+
+    // Spec scenarios "Switching Stockfish to Maia" and "Switching Maia to Stockfish".
+    #[test]
+    fn switching_engines_keeps_one_process_and_the_old_one_quits_first() {
+        let dir = Dir::new();
+        let log = dir.0.join("engine.log");
+        let mut c = Controller::new(logged_settings(&dir, &log));
+        new_game(&mut c, "white", 1800);
+        wait_until(&mut c, |c| c.engine.as_ref().is_some_and(|e| e.is_alive()));
+        assert_eq!(c.engine.as_ref().unwrap().kind(), EngineKind::Stockfish);
+        // Stockfish → Maia: the quit of the first engine is logged before the lc0's `uci`.
+        new_maia_game(&mut c, "white", 1100);
+        wait_until(&mut c, |c| {
+            c.engine
+                .as_ref()
+                .is_some_and(|e| e.is_alive() && e.kind() == EngineKind::Lc0)
+        });
+        // Maia → Stockfish: the lc0's `quit` comes before the Stockfish `uci`.
+        new_game(&mut c, "white", 1800);
+        wait_until(&mut c, |c| {
+            c.engine
+                .as_ref()
+                .is_some_and(|e| e.is_alive() && e.kind() == EngineKind::Stockfish)
+        });
+        let lines = log_lines(&log);
+        let ucis: Vec<usize> = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| *l == "uci")
+            .map(|(i, _)| i)
+            .collect();
+        let quits: Vec<usize> = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| *l == "quit")
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(ucis.len(), 3, "{lines:?}");
+        assert_eq!(quits.len(), 2, "{lines:?}");
+        assert!(quits[0] > ucis[0] && quits[0] < ucis[1], "{lines:?}");
+        assert!(quits[1] > ucis[1] && quits[1] < ucis[2], "{lines:?}");
+    }
+
+    // Spec scenario "A crash continues the same Maia level".
+    #[test]
+    fn a_crash_continues_the_same_maia_level() {
+        let dir = Dir::new();
+        let log = dir.0.join("engine.log");
+        {
+            let mut c = Controller::new(logged_settings(&dir, &log));
+            new_maia_game(&mut c, "white", 1700);
+            mv(&mut c, "e2", "e4");
+            // Dropped without waiting for the reply: the save holds the user's move only.
+        }
+        let log2 = dir.0.join("engine2.log");
+        let mut c = Controller::new(logged_settings(&dir, &log2));
+        let s = c.state();
+        assert_eq!(s["engine"], "thinking");
+        assert_eq!(s["status"], texts::MAIA_THINKING);
+        assert_eq!(s["opponent"], "Maia · 1700 · You play White");
+        assert_eq!(c.engine.as_ref().unwrap().kind(), EngineKind::Lc0);
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+        let lines = log_lines(&log2);
+        assert!(lines
+            .iter()
+            .any(|l| l.ends_with("weights/maia-1700.pb.gz") && l.contains("WeightsFile")));
+        assert!(lines.contains(&"go nodes 1".to_string()));
+    }
+
+    // Spec scenario "No lc0 during a Lichess game": a saved Maia game starts no lc0 while a
+    // Lichess lock is open (the guard covers both kinds). Without the guard the same save
+    // starts lc0 (see a_crash_continues_the_same_maia_level above).
+    #[test]
+    fn no_lc0_is_started_while_a_lichess_game_is_open() {
+        let dir = Dir::new();
+        let log = dir.0.join("engine.log");
+        {
+            let mut c = Controller::new(logged_settings(&dir, &log));
+            new_maia_game(&mut c, "white", 1400); // not shipped: loads as 1500
+            mv(&mut c, "e2", "e4");
+            c.begin_lock(crate::lichess::marker::Marker::seeking(
+                10,
+                5,
+                false,
+                1_800_000_000,
+            ))
+            .expect("a marker");
+            c.shutdown();
+        }
+        // A fresh start finds the marker (a Lichess game is open) and the Maia save.
+        let log2 = dir.0.join("engine2.log");
+        let mut c = Controller::new(logged_settings(&dir, &log2));
+        assert!(c.lichess_mode());
+        assert!(!c.engine_running(), "no lc0 while a Lichess game is open");
+        c.poll_engine();
+        assert!(!c.engine_running());
+        assert!(!log_lines(&log2).iter().any(|l| l == "uci"), "no engine was started");
+        c.shutdown();
+    }
+
+    // Spec scenario "Analysis of a Maia game uses Stockfish".
+    #[test]
+    fn analysis_of_a_maia_game_uses_stockfish_not_lc0() {
+        let dir = Dir::new();
+        let log = dir.0.join("engine.log");
+        let mut c = Controller::new(logged_settings(&dir, &log));
+        new_maia_game(&mut c, "white", 1500);
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+        cmd(&mut c, json!({"cmd": "resign"}));
+        // The archived Maia game, opened and analysed.
+        open_list(&mut c);
+        let ids = recent_ids(&c);
+        open_game(&mut c, &ids[0]);
+        cmd(&mut c, json!({"cmd": "analyse"}));
+        wait_until(&mut c, |c| {
+            c.engine
+                .as_ref()
+                .is_some_and(|e| e.is_alive() && e.kind() == EngineKind::Stockfish)
+        });
+        assert_eq!(
+            c.engine.as_ref().unwrap().kind(),
+            EngineKind::Stockfish,
+            "the analysis engine is Stockfish, not lc0"
+        );
+        let lines = log_lines(&log);
+        assert!(!lines.iter().any(|l| l == "go nodes 1"), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("go depth")), "{lines:?}");
+        c.shutdown();
+    }
+
+    // Spec scenario "A Maia game in the list" (game-archive).
+    #[test]
+    fn a_maia_game_is_listed_as_maia_level_and_the_viewer_names_it() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        new_maia_game(&mut c, "white", 1500);
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+        cmd(&mut c, json!({"cmd": "resign"}));
+        assert_eq!(c.state()["status"], texts::resigned("Maia"));
+        open_list(&mut c);
+        let row = &c.state()["recent"]["rows"][0];
+        assert_eq!(row["title"], "You resigned");
+        assert!(
+            row["detail"].as_str().unwrap().starts_with("Maia · 1500 · You played White · "),
+            "{}",
+            row["detail"]
+        );
+        let id = row["id"].as_str().unwrap().to_string();
+        open_game(&mut c, &id);
+        let s = c.state();
+        assert_eq!(s["opponent"], "Maia · 1500 · You played White");
+        assert_eq!(s["players"]["black"]["name"], "Maia");
+        assert_eq!(s["players"]["black"]["rating"], "1500");
+        c.shutdown();
+    }
+
+    // Spec scenario "Rematch against Maia" (the backend half: newGame against the same level).
+    #[test]
+    fn rematch_against_maia_starts_lc0_at_the_same_level() {
+        let dir = Dir::new();
+        let log = dir.0.join("engine.log");
+        let mut c = Controller::new(logged_settings(&dir, &log));
+        new_maia_game(&mut c, "white", 1900);
+        cmd(&mut c, json!({"cmd": "resign"}));
+        new_maia_game(&mut c, "white", 1900);
+        wait_until(&mut c, |c| {
+            c.engine
+                .as_ref()
+                .is_some_and(|e| e.is_alive() && e.kind() == EngineKind::Lc0)
+        });
+        let lines = log_lines(&log);
+        assert!(lines
+            .iter()
+            .filter(|l| l.contains("WeightsFile"))
+            .all(|l| l.ends_with("maia-1900.pb.gz")), "{lines:?}");
+        c.shutdown();
+    }
+
+    // Spec scenarios "PGN of a Maia game" and "PDF of a Maia game" (export).
+    #[test]
+    fn a_maia_game_is_exported_with_maia_level_in_pgn_and_subject() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        new_maia_game(&mut c, "black", 1500);
+        wait_until(&mut c, |c| c.game().moves().len() == 1);
+        mv(&mut c, "e7", "e5");
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+        cmd(&mut c, json!({"cmd": "exportOpen"}));
+        let s = c.state();
+        assert_eq!(
+            s["export"]["line"],
+            "Game against Maia · 1500 · Move 2"
+        );
+        cmd(&mut c, json!({"cmd": "export", "kind": "gamePgn"}));
+        assert_eq!(c.state()["export"]["ok"], true);
+        let path = c.state()["export"]["path"].as_str().unwrap().to_string();
+        let pgn = fs::read_to_string(&path).unwrap();
+        assert!(pgn.contains("[White \"Maia 1500\"]"), "{pgn}");
+        assert!(pgn.contains("[Black \"You\"]"), "{pgn}");
+        cmd(&mut c, json!({"cmd": "export", "kind": "gamePdf"}));
+        assert_eq!(c.state()["export"]["ok"], true);
+        let path = c.state()["export"]["path"].as_str().unwrap().to_string();
+        assert!(path.contains("maia-1500"), "{path}");
+        c.shutdown();
+    }
+
+    #[test]
+    fn a_maia_game_at_an_unshipped_level_plays_at_the_nearest_shipped_one() {
+        // A hand-edited save at 1200: the game loads at 1300 and lc0 gets maia-1300.pb.gz.
+        let dir = Dir::new();
+        fs::create_dir_all(&dir.0).unwrap();
+        fs::write(
+            dir.0.join("save"),
+            r#"{"version":1,"colour":"white","strength":1200,"opponent":"maia","startFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","moves":["e4"],"resigned":false}"#,
+        )
+        .unwrap();
+        let log = dir.0.join("engine.log");
+        let mut c = Controller::new(logged_settings(&dir, &log));
+        assert_eq!(c.game().opponent(), Opponent::Maia);
+        assert_eq!(c.game().strength(), 1300);
+        assert_eq!(
+            c.state()["opponent"],
+            "Maia · 1300 · You play White"
+        );
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+        let lines = log_lines(&log);
+        assert!(lines
+            .iter()
+            .any(|l| l.contains("WeightsFile") && l.ends_with("maia-1300.pb.gz")), "{lines:?}");
+        // The next save holds 1300.
+        match save::load(&dir.0) {
+            Loaded::Restored { game, .. } => assert_eq!(game.strength(), 1300),
+            Loaded::NewGame { .. } => panic!("no save"),
+        }
+        c.shutdown();
+    }
 }

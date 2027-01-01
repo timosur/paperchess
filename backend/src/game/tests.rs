@@ -255,7 +255,7 @@ fn promotion_needs_a_choice_and_gives_the_chosen_piece() {
 fn checkmate_user_wins() {
     let mut g = Game::new(White, 10);
     play(&mut g, "e2e4 e7e5 f1c4 b8c6 d1h5 g8f6 h5f7");
-    assert_eq!(g.status_text(), Some("Checkmate — you win."));
+    assert_eq!(g.status_text().as_deref(), Some("Checkmate — you win."));
     assert_eq!(g.status(), Status::Checkmate { winner: White });
     assert_eq!(g.moves().last(), Some(&"Qxf7#"));
     assert_eq!(g.engine(), EngineState::Idle);
@@ -265,15 +265,15 @@ fn checkmate_user_wins() {
 fn checkmate_engine_wins() {
     let mut g = Game::new(White, 10);
     play(&mut g, "f2f3 e7e5 g2g4 d8h4");
-    assert_eq!(g.status_text(), Some("Checkmate — Stockfish wins."));
+    assert_eq!(g.status_text().as_deref(), Some("Checkmate — Stockfish wins."));
     // And for a user playing Black who is mated.
     let mut g = Game::new(Black, 10);
     play(&mut g, "e2e4 f7f6 d2d4 g7g5 d1h5");
-    assert_eq!(g.status_text(), Some("Checkmate — Stockfish wins."));
+    assert_eq!(g.status_text().as_deref(), Some("Checkmate — Stockfish wins."));
     // A user playing Black who mates.
     let mut g = Game::new(Black, 10);
     play(&mut g, "f2f3 e7e5 g2g4 d8h4");
-    assert_eq!(g.status_text(), Some("Checkmate — you win."));
+    assert_eq!(g.status_text().as_deref(), Some("Checkmate — you win."));
 }
 
 #[test]
@@ -285,7 +285,7 @@ fn stalemate() {
         "e2e3 a7a5 d1h5 a8a6 h5a5 h7h5 h2h4 a6h6 a5c7 f7f6 c7d7 e8f7 d7b7 d8d3 b7b8 d3h7 b8c8 f7g6 c8e6",
     );
     assert_eq!(g.status(), Status::Stalemate);
-    assert_eq!(g.status_text(), Some("Stalemate — draw."));
+    assert_eq!(g.status_text().as_deref(), Some("Stalemate — draw."));
     assert_eq!(g.engine(), EngineState::Idle);
 }
 
@@ -297,7 +297,7 @@ fn threefold_repetition() {
     play(&mut g, "g1f3 g8f6 f3g1");
     assert_eq!(g.status(), Status::Playing);
     play(&mut g, "f6g8"); // the third time
-    assert_eq!(g.status_text(), Some("Draw — threefold repetition."));
+    assert_eq!(g.status_text().as_deref(), Some("Draw — threefold repetition."));
     assert_eq!(g.engine(), EngineState::Idle);
 }
 
@@ -321,7 +321,7 @@ fn fifty_move_rule() {
     play(&mut g, "a2a3");
     assert_eq!(g.status(), Status::Playing);
     play(&mut g, "e6d6");
-    assert_eq!(g.status_text(), Some("Draw — 50-move rule."));
+    assert_eq!(g.status_text().as_deref(), Some("Draw — 50-move rule."));
     // A pawn move or a capture resets the clock.
     let mut g = fen_game(White, "8/8/4k3/8/8/4K3/P7/8 w - - 98 80");
     play(&mut g, "a2a3 e6d6");
@@ -332,7 +332,7 @@ fn fifty_move_rule() {
 fn checkmate_on_the_hundredth_half_move_is_a_checkmate() {
     let mut g = fen_game(White, "7k/8/6K1/8/8/8/8/R7 w - - 99 90");
     play(&mut g, "a1a8");
-    assert_eq!(g.status_text(), Some("Checkmate — you win."));
+    assert_eq!(g.status_text().as_deref(), Some("Checkmate — you win."));
 }
 
 #[test]
@@ -340,14 +340,14 @@ fn insufficient_material() {
     let mut g = fen_game(White, "4k3/8/8/8/8/8/1K6/r7 w - - 0 1");
     assert_eq!(g.status(), Status::Playing);
     play(&mut g, "b2a1"); // king takes the last rook: king against king
-    assert_eq!(g.status_text(), Some("Draw — insufficient material."));
+    assert_eq!(g.status_text().as_deref(), Some("Draw — insufficient material."));
     // King and bishop against king, and king and knight against king, from the start.
     assert_eq!(
-        fen_game(White, "4k3/8/8/8/8/8/8/4KB2 w - - 0 1").status_text(),
+        fen_game(White, "4k3/8/8/8/8/8/8/4KB2 w - - 0 1").status_text().as_deref(),
         Some("Draw — insufficient material.")
     );
     assert_eq!(
-        fen_game(White, "4k3/8/8/8/8/8/8/4KN2 w - - 0 1").status_text(),
+        fen_game(White, "4k3/8/8/8/8/8/8/4KN2 w - - 0 1").status_text().as_deref(),
         Some("Draw — insufficient material.")
     );
     // King and rook against king can still win.
@@ -519,7 +519,7 @@ fn resign_ends_the_game() {
     play(&mut g, "e2e4 e7e5");
     g.resign().unwrap();
     assert_eq!(g.status(), Status::Resigned);
-    assert_eq!(g.status_text(), Some("You resigned — Stockfish wins."));
+    assert_eq!(g.status_text().as_deref(), Some("You resigned — Stockfish wins."));
     assert_eq!(g.user_move_uci("d2d4"), Err(MoveError::GameOver));
     assert_eq!(g.resign(), Err(ResignError::GameOver));
     assert_eq!(g.engine(), EngineState::Idle);
@@ -641,7 +641,7 @@ fn take_back_after_resigning_is_refused() {
     let (fen, list) = (g.fen(), g.move_list());
     assert_eq!(g.take_back(), Err(TakeBackError::GameOver));
     assert_eq!(g.status(), Status::Resigned);
-    assert_eq!(g.status_text(), Some("You resigned — Stockfish wins."));
+    assert_eq!(g.status_text().as_deref(), Some("You resigned — Stockfish wins."));
     assert_eq!((g.fen(), g.move_list()), (fen, list));
     // Also with nothing played.
     let mut g = Game::new(White, 10);
@@ -708,7 +708,7 @@ fn repetition_ignores_an_en_passant_square_nobody_can_use() {
     play(&mut g, "e2e4 g8f6 b1c3 f6g8 c3b1");
     assert_eq!(g.status(), Status::Playing);
     play(&mut g, "g8f6 b1c3 f6g8 c3b1");
-    assert_eq!(g.status_text(), Some("Draw — threefold repetition."));
+    assert_eq!(g.status_text().as_deref(), Some("Draw — threefold repetition."));
 }
 
 // ---- captured pieces and material (spec: Captured pieces and material come from the backend) ----

@@ -117,6 +117,8 @@ pub struct Game {
     /// and the archive names its file after it.
     id: String,
     user: Color,
+    /// Who the user plays against: Stockfish, or Maia at the level `strength` holds.
+    opponent: crate::engine::Opponent,
     strength: u16,
     orientation: Color,
     /// `positions[i]` is the position after `i` plies; `positions[0]` is the start.
@@ -174,6 +176,7 @@ impl Game {
         let mut g = Game {
             id: new_game_id(),
             user,
+            opponent: crate::engine::Opponent::Stockfish,
             strength,
             orientation: user,
             hashes: vec![hash_of(&start)],
@@ -346,6 +349,17 @@ impl Game {
         self.strength
     }
 
+    /// Who the user plays against.
+    pub fn opponent(&self) -> crate::engine::Opponent {
+        self.opponent
+    }
+
+    /// Set the opponent (a restored save does this; a new game starts as Stockfish). For Maia,
+    /// `strength` holds the level.
+    pub fn set_opponent(&mut self, opponent: crate::engine::Opponent) {
+        self.opponent = opponent;
+    }
+
     /// The side shown at the bottom of the board.
     pub fn orientation(&self) -> Color {
         self.orientation
@@ -435,18 +449,22 @@ impl Game {
         Status::Playing
     }
 
-    /// The status line for an ended game; `None` while the game is on.
-    pub fn status_text(&self) -> Option<&'static str> {
+    /// The status line for an ended game; `None` while the game is on. The opponent's name is in
+    /// the two texts that name it (`Checkmate — Maia wins.`).
+    pub fn status_text(&self) -> Option<String> {
+        let name = self.opponent.name();
         match self.status() {
             Status::Playing => None,
-            Status::Checkmate { winner } if winner == self.user => Some(texts::CHECKMATE_USER_WINS),
-            Status::Checkmate { .. } => Some(texts::CHECKMATE_ENGINE_WINS),
-            Status::Stalemate => Some(texts::STALEMATE),
-            Status::ThreefoldRepetition => Some(texts::THREEFOLD_REPETITION),
-            Status::FiftyMoveRule => Some(texts::FIFTY_MOVE_RULE),
-            Status::InsufficientMaterial => Some(texts::INSUFFICIENT_MATERIAL),
-            Status::MoveLimit => Some(texts::MOVE_LIMIT),
-            Status::Resigned => Some(texts::RESIGNED),
+            Status::Checkmate { winner } if winner == self.user => {
+                Some(texts::CHECKMATE_USER_WINS.to_string())
+            }
+            Status::Checkmate { .. } => Some(texts::checkmate_engine_wins(name)),
+            Status::Stalemate => Some(texts::STALEMATE.to_string()),
+            Status::ThreefoldRepetition => Some(texts::THREEFOLD_REPETITION.to_string()),
+            Status::FiftyMoveRule => Some(texts::FIFTY_MOVE_RULE.to_string()),
+            Status::InsufficientMaterial => Some(texts::INSUFFICIENT_MATERIAL.to_string()),
+            Status::MoveLimit => Some(texts::MOVE_LIMIT.to_string()),
+            Status::Resigned => Some(texts::resigned(name)),
         }
     }
 
