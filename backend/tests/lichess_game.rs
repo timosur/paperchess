@@ -297,6 +297,45 @@ fn the_game_screen_shows_the_game_of_the_stream_and_no_engine_runs() {
 }
 
 #[test]
+fn the_players_of_a_lichess_game_carry_names_ratings_and_clocks() {
+    let rig = Rig::new("players");
+    let mut c = started(&rig);
+    let p = c.state()["players"].clone();
+    assert_eq!(
+        p["white"],
+        json!({"name": "You", "kind": "person", "rating": "1710", "captured": "", "lead": 0, "clock": c.state()["lichess"]["clocks"]["own"], "clockRunning": false})
+    );
+    assert_eq!(p["black"]["name"], "Bob");
+    assert_eq!(p["black"]["rating"], "1832");
+    assert_eq!(
+        p["black"]["clock"],
+        c.state()["lichess"]["clocks"]["opponent"]
+    );
+    // After two plies the clock of the side to move runs.
+    inject_line(&mut c, state_line("e2e4 e7e5", 600_000, 600_000));
+    let p = c.state()["players"].clone();
+    assert_eq!(p["white"]["clockRunning"], true);
+    assert_eq!(p["black"]["clockRunning"], false);
+}
+
+#[test]
+fn the_players_of_a_lichess_game_count_a_pending_capture_and_the_server_s_captures() {
+    let rig = Rig::new("players-capture");
+    let mut c = started(&rig);
+    tap(&mut c, "e2", "e4");
+    inject_line(&mut c, state_line("e2e4 d7d5", 600_000, 600_000));
+    assert_eq!(c.state()["players"]["white"]["captured"], "");
+    tap(&mut c, "e4", "d5");
+    assert_eq!(c.state()["lichess"]["pending"], true);
+    let p = c.state()["players"].clone();
+    assert_eq!(p["white"]["captured"], "p");
+    assert_eq!(p["white"]["lead"], 1);
+    assert_eq!(p["black"]["lead"], 0);
+    inject_line(&mut c, state_line("e2e4 d7d5 e4d5", 600_000, 600_000));
+    assert_eq!(c.state()["players"]["white"]["captured"], "p");
+}
+
+#[test]
 fn the_opponents_move_comes_with_the_game_state_and_opens_the_moves_of_the_user() {
     let rig = Rig::new("opponent");
     let mut c = started(&rig);

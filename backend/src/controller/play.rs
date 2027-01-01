@@ -1303,6 +1303,7 @@ impl Controller {
                 ),
             ),
             ("status", json!(self.play_status())),
+            ("players", self.play_players()),
             ("opponent", json!(opponent)),
             ("gameOver", json!(over)),
             ("check", json!(check.map(|sq| sq.to_string()))),
@@ -1312,6 +1313,48 @@ impl Controller {
             ("boardWait", json!(self.board_wait())),
             ("mismatchSquares", json!(self.mismatch_squares())),
         ]
+    }
+
+    /// The `players` object for a Lichess game: names (the opponent's sanitised by the wire
+    /// layer), ratings as numbers, captures and lead of the position shown, and the clock texts
+    /// (the same strings as `lichess.clocks`); `clockRunning` for the side whose clock runs.
+    fn play_players(&self) -> Value {
+        let play = &self.play;
+        let Some(g) = play.game.as_ref() else {
+            let none = crate::material::Material::default();
+            let one =
+                |name: &str, c: Color| super::player_json(name, "person", "", &none, c, "", false);
+            return json!({
+                "white": one(wire::OPPONENT, Color::White),
+                "black": one(texts::YOU, Color::Black),
+            });
+        };
+        let material = g.material(play.pending.as_ref().map(|p| p.mv));
+        let running = (!g.is_over() && g.plies() >= 2).then(|| g.turn());
+        let one = |c: Color| {
+            let player = if c == Color::White {
+                &g.white
+            } else {
+                &g.black
+            };
+            let name = if c == g.user {
+                texts::YOU
+            } else {
+                player.name.as_str()
+            };
+            let rating = player.rating.map(|r| r.to_string()).unwrap_or_default();
+            let clock = play.clocks[usize::from(c == Color::Black)].as_str();
+            super::player_json(
+                name,
+                "person",
+                &rating,
+                &material,
+                c,
+                clock,
+                running == Some(c),
+            )
+        };
+        json!({ "white": one(Color::White), "black": one(Color::Black) })
     }
 
     /// The info strip: a draw offer, or the kind of game.

@@ -2103,8 +2103,22 @@ impl Controller {
             .is_check()
             .then(|| pos.board().king_of(pos.turn()))
             .flatten();
+        let material = g.material_at(shown);
+        let rating = Strength::from_number(g.strength())
+            .unwrap_or(DEFAULT_STRENGTH)
+            .label();
+        let side_of = |c: Color| {
+            let (name, kind, rating) = if c == g.user() {
+                (texts::YOU, "person", String::new())
+            } else {
+                (texts::STOCKFISH, "engine", rating.clone())
+            };
+            player_json(name, kind, &rating, &material, c, "", false)
+        };
+        let players = json!({ "white": side_of(Color::White), "black": side_of(Color::Black) });
         json!({
             "fen": if look.is_some() { fen_of(pos) } else { g.fen() },
+            "players": players,
             "orientation": side(g.orientation()),
             "turn": side(pos.turn()),
             "userColour": side(g.user()),
@@ -2365,4 +2379,26 @@ pub fn serve(
             }
         }
     }
+}
+
+/// One side of the `players` object of the state message (design decision 3 of
+/// `game-screen-players`): who it is, what it has captured, its lead and its clock.
+pub(crate) fn player_json(
+    name: &str,
+    kind: &str,
+    rating: &str,
+    material: &crate::material::Material,
+    colour: Color,
+    clock: &str,
+    clock_running: bool,
+) -> Value {
+    json!({
+        "name": name,
+        "kind": kind,
+        "rating": rating,
+        "captured": material.captured(colour),
+        "lead": material.lead(colour),
+        "clock": clock,
+        "clockRunning": clock_running,
+    })
 }

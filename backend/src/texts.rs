@@ -55,6 +55,10 @@ pub const PROMOTED_TO_QUEEN: &str = "Promoted to a queen — change it on the sc
 const BOARD_DIFFERS_BEFORE: &str = "Board and game do not match: ";
 const BOARD_DIFFERS_AFTER: &str = ". Move the pieces to match, or play on the screen.";
 
+/// The names of the two sides in the bars of the game screen.
+pub const STOCKFISH: &str = "Stockfish";
+pub const YOU: &str = "You";
+
 /// The first line of the header: `Stockfish · 1800 · You play Black`. `strength` is the strength's
 /// label (an Elo number or `Max`).
 pub fn opponent(strength: &str, user_is_white: bool) -> String {

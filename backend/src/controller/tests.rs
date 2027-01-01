@@ -494,6 +494,7 @@ fn the_state_has_every_field_of_the_schema() {
         "promotionCorrection",
         "battery",
         "opponent",
+        "players",
         "strength",
         "gameOver",
         "check",
@@ -517,7 +518,7 @@ fn the_state_has_every_field_of_the_schema() {
     ] {
         assert!(keys.contains(&k), "missing {k}");
     }
-    assert_eq!(keys.len(), 39);
+    assert_eq!(keys.len(), 40);
     assert!(!keys.contains(&"dirty"));
 }
 
@@ -5126,4 +5127,90 @@ fn a_seek_screen_whose_marker_write_fails_after_the_rename_leaves_no_marker_file
         "no marker file without a lock"
     );
     assert_eq!(c.state()["notice"], texts::GAME_NOT_STARTED);
+}
+
+// ---- the `players` message (game-screen-players, section 1) ----
+
+fn players(c: &Controller) -> Value {
+    c.state()["players"].clone()
+}
+
+fn game_with(dir: &Dir, user: Color, strength: u16, sans: &[&str]) -> Controller {
+    let sans: Vec<String> = sans.iter().map(|s| s.to_string()).collect();
+    let start_fen = Game::new(user, strength).start_fen();
+    let g = Game::from_san_moves(user, strength, &start_fen, &sans, false).expect("restores");
+    save::save(&dir.0, &g).unwrap();
+    start(dir)
+}
+
+#[test]
+fn the_players_of_a_new_game_against_stockfish_are_named_with_no_captures_or_clock() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
+    let p = players(&c);
+    assert_eq!(
+        p["white"],
+        json!({"name": "You", "kind": "person", "rating": "", "captured": "", "lead": 0, "clock": "", "clockRunning": false})
+    );
+    assert_eq!(
+        p["black"],
+        json!({"name": "Stockfish", "kind": "engine", "rating": "1800", "captured": "", "lead": 0, "clock": "", "clockRunning": false})
+    );
+}
+
+#[test]
+fn the_players_show_the_strength_label_at_each_strength() {
+    for (strength, label) in [(1320, "1320"), (1800, "1800"), (3190, "3190"), (20, "Max")] {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        new_game(&mut c, "white", strength);
+        assert_eq!(players(&c)["black"]["rating"], label, "{strength}");
+    }
+}
+
+#[test]
+fn the_players_name_the_user_as_black() {
+    let dir = Dir::new();
+    let mut c = start(&dir);
+    new_game(&mut c, "black", 1800);
+    let p = players(&c);
+    assert_eq!(p["white"]["name"], "Stockfish");
+    assert_eq!(p["white"]["kind"], "engine");
+    assert_eq!(p["black"]["name"], "You");
+    assert_eq!(p["black"]["kind"], "person");
+    assert_eq!(p["black"]["rating"], "");
+}
+
+#[test]
+fn the_players_show_a_capture_and_the_lead() {
+    let dir = Dir::new();
+    let c = game_with(&dir, Color::White, 1800, &["e4", "d5", "exd5"]);
+    let p = players(&c);
+    assert_eq!(p["white"]["captured"], "p");
+    assert_eq!(p["white"]["lead"], 1);
+    assert_eq!(p["black"]["captured"], "");
+    assert_eq!(p["black"]["lead"], 0);
+}
+
+#[test]
+fn the_players_lose_the_capture_with_take_back() {
+    let dir = Dir::new();
+    let mut c = game_with(&dir, Color::White, 1800, &["e4", "d5", "exd5", "Qxd5"]);
+    assert_eq!(players(&c)["black"]["captured"], "P");
+    cmd(&mut c, json!({"cmd": "takeBack"}));
+    let p = players(&c);
+    assert_eq!(p["white"]["captured"], "");
+    assert_eq!(p["black"]["captured"], "");
+    assert_eq!(p["white"]["lead"], 0);
+}
+
+#[test]
+fn a_restored_game_shows_its_captures_in_the_first_state() {
+    let dir = Dir::new();
+    let c = game_with(&dir, Color::Black, 2100, &["e4", "d5", "exd5", "Qxd5"]);
+    let p = players(&c);
+    assert_eq!(p["white"]["captured"], "p");
+    assert_eq!(p["black"]["captured"], "P");
+    assert_eq!(p["black"]["name"], "You");
 }
