@@ -54,7 +54,7 @@ Build after `menu-navigation` (header, Back, `Previous` / `Next`), `game-screen-
 
 The board member accepted every recommendation, with one change to the first.
 
-1. **Opening detection uses only the 24 openings of the existing library:** no `eco.tsv`, no download, no network approval; a game that follows no library opening (or several equally far) reads `Opening not in the library` (`design.md` decision 9).
+1. **Opening detection uses only the 24 openings of the existing library:** a game that follows no library opening (or several equally far) reads `Opening not in the library` (`design.md` decision 9).
 2. **Move-list rows are 66 px** (10 visible, cells 150 px wide); `Previous` / `Next` are the precise way; 88 px rows (6 visible) only if the manual check 9.2 shows too many wrong taps.
 3. **Accuracy constants:** the public Lichess page is read first (task 1.3) and the constants in `design.md` decision 5 are corrected to it; the label stays `≈`.
 4. **Explore and the fill-in search are inactive while the full-game pass runs** (notice `Lines are shown when the analysis has finished or is stopped.`); stored lines of finished positions are shown.
