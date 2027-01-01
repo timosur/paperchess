@@ -9,6 +9,7 @@ use shakmaty::uci::UciMove;
 use shakmaty::{CastlingMode, Chess, Color, EnPassantMode, Move, Position};
 
 use super::wire::{GameFull, GameState, OpponentGone, Player, Status};
+use crate::material::{self, Material};
 use crate::texts;
 
 /// Why a game was not taken.
@@ -150,6 +151,11 @@ impl LiveGame {
 
     pub fn fen(&self) -> String {
         shakmaty::fen::Fen::from_position(&self.position, EnPassantMode::Legal).to_string()
+    }
+
+    /// The pieces taken and the lead, with `pending` (a move sent and not yet confirmed) played.
+    pub fn material(&self, pending: Option<Move>) -> Material {
+        material::of(&Chess::default(), self.moves.iter().copied().chain(pending))
     }
 
     pub fn plies(&self) -> usize {

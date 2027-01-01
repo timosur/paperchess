@@ -710,3 +710,88 @@ fn repetition_ignores_an_en_passant_square_nobody_can_use() {
     play(&mut g, "g8f6 b1c3 f6g8 c3b1");
     assert_eq!(g.status_text(), Some("Draw — threefold repetition."));
 }
+
+// ---- captured pieces and material (spec: Captured pieces and material come from the backend) ----
+
+#[test]
+fn a_capture_is_listed_for_the_capturer_and_gives_the_lead() {
+    let mut g = Game::new(White, 10);
+    play(&mut g, "e2e4 d7d5 e4d5");
+    assert_eq!(g.captured(White), "p");
+    assert_eq!(g.captured(Black), "");
+    assert_eq!((g.lead(White), g.lead(Black)), (1, 0));
+}
+
+#[test]
+fn en_passant_counts_as_a_captured_pawn() {
+    let mut g = Game::new(White, 10);
+    play(&mut g, "e2e4 a7a6 e4e5 d7d5 e5d6");
+    assert_eq!(g.captured(White), "p");
+    assert_eq!(g.lead(White), 1);
+}
+
+#[test]
+fn equal_trades_leave_no_lead() {
+    let mut g = fen_game(White, "8/p5k1/5n2/3N4/8/8/P7/4K3 w - - 0 1");
+    play(&mut g, "d5f6 g7f6");
+    assert_eq!(g.captured(White), "n");
+    assert_eq!(g.captured(Black), "N");
+    assert_eq!((g.lead(White), g.lead(Black)), (0, 0));
+}
+
+#[test]
+fn a_promotion_without_capture_adds_no_piece_and_raises_the_lead_by_8() {
+    let mut g = fen_game(White, "8/P6k/8/8/8/8/8/K7 w - - 0 1");
+    assert_eq!(g.lead(White), 1);
+    play(&mut g, "a7a8q");
+    assert_eq!(g.captured(White), "");
+    assert_eq!(g.lead(White), 9);
+}
+
+#[test]
+fn a_captured_promoted_queen_counts_as_a_queen() {
+    let mut g = fen_game(White, "1r5k/P7/8/8/8/8/8/K7 w - - 0 1");
+    play(&mut g, "a7a8q b8a8");
+    assert_eq!(g.captured(Black), "Q");
+    assert_eq!(g.captured(White), "");
+    assert_eq!((g.lead(White), g.lead(Black)), (0, 5));
+}
+
+#[test]
+fn take_back_removes_the_captured_piece() {
+    let mut g = Game::new(White, 10);
+    play(&mut g, "e2e4 d7d5 e4d5");
+    assert_eq!(g.captured(White), "p");
+    g.take_back().expect("take back");
+    assert_eq!(g.captured(White), "");
+    assert_eq!(g.lead(White), 0);
+}
+
+#[test]
+fn a_restored_save_shows_its_captures_at_once() {
+    let sans: Vec<String> = ["e4", "d5", "exd5", "Qxd5"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let start = Game::new(White, 10).start_fen();
+    let g = Game::from_san_moves(White, 10, &start, &sans, false).expect("restores");
+    assert_eq!(g.captured(White), "p");
+    assert_eq!(g.captured(Black), "P");
+    assert_eq!((g.lead(White), g.lead(Black)), (0, 0));
+}
+
+#[test]
+fn a_save_with_an_illegal_move_is_refused_and_counts_nothing() {
+    let sans: Vec<String> = ["e4", "d5", "exd6"].iter().map(|s| s.to_string()).collect();
+    let start = Game::new(White, 10).start_fen();
+    assert!(Game::from_san_moves(White, 10, &start, &sans, false).is_err());
+}
+
+#[test]
+fn material_at_an_earlier_ply_ignores_later_captures() {
+    let mut g = Game::new(White, 10);
+    play(&mut g, "e2e4 d7d5 e4d5");
+    assert_eq!(g.material_at(2).captured(White), "");
+    assert_eq!(g.material_at(3).captured(White), "p");
+    assert_eq!(g.material_at(99).captured(White), "p");
+}

@@ -9,6 +9,7 @@ pub mod engine;
 pub mod export;
 pub mod game;
 pub mod lichess;
+pub mod material;
 pub mod openings;
 pub mod puzzle;
 pub mod save;
