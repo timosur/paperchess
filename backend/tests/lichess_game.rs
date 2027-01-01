@@ -336,6 +336,22 @@ fn the_players_of_a_lichess_game_count_a_pending_capture_and_the_server_s_captur
 }
 
 #[test]
+fn the_players_of_a_lichess_game_keep_a_hostile_name_short() {
+    let rig = Rig::new("players-hostile");
+    let mut c = in_game(&rig);
+    let long = "x".repeat(5000);
+    for name in [long.as_str(), "ünï\u{202e}<b>", "a\u{0}b", ""] {
+        let mut line = full("", 600_000, 600_000);
+        line["black"]["name"] = json!(name);
+        inject_line(&mut c, line);
+        let shown = c.state()["players"]["black"]["name"].clone();
+        let shown = shown.as_str().expect("a name");
+        assert!(shown.chars().count() <= 30, "{name:?} -> {shown:?}");
+        assert_eq!(shown, "Opponent", "{name:?}");
+    }
+}
+
+#[test]
 fn the_opponents_move_comes_with_the_game_state_and_opens_the_moves_of_the_user() {
     let rig = Rig::new("opponent");
     let mut c = started(&rig);
