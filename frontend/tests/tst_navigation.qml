@@ -41,6 +41,48 @@ TestCase {
         return main;
     }
 
+    // Spec scenario "Dialogs cover Back": an open dialog is above the header, and a tap on
+    // Back's place does not reach it.
+    function test_dialogs_cover_back() {
+        const main = makeMain(H.state({
+                "screen": "offline",
+                "back": "active",
+                "moves": ["e4", "e5"]
+            }));
+        H.find(main, "confirmResign").visible = true;
+        compare(H.find(main, "confirmResign").parent.z, 2, "the screen is above the header");
+        compare(H.find(main, "header").z, 1);
+        // A tap on the dialog's own area (where Back is drawn below) is swallowed.
+        const dialog = H.find(main, "confirmResign");
+        const p = H.find(main, "backButton").mapToItem(dialog, 100, 70);
+        mouseClick(dialog, p.x, p.y);
+        verify(dialog.visible, "the dialog is still open");
+        const sent1 = main.children[0].children[0].sent.map(function (m) {
+            return m.contents;
+        });
+        verify(!sent1.some(function (c) {
+            return c.indexOf('"back"') >= 0;
+        }), "no back command was sent");
+        // The same on New game with the keep-failed dialog.
+        const setup = makeMain(H.state({
+                "screen": "setup",
+                "back": "active",
+                "setupLichess": false
+            }));
+        const dlg2 = H.find(setup, "confirmKeepFailed");
+        dlg2.visible = true;
+        compare(dlg2.parent.z, 2, "the screen is above the header");
+        const p2 = H.find(setup, "backButton").mapToItem(dlg2, 100, 70);
+        mouseClick(dlg2, p2.x, p2.y);
+        verify(dlg2.visible, "the dialog is still open");
+        const sent2 = setup.children[0].children[0].sent.map(function (m) {
+            return m.contents;
+        });
+        verify(!sent2.some(function (c) {
+            return c.indexOf('"back"') >= 0;
+        }), "no back command was sent");
+    }
+
     // Spec scenario "Every screen has one header with one Back button": the header is 1404 × 148
     // with a 3 px line, Back at x 24, y 4, 200 × 140, on every screen but Home.
     function test_the_header_and_back_are_at_the_same_place_on_every_screen() {

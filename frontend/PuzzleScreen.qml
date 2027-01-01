@@ -10,6 +10,9 @@ import "Board.js" as Board
 
 Rectangle {
     id: screen
+    // A full-screen dialog covers the header and its Back button (menu-navigation N3).
+    readonly property bool modalOpen: promotionPicker.visible
+    z: modalOpen ? 2 : 0
 
     property var backend: null
 

@@ -118,6 +118,7 @@ Rectangle {
     // The one header of every screen, above the screens (menu-navigation, design decision 2).
     Header {
         id: header
+        z: 1
 
         back: root.state ? root.state.back : "none"
         title: {

@@ -10,6 +10,9 @@ import "Texts.js" as Texts
 
 Rectangle {
     id: setup
+    // A full-screen dialog covers the header and its Back button (menu-navigation N3).
+    readonly property bool modalOpen: confirmNewGame.visible || keepFailed.visible
+    z: modalOpen ? 2 : 0
 
     property var backend: null
 
@@ -301,6 +304,7 @@ Rectangle {
 
     // The old game could not be added to Recent games: the backend waits for the answer.
     ConfirmDialog {
+        id: keepFailed
         objectName: "confirmKeepFailed"
         anchors.fill: parent
         visible: setup.gameState !== null && setup.gameState.keepFailed === true
