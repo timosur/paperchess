@@ -31,7 +31,7 @@
 
 ## 7. Documents
 
-- [ ] 7.1 `README.md` (frontend section): the new layout and pixel budget, the bars, `players` fields, captures and the lead, the avatars and icons, the board at 162 px squares; remove the opponent line from the header text; say that nothing of it is tried on a tablet. `docs/packaging.md`: the new pictures and how `scripts/make-art.pl` and the 36 px and 140 px renders are made. `make check` passes.
+- [x] 7.1 `README.md` (frontend section): the new layout and pixel budget, the bars, `players` fields, captures and the lead, the avatars and icons, the board at 162 px squares; remove the opponent line from the header text; say that nothing of it is tried on a tablet. `docs/packaging.md`: the new pictures and how `scripts/make-art.pl` and the 36 px and 140 px renders are made. `make check` passes.
 
 ## 8. Manual checks
 
