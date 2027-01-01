@@ -55,6 +55,8 @@ TestCase {
         compare(sorted(screen.dirty.squares), ["e2", "e4"]);
         compare(screen.dirty.moveList, true);
         compare(screen.dirty.status, true);
+        compare(screen.dirty.bars, nothing);
+        compare(screen.dirty.clocks, nothing);
     }
 
     // Spec scenario "Refresh after castling"
@@ -139,34 +141,209 @@ TestCase {
         compare(screen.dirty.squares.length, 64);
         compare(screen.dirty.moveList, true);
         compare(screen.dirty.status, true);
+        compare(screen.dirty.bars, {
+                "top": true,
+                "bottom": true
+            });
+        compare(screen.dirty.clocks, {
+                "top": true,
+                "bottom": true
+            });
     }
 
-    // The header lines have their own dirty flags: only the line that changed is marked.
+    // The status and notice lines have their own dirty flags: only the line that changed is marked.
     function test_the_dirty_set_names_each_header_line() {
         const screen = makeScreen(H.state({
-                "opponent": "Stockfish · 1800 · You play White",
                 "status": "Your move",
                 "notice": ""
             }));
-        compare(screen.dirty.opponent, true, "the first draw marks everything");
-        compare(screen.dirty.notice, true);
+        compare(screen.dirty.notice, true, "the first draw marks everything");
         const base = {
-            "opponent": "Stockfish · 1800 · You play White",
             "status": "Your move",
             "notice": ""
         };
         screen.backend.state = H.state(base);
-        compare(screen.dirty.opponent, false);
         compare(screen.dirty.status, false);
         compare(screen.dirty.notice, false);
-        for (const key of ["opponent", "status", "notice"]) {
+        for (const key of ["status", "notice"]) {
             const changed = Object.assign({}, base);
             changed[key] = "something else";
             screen.backend.state = H.state(changed);
-            for (const other of ["opponent", "status", "notice"])
+            for (const other of ["status", "notice"])
                 compare(screen.dirty[other], other === key, key + " changed, " + other);
             screen.backend.state = H.state(base);
         }
+    }
+
+    readonly property string afterExd5: "rnbqkbnr/ppp1pppp/8/3P4/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2"
+    readonly property string beforeExd5: "rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+    readonly property var nothing: ({
+            "top": false,
+            "bottom": false
+        })
+
+    // Spec scenario "Refresh after a quiet move": no bar, no clock.
+    function test_a_quiet_move_marks_no_bar() {
+        const screen = makeScreen(H.state({}));
+        screen.backend.state = H.state({
+                "fen": afterE4,
+                "lastMove": {
+                    "from": "e2",
+                    "to": "e4"
+                }
+            });
+        compare(screen.dirty.bars, nothing);
+        compare(screen.dirty.clocks, nothing);
+    }
+
+    // Spec scenario "Refresh after a capture": the bar of the side that took; the other only when
+    // its lead changes.
+    function test_a_capture_marks_the_capturers_bar_and_the_other_only_when_its_lead_changes() {
+        const screen = makeScreen(H.state({
+                "fen": beforeExd5
+            }));
+        // White takes and gets ahead: its bar (at the bottom) is marked, Black's (its lead stays 0) not.
+        screen.backend.state = H.state({
+                "fen": afterExd5,
+                "players": H.players({
+                    "white": {
+                        "captured": "p",
+                        "lead": 1
+                    }
+                })
+            });
+        compare(screen.dirty.bars, {
+                "top": false,
+                "bottom": true
+            });
+        compare(screen.dirty.clocks, nothing);
+        // Black takes back and the lead goes: both bars change (White's lead goes, Black gets a piece).
+        screen.backend.state = H.state({
+                "fen": afterE4,
+                "players": H.players({
+                    "white": {
+                        "captured": "p"
+                    },
+                    "black": {
+                        "captured": "P"
+                    }
+                })
+            });
+        compare(screen.dirty.bars, {
+                "top": true,
+                "bottom": true
+            });
+    }
+
+    // Spec scenario "Promotion": the bar of the side whose lead changed.
+    function test_a_promotion_marks_the_bar_whose_lead_changed() {
+        const screen = makeScreen(H.state({}));
+        screen.backend.state = H.state({
+                "players": H.players({
+                    "white": {
+                        "lead": 8
+                    }
+                })
+            });
+        compare(screen.dirty.bars, {
+                "top": false,
+                "bottom": true
+            });
+    }
+
+    // Spec scenario "A clock tick": only that clock box.
+    function test_a_clock_tick_marks_only_that_clock() {
+        const screen = makeScreen(H.state({
+                "players": H.players({
+                    "black": {
+                        "clock": "9:58",
+                        "clockRunning": true
+                    },
+                    "white": {
+                        "clock": "10:00"
+                    }
+                })
+            }));
+        screen.backend.state = H.state({
+                "players": H.players({
+                    "black": {
+                        "clock": "9:57",
+                        "clockRunning": true
+                    },
+                    "white": {
+                        "clock": "10:00"
+                    }
+                })
+            });
+        compare(screen.dirty.clocks, {
+                "top": true,
+                "bottom": false
+            });
+        compare(screen.dirty.bars, nothing);
+        compare(screen.dirty.squares.length, 0);
+        compare(screen.dirty.moveList, false);
+        compare(screen.dirty.status, false);
+        compare(screen.dirty.notice, false);
+        compare(screen.dirty.buttons, false);
+        // The inversion alone marks the box too.
+        screen.backend.state = H.state({
+                "players": H.players({
+                    "black": {
+                        "clock": "9:57"
+                    },
+                    "white": {
+                        "clock": "10:00"
+                    }
+                })
+            });
+        compare(screen.dirty.clocks, {
+                "top": true,
+                "bottom": false
+            });
+    }
+
+    // Spec scenario "The board is flipped": all squares, both bars, both clocks, once.
+    function test_flip_board_marks_all_squares_both_bars_and_both_clocks() {
+        const screen = makeScreen(H.state({}));
+        screen.backend.state = H.state({
+                "orientation": "black"
+            });
+        compare(screen.dirty.squares.length, 64);
+        compare(screen.dirty.bars, {
+                "top": true,
+                "bottom": true
+            });
+        compare(screen.dirty.clocks, {
+                "top": true,
+                "bottom": true
+            });
+        // The same state again marks nothing.
+        screen.backend.state = H.state({
+                "orientation": "black"
+            });
+        compare(screen.dirty.squares.length, 0);
+        compare(screen.dirty.bars, nothing);
+        compare(screen.dirty.clocks, nothing);
+    }
+
+    // The bars are marked by place: after a flip the same change marks the other bar.
+    function test_the_marked_bar_follows_the_board() {
+        const screen = makeScreen(H.state({
+                "orientation": "black"
+            }));
+        screen.backend.state = H.state({
+                "orientation": "black",
+                "players": H.players({
+                    "white": {
+                        "captured": "p",
+                        "lead": 1
+                    }
+                })
+            });
+        compare(screen.dirty.bars, {
+                "top": true,
+                "bottom": false
+            });
     }
 
     // Spec scenario "Refresh after a quiet move": the squares of the move before it are marked too.

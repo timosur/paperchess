@@ -242,11 +242,13 @@ TestCase {
             "squares": [],
             "status": false,
             "notice": false,
-            "opponent": false,
-            "own": false,
+            "bars": {
+                "top": false,
+                "bottom": false
+            },
             "clocks": {
-                "opponent": false,
-                "own": false
+                "top": false,
+                "bottom": false
             },
             "infoStrip": false,
             "buttons": false
@@ -254,8 +256,8 @@ TestCase {
         // The first state: everything.
         compare(screen.dirty.squares.length, 64);
         compare(screen.dirty.clocks, {
-                "opponent": true,
-                "own": true
+                "top": true,
+                "bottom": true
             });
         // The same message again: nothing.
         screen.backend.state = H.gameState({});
@@ -282,12 +284,12 @@ TestCase {
         compare(screen.dirty.squares.slice().sort(), ["e2", "e4"]);
         compare(screen.dirty.infoStrip, true);
         compare(screen.dirty.clocks, {
-                "opponent": true,
-                "own": true
+                "top": true,
+                "bottom": true
             });
         compare(screen.dirty.buttons, false);
-        compare(screen.dirty.opponent, false);
-        compare(screen.dirty.own, false);
+        compare(screen.dirty.bars.top, false);
+        compare(screen.dirty.bars.bottom, false);
         // A flipped board redraws every square.
         screen.backend.state = H.gameState({
                 "running": "opponent",
@@ -314,8 +316,8 @@ TestCase {
                 }
             });
         compare(screen.dirty.clocks, {
-                "opponent": false,
-                "own": true
+                "top": false,
+                "bottom": true
             });
         compare(screen.dirty.squares, []);
         compare(screen.dirty.status, false);
@@ -329,8 +331,8 @@ TestCase {
                 }
             });
         compare(screen.dirty.clocks, {
-                "opponent": true,
-                "own": false
+                "top": true,
+                "bottom": false
             });
         // A tick of the running side alone: the same text again changes nothing.
         screen.backend.state = H.gameState({
@@ -340,8 +342,8 @@ TestCase {
                 }
             });
         compare(screen.dirty.clocks, {
-                "opponent": false,
-                "own": false
+                "top": false,
+                "bottom": false
             });
     }
 
@@ -369,8 +371,8 @@ TestCase {
         compare(screen.dirty.buttons, true);
         compare(screen.dirty.squares, []);
         compare(screen.dirty.clocks, {
-                "opponent": false,
-                "own": false
+                "top": false,
+                "bottom": false
             });
         compare(screen.backend.commands, []);
         checkLayout(screen);
@@ -444,8 +446,8 @@ TestCase {
         verify(H.find(screen, "game-yes").visible);
         compare(H.find(H.find(screen, "barBottom"), "barClockText").text, "9 min");
         compare(screen.dirty.clocks, {
-                "opponent": false,
-                "own": true
+                "top": false,
+                "bottom": true
             });
         compare(screen.dirty.infoStrip, false);
         compare(screen.dirty.buttons, false);

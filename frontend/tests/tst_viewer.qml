@@ -328,7 +328,10 @@ TestCase {
         compare(screen.dirty.moveRows, [0]);
         compare(screen.dirty.status, true);
         compare(screen.dirty.buttons, false);
-        compare(screen.dirty.opponent, false);
+        compare(screen.dirty.bars, {
+                "top": false,
+                "bottom": false
+            });
         // Ply 2 to 3 moves the highlight from row 0 to row 1.
         screen.backend.state = looking(2, {
                 "fen": fenAfterE4E5

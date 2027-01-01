@@ -146,13 +146,22 @@ Rectangle {
     height: 1872
     color: "white"
 
-    // The areas marked for redraw by the last state message (6.2, design decision 6): the squares
-    // whose piece changed, and whether the move list and the status line changed. Only these
+    // The areas marked for redraw by the last state message (design decisions 6 and 7): the squares
+    // whose piece changed, whether the move list and the status line changed, the bars whose
+    // captured pieces, lead, name or rating changed and the clock boxes whose text changed (both by
+    // place, `top` and `bottom`). Only these
     // change on the screen; the other squares keep their piece and are not touched.
     property var dirty: ({
             "squares": [],
             "moveList": false,
-            "opponent": false,
+            "bars": {
+                "top": false,
+                "bottom": false
+            },
+            "clocks": {
+                "top": false,
+                "bottom": false
+            },
             "status": false,
             "notice": false
         })
@@ -161,7 +170,7 @@ Rectangle {
     // Read from the state itself (not from the children, whose bindings may not have caught up).
     function snapshotNow(): var {
         const s = gameState;
-        return Board.snapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", s && s.moves ? s.moves : [], s && s.status ? s.status : "", s && s.opponent ? s.opponent : "", s && s.notice ? s.notice : "", Board.marks(s ? s.lastMove : null, s ? s.check : null), s && s.view ? s.view.ply : -1, buttonsKeyOf(s), arrowsKeyOf(s), s && s.view && s.view.mode === "mistakes" && s.analysis && s.analysis.evaluation ? s.analysis.evaluation.percent + " " + s.analysis.evaluation.text : "");
+        return Board.snapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", s && s.moves ? s.moves : [], s && s.status ? s.status : "", s && s.players ? s.players : null, s && s.notice ? s.notice : "", Board.marks(s ? s.lastMove : null, s ? s.check : null), s && s.view ? s.view.ply : -1, buttonsKeyOf(s), arrowsKeyOf(s), s && s.view && s.view.mode === "mistakes" && s.analysis && s.analysis.evaluation ? s.analysis.evaluation.percent + " " + s.analysis.evaluation.text : "");
     }
 
     function markDirty(): void {

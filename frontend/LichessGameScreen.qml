@@ -47,11 +47,13 @@ Rectangle {
             "squares": [],
             "status": false,
             "notice": false,
-            "opponent": false,
-            "own": false,
+            "bars": {
+                "top": false,
+                "bottom": false
+            },
             "clocks": {
-                "opponent": false,
-                "own": false
+                "top": false,
+                "bottom": false
             },
             "infoStrip": false,
             "buttons": false
@@ -94,16 +96,12 @@ Rectangle {
     function snapshotNow(): var {
         const s = gameState;
         const l = lichessOf(s);
-        const clocks = l ? l.clocks : {
-            "opponent": "",
-            "own": ""
-        };
         const asked = askingOf(l, confirm);
         const offer = l !== null && l.opponentOffersDraw === true && !asked && l.canDone !== true;
         const notice = offer ? l.info : (s && s.notice ? s.notice : "");
         const info = asked ? (confirm === "resign" ? Texts.gameResignQuestion : Texts.gameAbortQuestion) : (l ? l.info : "");
         const keys = l ? [l.canAbort, l.canResign, l.canOfferDraw, l.opponentOffersDraw, l.canDone, l.signInAgain, asked, s.board, s.boardAvailable] : [];
-        return Board.gameSnapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", Board.marks(s ? s.lastMove : null, s ? s.check : null), s && s.status ? s.status : "", notice, l ? l.opponent : "", l ? l.own : "", clocks, l ? l.running : null, info, keys.join(":"));
+        return Board.gameSnapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", Board.marks(s ? s.lastMove : null, s ? s.check : null), s && s.status ? s.status : "", notice, s && s.players ? s.players : null, info, keys.join(":"));
     }
 
     function markDirty(): void {

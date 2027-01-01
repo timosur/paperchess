@@ -261,7 +261,10 @@ TestCase {
         compare(screen.dirty.moveRows, []);
         compare(screen.dirty.buttons, false);
         compare(screen.dirty.bar, false);
-        compare(screen.dirty.opponent, false);
+        compare(screen.dirty.bars, {
+                "top": false,
+                "bottom": false
+            });
     }
 
     function test_the_end_of_a_run_redraws_the_button_and_the_move_list_not_the_board() {
