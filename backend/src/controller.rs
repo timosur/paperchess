@@ -1633,63 +1633,46 @@ impl Controller {
             }
             return;
         }
-        let parent = self.parent_of(self.screen);
+        // The tree lives in `parent_of` alone: the exit handler runs, then the parent is taken
+        // from the one table (menu-navigation, review N4). Seek, game and export set the screen
+        // themselves (or refuse, leaving the screen as it is).
+        let Some(parent) = self.parent_of(self.screen) else {
+            return;
+        };
         match self.screen {
-            Screen::Play | Screen::Practice | Screen::Games | Screen::Menu => {
-                self.screen = Screen::Menu;
-            }
-            Screen::Setup => {
-                self.setup_lichess = false;
-                self.screen = Screen::Play;
-            }
-            Screen::Offline => {
-                self.screen = Screen::Play;
-            }
-            Screen::Recent => {
-                self.screen = Screen::Games;
-            }
-            Screen::Review => {
-                self.leave_review();
-                self.screen = Screen::Recent;
-            }
+            Screen::Setup => self.setup_lichess = false,
+            Screen::Review => self.leave_review(),
             Screen::Marks => {
                 if let Some(r) = self.review.as_mut() {
                     r.an.close_marks();
                 }
-                self.screen = Screen::Review;
             }
-            Screen::Openings => {
-                self.screen = Screen::Practice;
-            }
-            Screen::Opening => {
-                self.catalogue.show_list();
-                self.screen = Screen::Openings;
-            }
-            Screen::Puzzles => {
-                self.screen = Screen::Practice;
-            }
+            Screen::Opening => self.catalogue.show_list(),
             Screen::LocalPuzzle => {
                 self.puzzles.leave();
-                self.screen = Screen::Puzzles;
                 self.puzzle_board_leave();
             }
             Screen::SignIn => {
                 self.sign_in_cancel();
-                if self.screen == Screen::SignIn {
-                    self.screen = parent.expect("sign-in has a parent");
+                if self.screen != Screen::SignIn {
+                    return;
                 }
             }
             Screen::Seek => {
                 self.leave_seek();
+                return;
             }
             Screen::Game => {
                 self.play_done();
+                return;
             }
-            Screen::Export => self.export_back(),
+            Screen::Export => {
+                self.export_back();
+                return;
+            }
+            _ => {}
         }
-        if let Some(parent) = parent {
-            debug_assert_eq!(self.screen, parent);
-        }
+        self.screen = parent;
     }
 
     /// `lichess` on `New game`: the Lichess choice is made. Nothing is sent while signed out;
