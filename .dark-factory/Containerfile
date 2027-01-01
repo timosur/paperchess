@@ -3,7 +3,8 @@
 # Dark Factory sandbox image of this repository, built by Dark Factory ("Build from repository").
 # Rust with the tablet targets (armv7 for the reMarkable 1 and 2, aarch64 for the Paper Pro, Paper Pro
 # Move and Paper Pure) and their cross compilers, Qt's tools to compile, lint and test
-# QML, Stockfish for engine tests, and OpenSpec. Runs are amd64-only.
+# QML, Stockfish for engine tests, and OpenSpec. python3, meson and ninja build lc0 for the
+# maia-opponent change. Runs are amd64-only.
 FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node
 
 FROM ghcr.io/prskr/dark-factory/claude-project@sha256:a30a807e4786a4cc12ded532879d9de9d0ba07d87381588cae011a71786da646
@@ -16,6 +17,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential g++-arm-linux-gnueabihf g++-aarch64-linux-gnu \
         qt6-base-dev-tools qt6-declarative-dev-tools qml6-module-qtquick qml6-module-qttest \
+        python3 meson ninja-build \
         stockfish \
     && rm -rf /var/lib/apt/lists/* \
     && npm install --global @fission-ai/openspec@2.4.1 \

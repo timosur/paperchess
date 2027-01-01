@@ -2,7 +2,7 @@
 
 ## 1. Build tooling (first: the image must be rebuilt before section 2)
 
-- [ ] 1.1 Add `python3 meson ninja-build` to the `apt-get install` list of `.dark-factory/Containerfile` and verify the image build file parses (`docker build` dry run or the project's image check). Note in the PR: the board member must rebuild the sandbox image before tasks 2.1–2.3 can run.
+- [x] 1.1 Add `python3 meson ninja-build` to the `apt-get install` list of `.dark-factory/Containerfile` and verify the image build file parses (`docker build` dry run or the project's image check). Note in the PR: the board member must rebuild the sandbox image before tasks 2.1–2.3 can run. (Containerfile edit done; the image rebuild itself is the board member's.)
 
 ## 2. Build and packaging
 
