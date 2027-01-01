@@ -338,6 +338,7 @@ Rectangle {
         id: stepButtons
 
         objectName: "stepButtons"
+        spacing: 12
         visible: screen.view !== null && !screen.mistakesMode
         // An archived game has six to eight buttons that share the 1356 px row (eight when
         // `Mistakes`, `Analyse` and `Export` are all there); the look at the running game has
@@ -454,6 +455,7 @@ Rectangle {
         id: marksButtons
 
         objectName: "marksButtons"
+        spacing: 12
         visible: screen.mistakesMode
         x: 24
         y: screen.buttonRowTop
@@ -462,7 +464,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "marks-list"
-            width: marksButtons.width / 6
+            width: (marksButtons.width - 60) / 6
             height: marksButtons.height
             label: Texts.marksList
             onClicked: screen.send({
@@ -472,7 +474,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "marks-previous"
-            width: marksButtons.width / 6
+            width: (marksButtons.width - 60) / 6
             height: marksButtons.height
             label: Texts.marksPrevious
             active: screen.markIndex > 0
@@ -484,7 +486,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "marks-next"
-            width: marksButtons.width / 6
+            width: (marksButtons.width - 60) / 6
             height: marksButtons.height
             label: Texts.marksNext
             active: screen.markIndex >= 0 && screen.markIndex < screen.markCount - 1
@@ -496,7 +498,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "marks-back"
-            width: marksButtons.width / 6
+            width: (marksButtons.width - 60) / 6
             height: marksButtons.height
             label: Texts.stepBack
             icon: "previous.png"
@@ -509,7 +511,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "marks-forward"
-            width: marksButtons.width / 6
+            width: (marksButtons.width - 60) / 6
             height: marksButtons.height
             label: Texts.stepForward
             icon: "next.png"
@@ -522,7 +524,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "marks-flip"
-            width: marksButtons.width / 6
+            width: (marksButtons.width - 60) / 6
             height: marksButtons.height
             label: Texts.buttonFlip
             onClicked: screen.send({

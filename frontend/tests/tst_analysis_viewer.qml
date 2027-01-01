@@ -207,7 +207,7 @@ TestCase {
             if (!b.visible)
                 continue;
             compare(row.x + b.x, right, b.objectName);
-            right += b.width;
+            right += b.width + row.spacing;
             verify(b.width >= 120, b.objectName);
             verify(!b.children.find(c => c.hasOwnProperty("truncated")).truncated, b.objectName + " is cut off");
         }
@@ -338,6 +338,9 @@ TestCase {
         verify(!button(screen, "stepButtons").visible);
         const row = button(screen, "marksButtons");
         verify(row.visible);
+        compare(row.spacing, 12);
+        for (const b of row.children)
+            compare(b.width, (row.width - 60) / 6, b.objectName);
         compare(labels(row), ["List", "Previous", "Next", "Previous", "Next", "Flip board"]);
         const wanted = [["marks-list", {
                     "cmd": "marksList"
@@ -437,7 +440,7 @@ TestCase {
         for (const b of row.children) {
             verify(b.width >= 120 && b.height >= 100, b.objectName);
             compare(row.x + b.x, right, b.objectName + " touches the one before, no overlap");
-            right += b.width;
+            right += b.width + row.spacing;
             const text = b.children.find(c => c.hasOwnProperty("truncated"));
             verify(!text.truncated, b.objectName + " is cut off");
         }
@@ -468,7 +471,7 @@ TestCase {
                 verify(b.width >= 159 && b.width <= 261, b.objectName);
                 compare(b.height, 152, b.objectName);
                 compare(row.x + b.x, right, b.objectName);
-                right += b.width;
+                right += b.width + row.spacing;
                 const text = b.children.find(c => c.hasOwnProperty("truncated"));
                 verify(!text.truncated, b.objectName + " is cut off");
                 n++;

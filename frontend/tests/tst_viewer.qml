@@ -109,7 +109,12 @@ TestCase {
         verify(!H.find(screen, "buttons").visible);
         const row = H.find(screen, "stepButtons");
         verify(row.visible);
+        compare(row.spacing, 12);
         compare(labels(row), ["Start", "Previous", "Next", "End", "Flip board"]);
+        // The last button ends at the row's right edge (1356 px with 12 px gaps).
+        const vis = row.children.filter(c => c.visible);
+        const last = vis[vis.length - 1];
+        compare(Math.round(last.mapToItem(screen, 0, 0).x + last.width), 24 + 1356);
         compare(H.find(screen, "statusLine").text, "Looking at move 5 of 6");
         const pairs = [["start", {
                         "cmd": "look",
@@ -295,9 +300,9 @@ TestCase {
                 verify(b.width >= 120 && b.height >= 100, b.objectName);
                 const text = b.children.find(c => c.hasOwnProperty("truncated"));
                 verify(!text.truncated, b.objectName + " is cut off");
-                total += b.width;
+                total += b.width + row.spacing;
             }
-            verify(total <= row.width + 0.5);
+            verify(total - row.spacing <= row.width + 0.5, "the buttons and gaps fill the row");
             if (state.view)
                 verify(H.find(screen, "step-end").width >= 200);
         }
