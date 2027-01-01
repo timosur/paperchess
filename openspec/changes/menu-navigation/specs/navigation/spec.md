@@ -6,7 +6,7 @@ Every screen except the home screen SHALL show one Back button at x 24, y 1722, 
 
 #### Scenario: The same place on every screen
 
-- **WHEN** each of the screens Play, Practice, Games, the game, Recent games, the viewer, the marked moves, Export, the openings list, an opening, the puzzle choices, a puzzle, the Lichess menu, sign-in, seek and the Lichess game (over) is rendered at 1404×1872
+- **WHEN** each of the screens Play, New game, Practice, Games, the game, Recent games, the viewer, the marked moves, Export, the openings list, an opening, the puzzle choices, a puzzle, sign-in, seek and the Lichess game (over) is rendered at 1404×1872
 - **THEN** the Back button is at x 24, y 1722 with width 200 and height 150, reads `Back`, shows the icon `back`, and nothing else overlaps its rectangle
 
 #### Scenario: The home screen has no Back
@@ -83,15 +83,15 @@ The backend SHALL keep one table that names the parent of every screen, and Back
 - **WHEN** the user taps `Back` in a puzzle
 - **THEN** the puzzle choices are shown with the same choices, the first attempt at the puzzle keeps its mark, and the saved game is unchanged
 
-#### Scenario: Back from the Lichess menu returns to Play
+#### Scenario: Back from New game returns to Play
 
-- **WHEN** the user taps `Back` on the Lichess menu
-- **THEN** Play is shown
+- **WHEN** the user taps `Back` on the New game screen, with Stockfish or with Lichess chosen
+- **THEN** Play is shown, and nothing was sent to the network
 
-#### Scenario: Back from seek returns to the Lichess menu
+#### Scenario: Back from seek returns to New game
 
 - **WHEN** the user taps `Back` on the seek screen before any request was sent
-- **THEN** the Lichess menu is shown, and nothing was sent to Lichess
+- **THEN** New game is shown with `Lichess` chosen, and nothing was sent to Lichess
 
 #### Scenario: Back from the game against Stockfish with the engine busy
 
@@ -132,10 +132,10 @@ Export and sign-in SHALL remember the screen they were opened from, and Back SHA
 - **WHEN** the user taps `Export` in a puzzle and then `Back`
 - **THEN** the same puzzle is shown as it was, and its mark is unchanged
 
-#### Scenario: Back from sign-in opened on the Lichess menu
+#### Scenario: Back from sign-in opened on New game
 
-- **WHEN** the user taps `Sign in to Lichess`, then `Back`
-- **THEN** the Lichess menu is shown, the listener is closed, and nothing was stored
+- **WHEN** the user taps `Sign in to Lichess` on New game, then `Back`
+- **THEN** New game is shown with `Lichess` chosen, the listener is closed, and nothing was stored
 
 #### Scenario: Back from sign-in opened on the seek screen
 
@@ -149,7 +149,7 @@ Export and sign-in SHALL remember the screen they were opened from, and Back SHA
 
 ### Requirement: A running Lichess game cannot be left with Back
 
-While a Lichess seek request is open, or a game is open whose lock has not ended, Back SHALL be drawn in its place and inactive, and the backend SHALL ignore `back`. When the game is over, cannot be played by the app, or its lock has ended, Back SHALL be active and lead to the Lichess menu; the button `Done` SHALL NOT exist. The local engine SHALL NOT run from the moment a seek is entered until the game is left.
+While a Lichess seek request is open, or a game is open whose lock has not ended, Back SHALL be drawn in its place and inactive, and the backend SHALL ignore `back`. When the game is over, cannot be played by the app, or its lock has ended, Back SHALL be active and lead to New game with `Lichess` chosen; the button `Done` SHALL NOT exist. The local engine SHALL NOT run from the moment a seek is entered until the game is left.
 
 #### Scenario: Back is inactive in a running game
 
@@ -164,16 +164,16 @@ While a Lichess seek request is open, or a game is open whose lock has not ended
 #### Scenario: Back after the game
 
 - **WHEN** the game ends by checkmate, resignation, time or a draw and the user taps `Back`
-- **THEN** the Lichess menu is shown, the lock is dropped and the engine stays off until Play is left
+- **THEN** New game is shown with `Lichess` chosen, the lock is dropped and the engine stays off until Play is left
 
 #### Scenario: A game the app cannot play
 
 - **WHEN** the game uses a variant the app does not play
-- **THEN** Back is active and leads to the Lichess menu, and the game stays on Lichess
+- **THEN** Back is active and leads to New game, and the game stays on Lichess
 
 #### Scenario: Back and the engine
 
-- **WHEN** the user plays a Lichess game, taps `Back` after it ended and then `Back` on the Lichess menu and on Play
+- **WHEN** the user plays a Lichess game, taps `Back` after it ended and then `Back` on New game and on Play
 - **THEN** no engine process existed from the seek until Play was shown, and the offline game's pending reply is then asked for
 
 #### Scenario: Only Back's own rectangle is redrawn

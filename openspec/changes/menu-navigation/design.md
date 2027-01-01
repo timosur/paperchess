@@ -25,6 +25,7 @@ Constraints from `AGENTS.md` that this change keeps: a saved game is never lost;
 |---|---|---|---|---|---|
 | 1 | Home (`menu`) | app start; every Back chain | nothing (AppLoad closes the app) | — | no Back button |
 | 2 | Play (`play`, new) | Home | — | — | Home |
+| 2a | New game (`setup`, new; the command `newGame` that starts a game is unchanged): the choice Stockfish or Lichess | `New game` on Play | — | — | Play |
 | 3 | Practice (`practice`, new) | Home | — | — | Home |
 | 4 | Games (`games`, new) | Home | — | — | Home |
 | 5 | Game against Stockfish (`offline`) | `Continue`, `Look at the last game`, `Start`, `Rematch` (all on Play after this change) | `Menu` in the button row, width 1404 / 5–7 × 150, left; command `menu` | menu | Play |
@@ -40,12 +41,12 @@ Constraints from `AGENTS.md` that this change keeps: a saved game is never lost;
 | 11 | Opening detail (`opening`) | a row of screen 10 | `Back to list`, 24, 1722, 600 × 150; command `openings` | screen 10 | Openings list |
 | 12 | Puzzle choices (`puzzles`) | `Puzzles` on the menu | `Back`, 48, 1700, 500 × 100; command `menu` | menu | Practice |
 | 13 | Puzzle (`localPuzzle`) | `Start` on screen 12, `Next` | `Back`, 880, 1730, 240 × 100; command `puzzleBack` | screen 12 | Puzzle choices |
-| 14 | Lichess menu (`lichessMenu`) | `Play on Lichess` | `Back to menu`, 24, y 530 (signed out) or 730 (signed in), 1356 × 160; command `lichessBack` | menu | Play |
-| 15 | Sign in (`signIn`) | `Sign in to Lichess` (screen 14), `Sign in again` (screen 16 or a running game) | `Cancel`, 24, 1722, 600 × 150, inactive while the token is exchanged; command `signInCancel` | screen 14, screen 16, or the running game | the same three; inactive while the token is exchanged |
-| 16 | Seek, choosing (`seek`) | `Play a game` (screen 14) | `Back`, 24, 1722, 600 × 150, only where no request was sent (`info.back`); command `seekBack` | screen 14 | Lichess menu |
+| 14 | Lichess menu (`lichessMenu`; gone after this change: its sign-in, `Play a game` and `Sign out` move into the Lichess choice of the New game screen, screen 2a) | `Play on Lichess` on the menu | `Back to menu`, 24, y 530 (signed out) or 730 (signed in), 1356 × 160; command `lichessBack` | menu | New game (2a) |
+| 15 | Sign in (`signIn`) | `Sign in to Lichess` (screen 2a), `Sign in again` (screen 2a, screen 16 or a running game) | `Cancel`, 24, 1722, 600 × 150, inactive while the token is exchanged; command `signInCancel` | the Lichess menu, screen 16, or the running game | New game (2a), screen 16, or the running game; inactive while the token is exchanged |
+| 16 | Seek, choosing (`seek`) | `Find a game` (screen 2a; `Play a game` on the old Lichess menu) | `Back`, 24, 1722, 600 × 150, only where no request was sent (`info.back`); command `seekBack` | screen 14 | New game (2a) |
 | 16a | Seek, waiting | a seek request is open | `Cancel seek`, 24, 600, 1356 × 150; command `seekCancel` (an action, not navigation) | the choices of screen 16 | `Cancel seek` stays; Back is inactive |
 | 17 | Lichess game, running (`game`) | a match from screen 16, or a resume at start | none on purpose: `Resign`, `Abort`, `Offer draw` end the game; `lichess-play` decision 10 blocks leaving | — | Back inactive |
-| 17a | Lichess game, over or not playable or lock ended | the game ends | `Done`, 24, 1722, 1356 × 150; command `done` | screen 14 | Lichess menu |
+| 17a | Lichess game, over or not playable or lock ended | the game ends | `Done`, 24, 1722, 1356 × 150; command `done` | screen 14 | New game (2a) |
 | 17b | … `Resign` / `Abort` question in place | `Resign`, `Abort` | `No`, 708, 1722, 672 × 150 (a choice, not navigation) | screen 17 | unchanged |
 
 Other exits that are not navigation and stay: `Cancel` in the two dialogs of offline play, `Cancel` in the unsaved-game dialog (`keepFailed`), `Cancel seek`, `No` in the Lichess question, `Stop` of an analysis.
@@ -62,33 +63,60 @@ The home screen has three group buttons and nothing else that moves:
 y   60– 160  notice line (the save, the archive and the board notices of today, same texts), 100 px
 y  200– 500  Play      1260 × 300 at x 72: icon left, `Play` 56 px, one line below (32 px):
                         the saved game as `Continue` gives it today (`Stockfish · 1800 · You play White · Move 14`),
-                        the result of a finished game, or `New game or Lichess`
+                        the result of a finished game, or `New game`
 y  540– 840  Practice  1260 × 300: `Practice`, and the puzzle progress line (`312 puzzles · 41 solved`, or `Not tried yet`)
 y  880–1180  Games     1260 × 300: `Games`, and `18 games` (`Recent games could not be read.` when that is so)
 y 1180–1872  free: room for a fourth group; no Back button on this screen
 ```
 
-**Play** (the current menu without `Recent games`, `Export`, `Openings`, `Puzzles`; nothing else moves):
+**Play** (`Continue`, `New game` and the board choice; the rest of today's menu moved to `New game`):
 
 ```text
 y   60– 160  notice line (board and keep-failed notices)
 y  190– 390  Continue / Look at the last game, 1260 × 200; the slot stays empty when there is no game
-y  410– 520  Play on Lichess, 1260 × 110 (the slot of `Recent games`)
-y  570– 620  `Play on`
-y  630– 770  Screen | Chessnut Air, 620 × 140 each (Chessnut Air only where the USB role file exists)
-y  780– 830  `New game against Stockfish`;  y 890 label;  y 950 White | Black | Random, 406 × 140
-y 1120–1260  six strengths, 200 × 140;  y 1266 the Elo note;  y 1300–1460 Start, 1260 × 160
-y 1460–1722  free
+y  410– 610  New game, 1260 × 200: `New game` and the line `Stockfish or Lichess`
+y  660– 710  `Play on`
+y  720– 860  Screen | Chessnut Air, 620 × 140 each (Chessnut Air only where the USB role file exists)
+y  860–1722  free (room for more)
 y 1722–1872  Back slot (x 24, 200 × 150)
 ```
 
+**New game** (`newGame`): **Lichess belongs inside `New game`; there is no `Play on Lichess` on the home screen or on Play.** The screen has one choice, the opponent, and a panel under it:
+
+```text
+y   60– 160  notice line
+y  190– 330  opponent: Stockfish | Lichess, 620 × 140 at x 72 and x 712, the chosen one white on black
+y  370– 1030 the panel of the chosen opponent (same area for both, so nothing moves when the choice changes):
+
+  Stockfish panel                                      Lichess panel
+  y 370 `Colour`;  y 430–570 White|Black|Random        y 370–470 the account line: `Signed in as <name>`,
+  y 600 `Strength`; y 660–800 six strengths, 200×140       `Not signed in. Needs Wi-Fi.` or `Your sign-in has expired.`
+  y 810 the Elo note                                   y 490–650 the one action, 1260 × 160: `Sign in to Lichess`,
+  y 870–1030 Start, 1260 × 160                             `Sign in again` or `Find a game`
+                                                       y 670–770 a note: `Nothing is sent until you sign in.`
+                                                           (signed out) or the reason `Find a game` is inactive
+                                                       y 790–910 `Sign out`, 1260 × 120 (inactive unless signed in
+                                                           and no seek or game is open; the rule of `lichess-play`)
+y 1722–1872  Back slot
+```
+
+How the two show up and what they do:
+
+- **Stockfish** is chosen when the screen opens (and `Colour` and `Strength` are preselected as today). `Start` begins the game and shows the game screen; with a game in progress the dialog `Start a new game?` asks first, as today. Nothing here touches the network.
+- **Lichess** is always visible and tappable, signed in or not, online or not. **Choosing it sends nothing to the network** and changes no file: the panel only shows what the tablet already knows (the stored sign-in and name). The app therefore stays fully offline until the user taps `Sign in to Lichess` (which starts the sign-in of `lichess-auth`, Wi-Fi only) or, when signed in, `Find a game` (the seek screen of `lichess-seek`). Signed in: `Find a game` opens the seek screen as `lichess-play` built it. Signed out: `Find a game` is not shown and `Sign in to Lichess` is in its slot. Expired: `Sign in again`. When the tablet is offline, `Sign in to Lichess` opens the sign-in screen, which says so with its existing error text and `Try again`; the user is never blocked from the rest of the app. The panel says `Needs Wi-Fi.` in the account line while signed out, so the user knows before tapping. (The tablet cannot know whether Wi-Fi is on without trying, and trying would send something; so the note is a fixed text, not a test.)
+- **The name** `Signed in as <name>` is the one `lichess-auth` stores. Fetching a name that is not yet known is the request `lichess-play` already makes when its menu opens; here it is made when the user chooses Lichess while signed in, never before, so an app that was never signed in stays silent.
+- **`Sign out` and the account** live only in this panel. The old Lichess menu is removed (screen 14). `Sign out` keeps its rule: inactive while a seek or a game is open (those screens do not show New game anyway). It shows no question, as today.
+- **A running Lichess game is continued where it is today**: at the start of the app a running game is resumed straight into the game screen (`lichess-play` decision 9), and Back there is inactive, so the user cannot be in Play or New game while a game runs. `Continue` on Play therefore stays the offline game. If the board member chooses to allow leaving a running game (Open question 5, option a), `Continue` would name it (`Lichess · <opponent> · Your move`) and `New game` would be inactive until it ends (Open question 8).
+- The engine rule is unchanged: choosing Lichess on this screen does **not** stop the engine; entering the seek screen does (`lichess-play` decision 10).
+
+
 **Practice**: `Puzzles` (1260 × 200 at y 190, with its progress or its `Puzzles are not available while a Lichess game is open.` line) and `Openings` (1260 × 200 at y 410). **Games**: `Recent games` (y 190, 1260 × 200, with the count line) and `Export` (y 410, 1260 × 200; inactive when there is no game to export, as `Export` is hidden today, so the slot does not move).
 
-Why sub-screens and not sections: the new-game choices (colour, six strengths, Elo note, Start) need 760 px of the 1872 and the screen is full with them; sections would keep today's crowding, and a collapsed section needs a tap to open and a redraw of everything below it. Sub-screens cost one tap more and one more full-screen refresh, which every change of screen already has. The saved game is named on the home screen, so the user sees it without the extra tap. Slots are fixed: a button that cannot be used (no game, no USB role file, no Lichess) is drawn inactive or its slot stays empty, as in the menu today (`start-menu`: "no part moves between the two").
+Why sub-screens and not sections: the new-game choices (colour, six strengths, Elo note, Start) need 660 px of the 1872 and the screen is full with them; sections would keep today's crowding, and a collapsed section needs a tap to open and a redraw of everything below it. Sub-screens cost one tap more and one more full-screen refresh, which every change of screen already has. The saved game is named on the home screen, so the user sees it without the extra tap. Slots are fixed: a button that cannot be used (no game, no USB role file, not signed in) is drawn inactive or its slot stays empty, as in the menu today (`start-menu`: "no part moves between the two").
 
-Every button is at least 1260 × 110 (Play screen) and every group button 300 px high; the touch rule (≥ 120 × 100) holds.
+Every button on Play, Practice and Games is at least 1260 × 200 (board choice 620 × 140) and every group button 300 px high; the touch rule (≥ 120 × 100) holds.
 
-The word "the menu" in the main `start-menu` spec means the home screen, except for `Continue`, `Screen` / `Chessnut Air`, the new-game choices and `Start`, which are on Play. The delta says so in one requirement instead of rewriting every scenario.
+The word "the menu" in the main `start-menu` spec means the home screen, except for `Continue`, `Screen` / `Chessnut Air`, which are on Play, and the new-game choices, `Start` and everything about Lichess, which are on New game. The delta says so in one requirement instead of rewriting every scenario.
 
 ### 2. One Back button
 
@@ -122,12 +150,13 @@ The narrowest result, 132 px, meets the 120 px rule. The screens' own tests chec
 
 **Decision: each screen has one named parent, in one function `Controller::parent_of(screen) -> Option<Screen>`; two screens look their parent up from where they were opened.** Not a history stack.
 
-Why: (a) the tree is shallow (Home > Play > Lichess menu > Seek > Game is the deepest, five screens) and every screen has one natural parent; (b) a stack grows with loops (viewer → export → back → export …) and has to be kept consistent with screens the backend itself closes (a game ends, a token expires, the lock ends, the app restarts); a parent table cannot drift; (c) after a restart the app shows the home screen or the resumed Lichess game, so there is no stack to restore; (d) the table is testable as data: every screen's chain ends in Home within 6 steps, without a loop.
+Why: (a) the tree is shallow (Home > Play > New game > Seek > Game is the deepest, five screens) and every screen has one natural parent; (b) a stack grows with loops (viewer → export → back → export …) and has to be kept consistent with screens the backend itself closes (a game ends, a token expires, the lock ends, the app restarts); a parent table cannot drift; (c) after a restart the app shows the home screen or the resumed Lichess game, so there is no stack to restore; (d) the table is testable as data: every screen's chain ends in Home within 6 steps, without a loop.
 
 | Screen | Parent |
 |---|---|
 | Home | none |
 | Play, Practice, Games | Home |
+| New game | Play |
 | Game against Stockfish | Play |
 | Recent games | Games |
 | Archive viewer | Recent games |
@@ -136,11 +165,10 @@ Why: (a) the tree is shallow (Home > Play > Lichess menu > Seek > Game is the de
 | Opening detail | Openings list |
 | Puzzle choices | Practice |
 | Puzzle | Puzzle choices |
-| Lichess menu | Play |
-| Seek | Lichess menu |
-| Lichess game | Lichess menu (only once over) |
+| Seek | New game |
+| Lichess game | New game (only once over) |
 | Export | `export.from`: Games, the game, the viewer or the puzzle; Games if unknown |
-| Sign in | the screen it was opened from: Lichess menu, Seek, or the resumed Lichess game |
+| Sign in | the screen it was opened from: New game, Seek, or the resumed Lichess game |
 
 **The game's parent is always Play**, not Home: `Continue`, `Look at the last game`, `Start` and `Rematch` are all on Play, and there is no other way into the game. That is why Open question 2 recommends no `Continue` on Home. Going from the game through `Export` and back returns to the game (`export.from`), as today.
 
@@ -159,9 +187,9 @@ Why: (a) the tree is shallow (Home > Play > Lichess menu > Seek > Game is the de
 
 **Export.** Opened from Games, the game, the game-over panel, the viewer or a puzzle. Back returns to that screen exactly as it was (the game, the viewer's ply and the puzzle are untouched, as `export_back` does today). An export that is running when Back is tapped: the export is a short local file write, as today, and is finished before the next command is read (no change).
 
-**Lichess: a running game.** Back is drawn in its place and inactive while a seek request or a game is open and its lock has not ended; the backend also ignores `back` then (tested). Reasons: `lichess-play` decision 10 blocks leaving so that the offline game cannot be used as an engine next to an open game and so that nobody leaves by accident; a user who leaves a game on Lichess loses on time. The ways out are in the screen and named: `Resign`, `Abort`, `Offer draw`, `Cancel seek`. When the game is over, cannot be played by the app (`Unsupported`) or its lock has ended, Back becomes active and leads to the Lichess menu; `Done` goes because Back does the same (`play_done`). Open question 5 offers the alternatives.
+**Lichess: a running game.** Back is drawn in its place and inactive while a seek request or a game is open and its lock has not ended; the backend also ignores `back` then (tested). Reasons: `lichess-play` decision 10 blocks leaving so that the offline game cannot be used as an engine next to an open game and so that nobody leaves by accident; a user who leaves a game on Lichess loses on time. The ways out are in the screen and named: `Resign`, `Abort`, `Offer draw`, `Cancel seek`. When the game is over, cannot be played by the app (`Unsupported`) or its lock has ended, Back becomes active and leads to New game, with Lichess chosen; `Done` goes because Back does the same (`play_done`). Open question 5 offers the alternatives.
 
-**Seek.** Choosing (no request sent): Back → Lichess menu. Waiting for a match: `Cancel seek` is an action with its own label and stays; Back is inactive.
+**Seek.** Choosing (no request sent): Back → New game, with Lichess still chosen. Waiting for a match: `Cancel seek` is an action with its own label and stays; Back is inactive.
 
 **Sign in.** Back is `Cancel` under its new name: it closes the listener and returns to where sign-in was opened from; inactive while the token is exchanged; `Try again` stays.
 
@@ -175,7 +203,7 @@ The frontend sends `{ "cmd": "back" }` from the Back button and from nowhere els
 2. if a mode is open (decision 3) → leave the mode;
 3. else call the existing handler of the screen (`leave_seek`, `sign_in_cancel`, `export_back`, `puzzle_back`, `play_done`, `leave_review`, `marks` close …), then set the screen to `parent_of(screen)`.
 
-The handlers stay as functions and keep their own tests; the wire commands `menu`, `recent` (as an exit), `marksClose`, `exportBack`, `puzzleBack`, `lichessBack`, `seekBack`, `signInCancel`, `done` and `look {to: close}` are removed from the protocol, so no screen can have its own exit. `marksClose` is also sent from `Mistakes` closing in the viewer; that is `back` there. `recent`, `openings`, `lichess`, `puzzles`, `signIn`, `play`, `exportOpen` and `look {to: back}` remain as commands that go **down** the tree. The per-screen command gates in `controller.rs` (line 579–660) each add `back`.
+The handlers stay as functions and keep their own tests; the wire commands `menu`, `recent` (as an exit), `marksClose`, `exportBack`, `puzzleBack`, `lichessBack`, `seekBack`, `signInCancel`, `done` and `look {to: close}` are removed from the protocol, so no screen can have its own exit. `marksClose` is also sent from `Mistakes` closing in the viewer; that is `back` there. `recent`, `openings`, `setup` (Play → New game), `lichess` (choosing Lichess on New game), `puzzles`, `signIn`, `play`, `exportOpen` and `look {to: back}` remain as commands that go **down** the tree. The per-screen command gates in `controller.rs` (line 579–660) each add `back`.
 
 State message, one new field, always present:
 
@@ -223,15 +251,19 @@ This change modifies only `openspec/specs/` capabilities. The screens of `export
 | Change | What clashes | Resolution |
 |---|---|---|
 | `game-screen-players` | the game's button row (`Menu` is the first of four to six buttons of 330/265/216 px); `ScreenButton.icon`; `scripts/make-art.pl` | this change is built after it; the row becomes Back + the others (decision 2); `Menu` is replaced by Back here. If `game-screen-players` is built with `Menu` in its row, task 3.2 removes it. `back` is one more icon in `make-art.pl` |
-| `lichess-play` | its `Done`, its `Back`, `Back to menu` and the rule "Leaving is blocked" | the rule is kept; the exits are renamed; its delta specs name `Done` and `Back to menu`, so archiving it first is needed and task 1.1 re-reads them |
+| `lichess-play` | its Lichess menu (sign-in, `Play a game`, `Sign out`), `Done`, `Back`, `Back to menu` and the rule "Leaving is blocked" | the rule is kept; the exits are renamed; the Lichess menu goes and its three buttons move to the Lichess panel of New game (decision 1); its delta specs name `Done` and `Back to menu`, so archiving it first is needed and task 1.1 re-reads them |
 | `pdf-export` | `Export` on the menu and `exportBack` | `Export` moves to Games; the screen's `Back` becomes the shared one |
 | `rmfakecloud-upload` | the export screen's result area and a setup screen, if any | if it adds a screen, it gets a parent (Export) and Back; task 1.1 checks |
 
 None of those files is edited here.
 
+### 11. Games will hold Lichess games too
+
+A separate change, `lichess-game-archive`, will keep and analyse Lichess games locally. Nothing here may contradict it, so the Games group is written without a word about the opponent: `Recent games` is "the games the app keeps", its count line says `18 games`, `Export` exports "the game" of the screen, and the viewer, the marked moves and the analysis are reached and left the same way whatever the game was (Recent games → viewer → marks; Back rules unchanged). This change does not decide how such a row is named, whether Lichess games share the 50-game list, or whether `Analyse` works on them; those are `lichess-game-archive`'s. If it archives a Lichess game only after the game is over, the parent of the Lichess game (New game) is not affected: the user reaches the archived game through Games, not through the Lichess screens.
+
 ## Risks / Trade-offs
 
-- **One more tap to start a game** (`Play`, then `Start`). Mitigation: the home screen names the saved game, and the choices on Play are preselected, so a rematch is two taps.
+- **More taps to start a game** (`Play`, `New game`, `Start`; three instead of one). Mitigation: the home screen names the saved game, `Continue` is one tap less, the choices are preselected, and `Rematch` on the game-over panel is one tap.
 - **Bottom-left Back is far from the top of the screen**, where many apps put it. Mitigation: it is the same place on every screen (tested), five screens already use it; a manual check with the tablet in the hand (task 9.2) and Open question 4.
 - **An inactive Back in a Lichess game may look like a fault.** Mitigation: the status and the game's own buttons say how to end the game; a manual check (task 9.3). If it confuses, option (a) of Open question 5 is the next step.
 - **Removing wire commands** breaks any test or tool that uses them (`tst_*.qml`, `backend/tests`, QA scripts of earlier changes). Mitigation: task 3.4 lists them by `grep`; an old command is ignored with a line on stderr, never a panic.
