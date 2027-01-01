@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
-import ".."
 import "Helpers.js" as H
 
 TestCase {
@@ -22,7 +21,7 @@ TestCase {
     Component {
         id: screenComponent
 
-        GameScreen {}
+        GameScreenWithHeader {}
     }
 
     function makeScreen(state) {
@@ -82,10 +81,7 @@ TestCase {
         compare(screen.backend.commands[1], {
                 "cmd": "takeBack"
             });
-        mouseClick(H.find(screen, "button-menu"));
-        compare(screen.backend.commands[2], {
-                "cmd": "menu"
-            });
+        verify(H.find(screen, "button-menu") === null, "no Menu button on the game screen; Back in the header leaves");
     }
 
     // Spec scenario "Engine crashed"
@@ -212,25 +208,17 @@ TestCase {
         }
     }
 
-    // Spec scenario "New game choices": the game screen has no choices, and `Menu` opens them.
-    function test_new_game_choices_are_in_the_menu_not_on_the_game_screen() {
+    // Spec scenario "New game choices": the game screen has no choices; they are on New game.
+    function test_new_game_choices_are_on_new_game_not_on_the_game_screen() {
         const screen = makeScreen(H.state({}));
         compare(H.find(screen, "button-newGame"), null);
-        compare(H.find(screen, "newGameDialog"), null);
         compare(H.find(screen, "choice-white"), null);
-        const menu = H.find(screen, "button-menu");
-        compare(menu.label, "Menu");
-        mouseClick(menu);
-        compare(screen.backend.commands, [
-                {
-                    "cmd": "menu"
-                }
-            ]);
+        compare(H.find(screen, "button-menu"), null, "no Menu button; Back in the header leaves");
         const row = [];
         for (const b of H.find(screen, "buttons").children)
             if (b.visible)
                 row.push(b.label);
-        compare(row, ["Menu", "Moves", "Take back", "Resign", "Flip board", "Connect board"]);
+        compare(row, ["Moves", "Take back", "Resign", "Flip board", "Connect board"]);
     }
 
     function test_the_move_list_shows_the_moves_numbered() {
@@ -259,7 +247,7 @@ TestCase {
         verify(notice.visible);
         compare(notice.text, "The game could not be saved. Play continues.");
         // The notice has its own strip under the status.
-        compare(notice.y, status.y + status.height);
+        compare(notice.y, 96);
         compare(notice.height, 44);
         verify(notice.contentWidth <= notice.width);
         // Without a notice it goes away.
@@ -323,7 +311,7 @@ TestCase {
                 })
             }));
         compare(H.find(screen, "opponentLine"), null);
-        compare(H.find(screen, "statusLine").y, 0);
+        compare(H.find(screen, "statusLine").y, 6);
         compare(H.find(H.find(screen, "barTop"), "barName").text, "You");
         compare(H.find(H.find(screen, "barBottom"), "barName").text, "Stockfish");
         screen.backend.state = H.state({

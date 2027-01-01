@@ -39,23 +39,11 @@ Rectangle {
             backend.sendCommand(command);
     }
 
-    Text {
-        objectName: "seekStatus"
-        x: 24
-        y: 0
-        width: 1356
-        height: 130
-        verticalAlignment: Text.AlignVCenter
-        wrapMode: Text.WordWrap
-        elide: Text.ElideRight
-        font.pixelSize: 34
-        text: screen.info ? screen.info.status : ""
-    }
-
+    // The status line sits in the header (Main.qml); the title starts under it.
     Text {
         objectName: "seekTitle"
         x: 24
-        y: 130
+        y: 148
         width: 1356
         height: 100
         verticalAlignment: Text.AlignVCenter
@@ -67,7 +55,7 @@ Rectangle {
     Text {
         objectName: "seekLine"
         x: 24
-        y: 230
+        y: 248
         width: 1356
         height: 50
         verticalAlignment: Text.AlignVCenter
@@ -79,7 +67,7 @@ Rectangle {
         objectName: "seek-casual"
         visible: screen.choosing && !screen.signInAgain
         x: 24
-        y: 290
+        y: 308
         width: 672
         height: 120
         chosen: !screen.rated
@@ -91,7 +79,7 @@ Rectangle {
         objectName: "seek-rated"
         visible: screen.choosing && !screen.signInAgain
         x: 708
-        y: 290
+        y: 308
         width: 672
         height: 120
         chosen: screen.rated
@@ -111,7 +99,7 @@ Rectangle {
             objectName: "seek-control-" + index
             visible: screen.choosing && !screen.signInAgain
             x: 24
-            y: 450 + 170 * index
+            y: 468 + 170 * index
             width: 1356
             height: 150
             label: control.modelData.label
@@ -127,7 +115,7 @@ Rectangle {
         objectName: "seek-signin"
         visible: screen.signInAgain
         x: 24
-        y: 450
+        y: 468
         width: 1356
         height: 150
         label: Texts.lichessSignInAgain
@@ -140,7 +128,7 @@ Rectangle {
         objectName: "seekLooking"
         visible: screen.waiting
         x: 24
-        y: 330
+        y: 348
         width: 1356
         height: 100
         verticalAlignment: Text.AlignVCenter
@@ -152,7 +140,7 @@ Rectangle {
         objectName: "seekChosen"
         visible: screen.waiting
         x: 24
-        y: 440
+        y: 458
         width: 1356
         height: 80
         verticalAlignment: Text.AlignVCenter
@@ -164,26 +152,12 @@ Rectangle {
         objectName: "seek-cancel"
         visible: screen.waiting
         x: 24
-        y: 600
+        y: 618
         width: 1356
         height: 150
         label: Texts.seekCancel
         onClicked: screen.send({
                 "cmd": "seekCancel"
-            })
-    }
-
-    // Only where no seek request was sent: the backend says so with `back`.
-    ScreenButton {
-        objectName: "seek-back"
-        visible: screen.choosing && screen.info.back === true
-        x: 24
-        y: 1722
-        width: 600
-        height: 150
-        label: Texts.seekBack
-        onClicked: screen.send({
-                "cmd": "seekBack"
             })
     }
 }

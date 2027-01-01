@@ -200,3 +200,42 @@ icon('moves', sub {
         rect($cv, 19, $y, 50, $y + 7);
     }
 });
+
+# The icons of menu-navigation: back (an arrow to the left), previous and next (the step
+# buttons), and the three group buttons of the home screen.
+
+icon('back', sub {
+    my $cv = shift;
+    seg($cv, 14, 28, 46, 28, 6);                # the shaft
+    poly($cv, [ [ 6, 28 ], [ 30, 12 ], [ 30, 44 ] ]);
+});
+
+icon('previous', sub {
+    my $cv = shift;                              # a bar and a triangle to the left
+    rect($cv, 8, 10, 15, 46);
+    poly($cv, [ [ 48, 10 ], [ 48, 46 ], [ 24, 28 ] ]);
+});
+
+icon('next', sub {
+    my $cv = shift;
+    poly($cv, [ [ 8, 10 ], [ 8, 46 ], [ 32, 28 ] ]);
+    rect($cv, 41, 10, 48, 46);
+});
+
+icon('play', sub {
+    my $cv = shift;                              # a triangle to the right
+    poly($cv, [ [ 18, 10 ], [ 18, 46 ], [ 46, 28 ] ]);
+});
+
+icon('practice', sub {
+    my $cv = shift;                              # a target
+    ring($cv, 28, 28, 12, 18);
+    disc($cv, 28, 28, 5);
+});
+
+icon('games', sub {
+    my $cv = shift;                              # a pawn
+    disc($cv, 28, 15, 8);
+    seg($cv, 28, 23, 28, 40, 12);
+    rect($cv, 14, 40, 42, 48);
+});

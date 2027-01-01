@@ -168,6 +168,11 @@ impl Seek {
         self.sign_in_again
     }
 
+    /// The choices are shown: no seek request was sent (Back may leave then).
+    pub fn choosing(&self) -> bool {
+        matches!(self.step, Step::Choosing)
+    }
+
     fn pick(&self) -> Option<Pick> {
         match &self.step {
             Step::Opening(p)
@@ -276,7 +281,8 @@ impl Controller {
         }
         self.drop_lock();
         self.seek.status = None;
-        self.screen = Screen::LichessMenu;
+        self.screen = Screen::Setup;
+        self.setup_lichess = true;
         self.settle();
     }
 

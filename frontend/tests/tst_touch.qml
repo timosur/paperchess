@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
-import ".."
 import "Helpers.js" as H
 
 TestCase {
@@ -22,7 +21,7 @@ TestCase {
     Component {
         id: screenComponent
 
-        GameScreen {}
+        GameScreenWithHeader {}
     }
 
     readonly property string promotionFen: "8/P6k/8/8/8/8/8/K7 w - - 0 1"

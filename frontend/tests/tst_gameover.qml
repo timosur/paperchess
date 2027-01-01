@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
-import ".."
 import "Helpers.js" as H
 
 TestCase {
@@ -22,7 +21,7 @@ TestCase {
     Component {
         id: screenComponent
 
-        GameScreen {}
+        GameScreenWithHeader {}
     }
 
     readonly property string mate: "Checkmate — Stockfish wins."
@@ -71,22 +70,21 @@ TestCase {
         compare(H.find(screen, "statusLine").text, mate);
         compare(H.find(screen, "gameOverRematch").label, "Rematch");
         compare(H.find(screen, "gameOverLook").label, "Look at the board");
-        compare(H.find(screen, "gameOverMenu").label, "Menu");
     }
 
     // The buttons are at least 120×100 px, and the panel lies on the board only
     function test_buttons_are_large_and_the_panel_covers_the_board_only() {
         const screen = makeScreen(playing({}));
         screen.backend.state = over({});
-        for (const name of ["gameOverRematch", "gameOverLook", "gameOverMenu"]) {
+        for (const name of ["gameOverRematch", "gameOverLook", "gameOverExport"]) {
             const b = H.find(screen, name);
             verify(b.width >= 120 && b.height >= 100, name);
         }
         const p = panel(screen);
-        compare(p.y, 226);
-        compare(p.x, 54);
-        compare(p.width, 1296);
-        compare(p.height, 1296);
+        compare(p.y, 244);
+        compare(p.x, 62);
+        compare(p.width, 1280);
+        compare(p.height, 1280);
         // The bars stay visible and uncovered.
         compare(H.find(screen, "barTop").y + 96, p.y);
         compare(H.find(screen, "barBottom").y, p.y + p.height);
@@ -157,16 +155,15 @@ TestCase {
         verify(panel(screen).visible);
     }
 
-    function test_the_menu_button_of_the_panel_opens_the_menu() {
+    // Spec scenario "Back from the panel": the panel has no Menu any more; the header's Back
+    // button (tested in tst_navigation) leads to Play.
+    function test_the_panel_has_no_menu_button() {
         const screen = makeScreen(playing({}));
         screen.backend.state = over({});
-        tap(screen, "gameOverMenu");
-        verify(!panel(screen).visible);
-        compare(screen.backend.commands, [
-                {
-                    "cmd": "menu"
-                }
-            ]);
+        verify(panel(screen).visible);
+        compare(H.find(screen, "gameOverMenu"), null);
+        verify(H.find(screen, "gameOverRematch").visible);
+        verify(H.find(screen, "gameOverLook").visible);
     }
 
     // Spec scenario "The game ends while the menu is open"

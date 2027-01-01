@@ -130,9 +130,9 @@ TestCase {
         const win = makeWindow(data.w, data.h);
         const r = rectOf(win, "board");
         const scale = data.w / 1404;
-        fuzzyCompare(r.x, 54 * scale, 0.5);
-        fuzzyCompare(r.width, 1296 * scale, 0.5);
-        fuzzyCompare(r.height, 1296 * scale, 0.5);
+        fuzzyCompare(r.x, 62 * scale, 0.5);
+        fuzzyCompare(r.width, 1280 * scale, 0.5);
+        fuzzyCompare(r.height, 1280 * scale, 0.5);
         checkMove(win);
         // Windows made earlier still exist and overlap this one.
         checkEdgeTaps(data.w, data.h);
@@ -142,11 +142,11 @@ TestCase {
     function test_the_board_is_scaled_on_954x1696_with_the_band_left_over_empty() {
         const win = makeWindow(954, 1696);
         const r = rectOf(win, "board");
-        fuzzyCompare(r.x, 54 * 954 / 1404, 0.5);
-        fuzzyCompare(r.width, 1296 * 954 / 1404, 0.5);
-        fuzzyCompare(r.height, 1296 * 954 / 1404, 0.5);
+        fuzzyCompare(r.x, 62 * 954 / 1404, 0.5);
+        fuzzyCompare(r.width, 1280 * 954 / 1404, 0.5);
+        fuzzyCompare(r.height, 1280 * 954 / 1404, 0.5);
         // The content is 954×1271 and centred: the same band above and below it stays empty.
-        const content = rectOf(win, "statusLine");
+        const content = rectOf(win, "header");
         const bottom = rectOf(win, "buttons");
         const band = (1696 - 1872 * 954 / 1404) / 2;
         fuzzyCompare(content.y, band, 0.5);
@@ -176,8 +176,8 @@ TestCase {
         };
         compare(outsideItems(win.children[0].item, win, area, []), []);
         const fake = win.children[0].item.children[0];
-        tapSquare(win, "menu-start");
-        const sent = fake.children[0].sent.map(m => JSON.parse(m.contents)).filter(c => c.cmd === "newGame");
+        tapSquare(win, "home-play");
+        const sent = fake.children[0].sent.map(m => JSON.parse(m.contents)).filter(c => c.cmd === "openPlay");
         compare(sent.length, 1);
     }
 }

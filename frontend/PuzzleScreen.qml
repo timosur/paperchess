@@ -19,8 +19,9 @@ Rectangle {
     readonly property bool solved: puzzle !== null && puzzle.solved
     readonly property var hint: puzzle !== null ? puzzle.hint : null
 
-    readonly property int statusHeight: 130
-    readonly property int boardSize: 1404
+    readonly property int headerHeight: 148
+    readonly property int boardSize: 1384
+    readonly property int boardX: 10
     readonly property int rowHeight: 150
 
     // The areas marked for redraw by the last state message: the squares whose piece or mark
@@ -68,30 +69,12 @@ Rectangle {
     height: 1872
     color: "white"
 
-    Text {
-        objectName: "puzzleStatus"
-        x: 0
-        y: 0
-        width: screen.width
-        height: screen.statusHeight
-        leftPadding: 24
-        rightPadding: 24
-        wrapMode: Text.WordWrap
-        maximumLineCount: 2
-        elide: Text.ElideRight
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 48
-        minimumPixelSize: 30
-        fontSizeMode: Text.Fit
-        text: screen.gameState && screen.gameState.status ? screen.gameState.status : ""
-    }
-
     BoardView {
         id: board
 
         objectName: "puzzleBoard"
-        x: 0
-        y: screen.statusHeight
+        x: screen.boardX
+        y: screen.headerHeight
         width: screen.boardSize
         height: screen.boardSize
         fen: screen.gameState && screen.gameState.fen ? screen.gameState.fen : Board.START_FEN
@@ -117,7 +100,7 @@ Rectangle {
 
         objectName: "puzzleButtons"
         x: 0
-        y: screen.statusHeight + screen.boardSize
+        y: screen.headerHeight + screen.boardSize
         width: screen.width
         height: screen.rowHeight
 
@@ -169,7 +152,7 @@ Rectangle {
     Text {
         objectName: "puzzleInfo"
         x: 24
-        y: 1696
+        y: 1692
         width: 840
         height: 84
         wrapMode: Text.WordWrap
@@ -185,7 +168,7 @@ Rectangle {
     Text {
         objectName: "puzzleCounts"
         x: 24
-        y: 1784
+        y: 1780
         width: 840
         height: 60
         verticalAlignment: Text.AlignVCenter
@@ -198,24 +181,12 @@ Rectangle {
         objectName: "puzzle-export"
         visible: screen.gameState !== null && screen.gameState.exportAvailable === true
         x: 1140
-        y: 1730
+        y: 1722
         width: 240
         height: 100
         label: Texts.buttonExport
         onClicked: screen.send({
                 "cmd": "exportOpen"
-            })
-    }
-
-    ScreenButton {
-        objectName: "puzzle-back"
-        x: 880
-        y: 1730
-        width: 240
-        height: 100
-        label: Texts.puzzlesBack
-        onClicked: screen.send({
-                "cmd": "puzzleBack"
             })
     }
 

@@ -10,7 +10,6 @@ Item {
 
     signal rematch
     signal lookAtBoard
-    signal menu
     signal exportGame
 
     // The export is offered (not while a Lichess game is open).
@@ -74,14 +73,6 @@ Item {
                 height: 140
                 label: Texts.gameOverExport
                 onClicked: root.exportGame()
-            }
-
-            ScreenButton {
-                objectName: "gameOverMenu"
-                width: 220
-                height: 140
-                label: Texts.buttonMenu
-                onClicked: root.menu()
             }
         }
     }

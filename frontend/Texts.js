@@ -4,7 +4,7 @@
 // is not here: the backend sends it ready-made in the state message, and the frontend shows
 // it as it is.
 
-var buttonMenu = "Menu";
+var buttonBack = "Back";
 var buttonTakeBack = "Take back";
 var buttonResign = "Resign";
 var buttonFlip = "Flip board";
@@ -24,8 +24,17 @@ var cancel = "Cancel";
 var gameOverRematch = "Rematch";
 var gameOverLook = "Look at the board";
 
-// The menu (start-menu design decision 6).
+// The home screen and its groups (menu-navigation, design decision 1).
 var menuTitle = "Paperchess";
+var homePlay = "Play";
+var homePractice = "Practice";
+var homeGames = "Games";
+var newGameOrLichess = "New game or Lichess";
+var noGamesYet = "No games yet";
+var playTitle = "Play";
+var setupTitle = "New game";
+var practiceTitle = "Practice";
+var gamesTitle = "Games";
 var menuPlayOn = "Play on";
 var menuScreen = "Screen";
 var menuBoard = "Chessnut Air";
@@ -33,21 +42,24 @@ var menuBoardConnecting = "Connecting…";
 var menuBoardConnected = "Connected";
 var menuContinue = "Continue";
 var menuLookAtLastGame = "Look at the last game";
-var menuNewGame = "New game against Stockfish";
+var menuNewGame = "New game";
+var opponentStockfish = "Stockfish";
+var opponentLichess = "Lichess";
 var colourWhite = "White";
 var colourBlack = "Black";
 var colourRandom = "Random";
 var start = "Start";
-var menuPlayOnLichess = "Play on Lichess";
+var colourHeading = "Colour";
+var strengthHeading = "Strength";
+var lichessNeedsWifi = "Not signed in. Needs Wi-Fi.";
+var lichessNothingSent = "Nothing is sent until you sign in.";
 
-// The Lichess menu and the sign-in screen (lichess-play, design decision 14). The status texts
-// come from the backend.
-var lichessTitle = "Lichess";
+// The Lichess panel of New game and the sign-in screen (lichess-play, design decision 14). The
+// status texts come from the backend.
 var lichessSignIn = "Sign in to Lichess";
 var lichessSignInAgain = "Sign in again";
-var lichessPlay = "Play a game";
+var lichessPlay = "Find a game";
 var lichessSignOut = "Sign out";
-var lichessBack = "Back to menu";
 var signInTitle = "Sign in to Lichess";
 var signInSteps = [
     "1. On your phone or computer, scan the code or open the address.",
@@ -79,7 +91,6 @@ var strengthNote = "Stockfish's own Elo scale — not a Lichess rating.";
 
 // Recent games (game-archive design decision 4).
 var menuRecent = "Recent games";
-var recentMenu = "Menu";
 var recentNewer = "Newer";
 var recentOlder = "Older";
 var recentEmpty = "No games yet.";
@@ -100,16 +111,14 @@ function pageLine(page, pages) {
 // The game screen's stepping row and the viewer (game-archive design decisions 5 and 6).
 var buttonMoves = "Moves";
 var buttonClose = "Close";
-var buttonRecentGames = "Recent games";
 var stepStart = "Start";
-var stepBack = "Back";
-var stepForward = "Forward";
+var stepBack = "Previous";
+var stepForward = "Next";
 var stepEnd = "End";
 
 // Puzzles (local-puzzles design decisions 9, 10 and 12). The count line, the status, the info
 // line and the notices come ready-made from the backend; these are the fixed labels.
 var puzzlesTitle = "Puzzles";
-var puzzlesBack = "Back";
 var puzzlesStart = "Start";
 var puzzlesSource = "Source";
 var puzzlesSourceBundled = "Puzzles";
@@ -156,12 +165,10 @@ var openingsTitle = "Openings";
 var openingsWhite = "For White";
 var openingsBlack = "For Black";
 var openingsEmpty = "No openings could be loaded.";
-var openingsBackToMenu = "Back to menu";
-var openingBackToList = "Back to list";
 var openingStartPosition = "Start position";
 var openingEndOfLine = "· End of the line";
-var openingStepBack = "Back";
-var openingStepForward = "Forward";
+var openingStepBack = "Previous";
+var openingStepForward = "Next";
 var openingStepStart = "Start";
 
 // The second line of the detail header: `C50 · For White`.
@@ -177,7 +184,6 @@ var analysisMistakes = "Mistakes";
 var marksList = "List";
 var marksPrevious = "Previous";
 var marksNext = "Next";
-var marksGame = "Game";
 var marksEarlier = "Earlier";
 var marksLater = "Later";
 var marksTitle = "Mistakes";
@@ -188,7 +194,6 @@ var seekCasual = "Casual";
 var seekRated = "Rated";
 var seekLooking = "Looking for an opponent…";
 var seekCancel = "Cancel seek";
-var seekBack = "Back";
 
 function seekLine(rated) {
     return "Random opponent · " + (rated ? "rated" : "casual");
@@ -205,7 +210,6 @@ var gameAbort = "Abort";
 var gameOfferDraw = "Offer draw";
 var gameAcceptDraw = "Accept draw";
 var gameDeclineDraw = "Decline";
-var gameDone = "Done";
 var gameResignQuestion = "Resign this game?";
 var gameAbortQuestion = "Abort this game?";
 var gameYesResign = "Yes, resign";
@@ -219,7 +223,6 @@ var exportGamePdf = "Game as PDF";
 var exportGamePgn = "Game as PGN";
 var exportPositionPdf = "Position as PDF";
 var exportWorking = "Working…";
-var exportBack = "Back";
 var gameOverExport = "Export";
 var exportPuzzlePdf = "Puzzle as PDF";
 var buttonExport = "Export";

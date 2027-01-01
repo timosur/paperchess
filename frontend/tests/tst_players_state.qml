@@ -22,7 +22,7 @@ TestCase {
     Component {
         id: screenComponent
 
-        GameScreen {}
+        GameScreenWithHeader {}
     }
 
     readonly property var goodSide: ({

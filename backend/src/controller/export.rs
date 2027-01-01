@@ -79,6 +79,13 @@ struct Doc {
     marks: Vec<MistakePage>,
 }
 
+impl ExportState {
+    /// The screen the export was opened from, when it is known.
+    pub(super) fn from(&self) -> Option<Screen> {
+        self.from
+    }
+}
+
 impl Controller {
     /// A game exists: it has a move, an engine reply pending, or it is over.
     fn game_exists(&self) -> bool {
@@ -90,7 +97,7 @@ impl Controller {
     /// What `exportOpen` would be about from the screen shown, and whether it is there.
     fn export_subject_here(&self) -> Option<Subject> {
         match self.screen {
-            Screen::Menu | Screen::Offline => self.game_exists().then_some(Subject::Game),
+            Screen::Games | Screen::Offline => self.game_exists().then_some(Subject::Game),
             Screen::Review => self.review.is_some().then_some(Subject::Archive),
             Screen::LocalPuzzle => self.puzzles.active.is_some().then_some(Subject::Puzzle),
             Screen::Export => Some(self.export.subject),
@@ -119,13 +126,13 @@ impl Controller {
         self.screen = Screen::Export;
     }
 
-    /// `exportBack`: where the screen was opened from; the game, the viewer and the puzzle are
-    /// as they were.
+    /// `back` from the export screen: where it was opened from (Games when that is unknown);
+    /// the game, the viewer and the puzzle are as they were.
     pub(super) fn export_back(&mut self) {
         if self.screen != Screen::Export {
             return;
         }
-        self.screen = self.export.from.take().unwrap_or(Screen::Menu);
+        self.screen = self.export.from.take().unwrap_or(Screen::Games);
         self.export.result = None;
         if matches!(self.screen, Screen::Offline | Screen::LocalPuzzle) {
             self.reanchor_board();

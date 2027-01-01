@@ -208,7 +208,24 @@ fn open(dir: &Dir, entry: &Entry) -> Controller {
     c
 }
 
+fn go_home(c: &mut Controller) {
+    for _ in 0..8 {
+        if c.state()["screen"] == "menu" {
+            return;
+        }
+        cmd(c, json!({"cmd": "back"}));
+    }
+    assert_eq!(c.state()["screen"], "menu", "back did not reach Home");
+}
+
+fn open_games(c: &mut Controller) {
+    go_home(c);
+    cmd(c, json!({"cmd": "openGames"}));
+    assert_eq!(c.state()["screen"], "games");
+}
+
 fn open_in(c: &mut Controller, entry: &Entry) {
+    open_games(c);
     cmd(c, json!({"cmd": "recent"}));
     cmd(c, json!({"cmd": "openGame", "id": entry.id}));
     assert_eq!(c.state()["screen"], "review", "{}", c.state());
@@ -384,7 +401,7 @@ fn stop_keeps_the_finished_positions_and_tells_the_engine() {
 
 #[test]
 fn leaving_the_viewer_stops_the_analysis_and_no_engine_remains() {
-    for leave in [json!({"cmd": "recent"}), json!({"cmd": "menu"})] {
+    for leave in [json!({"cmd": "back"}), json!({"cmd": "back"})] {
         let dir = Dir::new();
         let entry = archive_game(&dir, Color::White, &ucis(&GAME6));
         write_answers(&dir, &entry, &[]);
@@ -401,10 +418,11 @@ fn leaving_the_viewer_stops_the_analysis_and_no_engine_remains() {
         // What was done is on disk.
         let file = dir.0.join("analysis").join(format!("{}.json", entry.id));
         assert!(file.is_file());
-        // The viewer, opened again, offers to go on.
-        if c.state()["screen"] == "menu" {
-            cmd(&mut c, json!({"cmd": "recent"}));
+        // The viewer, opened again from the list, offers to go on.
+        if c.state()["screen"] != "recent" {
+            cmd(&mut c, json!({"cmd": "back"}));
         }
+        assert_eq!(c.state()["screen"], "recent");
         cmd(&mut c, json!({"cmd": "openGame", "id": entry.id}));
         assert_eq!(c.state()["analysis"]["state"], "partial");
         let done = c.state()["analysis"]["done"].as_u64().unwrap();
@@ -661,6 +679,8 @@ fn game_with_an_idle_engine(dir: &Dir, c: &mut Controller) {
     let mut old = dir.file_text(&dir.side("answers"));
     old.push_str(&table);
     std::fs::write(dir.side("answers"), old).unwrap();
+    cmd(c, json!({"cmd": "openPlay"}));
+    cmd(c, json!({"cmd": "setup"}));
     cmd(
         c,
         json!({"cmd": "newGame", "colour": "white", "strength": 1800}),
@@ -679,7 +699,7 @@ fn the_game_engine_is_gone_before_the_analysis_engine_starts() {
     assert_eq!(dir.pids().len(), 1);
     let game_engine = dir.pids()[0];
     assert!(!pid_gone(game_engine));
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     open_in(&mut c, &entry);
     cmd(&mut c, json!({"cmd": "analyse"}));
     assert!(pid_gone(game_engine), "the game's engine is gone at once");
@@ -712,13 +732,16 @@ fn analyse_is_refused_while_stockfish_is_playing_its_move() {
     let entry = archive_game(&dir, Color::White, &ucis(&GAME6));
     // No answer for the game: the engine is still thinking.
     let mut c = start(&dir);
+    go_home(&mut c);
+    cmd(&mut c, json!({"cmd": "openPlay"}));
+    cmd(&mut c, json!({"cmd": "setup"}));
     cmd(
         &mut c,
         json!({"cmd": "newGame", "colour": "black", "strength": 1800}),
     );
     pump(&mut c, |_| dir.gos() == 1);
     assert_eq!(c.state()["engine"], "thinking");
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     open_in(&mut c, &entry);
     let s = c.state();
     assert_eq!(s["analysis"]["canStart"], false);
@@ -899,6 +922,8 @@ fn the_results_of_games_that_left_the_archive_are_removed_at_start_and_after_a_g
     assert!(mine.exists(), "the result of a game in the archive stays");
     // Another orphan appears; the end of a game cleans it up too.
     std::fs::write(&orphan, b"{}").unwrap();
+    cmd(&mut c, json!({"cmd": "openPlay"}));
+    cmd(&mut c, json!({"cmd": "setup"}));
     cmd(
         &mut c,
         json!({"cmd": "newGame", "colour": "white", "strength": 1800}),
@@ -1013,7 +1038,7 @@ fn eleven_marks_make_two_pages_of_eight_and_three() {
         cmd(&mut c, json!({"cmd": "marksPage", "page": page}));
         assert_eq!(c.state(), before, "{page}");
     }
-    cmd(&mut c, json!({"cmd": "marksClose"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     assert_eq!(c.state()["screen"], "review");
     assert_eq!(c.state()["view"]["mode"], "viewer");
 }
@@ -1103,7 +1128,7 @@ fn stepping_away_from_a_mark_hides_it_and_coming_back_shows_it_again() {
     assert!(s["analysis"]["evaluation"].is_object());
     cmd(&mut c, json!({"cmd": "look", "to": "back"}));
     assert_eq!(c.state()["mark"]["ply"], 4);
-    cmd(&mut c, json!({"cmd": "marksClose"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     let s = c.state();
     assert_eq!(s["view"]["mode"], "viewer");
     assert_eq!(s["view"]["ply"], 4);
@@ -1296,7 +1321,8 @@ fn a_failed_write_is_not_reported_for_another_game() {
         c.state()["notice"],
         "No puzzles from this game.  ·  The analysis could not be saved."
     );
-    cmd(&mut c, json!({"cmd": "recent"}));
+    cmd(&mut c, json!({"cmd": "back"}));
+    assert_eq!(c.state()["screen"], "recent");
     cmd(&mut c, json!({"cmd": "openGame", "id": other.id}));
     assert_eq!(c.state()["notice"], "");
 }
@@ -1470,7 +1496,7 @@ fn the_same_position_from_a_second_game_is_stored_once() {
     );
     write_answers(&dir, &other, &[0]);
     write_second(&dir, &other, &[(0, "-300", None)]);
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     c.recent = archive::list(&dir.0);
     open_in(&mut c, &other);
     analyse_fully(&mut c);
@@ -1623,6 +1649,7 @@ fn a_puzzle_stays_when_its_game_leaves_the_archive_and_is_offered_under_my_mista
     std::fs::remove_file(dir.0.join("games").join(format!("{}.json", entry.id))).unwrap();
     let _ = std::fs::remove_dir_all(dir.0.join("analysis"));
     let mut c = start(&dir);
+    cmd(&mut c, json!({"cmd": "openPractice"}));
     cmd(&mut c, json!({"cmd": "puzzles"}));
     cmd(
         &mut c,
@@ -1640,7 +1667,8 @@ fn mine_puzzle_open(dir: &Dir) -> (Controller, String, String) {
     let mut c = open(dir, &entry);
     analyse_fully(&mut c);
     let best = c.puzzles.mine().puzzles[0].best.clone();
-    cmd(&mut c, json!({"cmd": "menu"}));
+    go_home(&mut c);
+    cmd(&mut c, json!({"cmd": "openPractice"}));
     cmd(&mut c, json!({"cmd": "puzzles"}));
     cmd(
         &mut c,
@@ -1739,4 +1767,17 @@ fn a_puzzle_list_that_cannot_be_written_is_said_in_the_notice() {
         "1 puzzle from this game.  ·  Your puzzles could not be saved."
     );
     assert_eq!(mine_ids(&c).len(), 1, "the puzzle is in memory");
+}
+
+// menu-navigation 2.3: Back from the marks list returns to the viewer
+#[test]
+fn back_from_the_marks_returns_to_the_viewer() {
+    let dir = Dir::new();
+    let entry = marked_game(&dir, Color::White, &[4]);
+    let mut c = open(&dir, &entry);
+    analyse_fully(&mut c);
+    cmd(&mut c, json!({"cmd": "marksList"}));
+    assert_eq!(c.state()["screen"], "marks");
+    cmd(&mut c, json!({"cmd": "back"}));
+    assert_eq!(c.state()["screen"], "review");
 }

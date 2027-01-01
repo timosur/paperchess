@@ -148,6 +148,8 @@ impl Rig {
     fn pending_game(&mut self) {
         self.delay = "30";
         let mut c = self.start();
+        send(&mut c, json!({"cmd":"openPlay"}));
+        send(&mut c, json!({"cmd":"setup"}));
         send(
             &mut c,
             json!({"cmd":"newGame","colour":"white","strength":1800}),
@@ -199,8 +201,15 @@ fn until(c: &mut Controller, what: &str, done: impl Fn(&Controller) -> bool) {
 
 /// Sign in is on disk: open the Lichess menu.
 fn lichess_menu(c: &mut Controller) {
-    send(c, json!({"cmd":"lichess"}));
-    assert_eq!(c.state()["screen"], "lichessMenu");
+    open_new_game(c);
+    assert_eq!(c.state()["screen"], "setup");
+}
+
+/// Home → Play → New game with Lichess chosen.
+fn open_new_game(c: &mut Controller) {
+    send(c, json!({"cmd": "openPlay"}));
+    send(c, json!({"cmd": "setup"}));
+    send(c, json!({"cmd": "lichess"}));
 }
 
 fn engine_pid(rig: &Rig) -> Option<i32> {
@@ -247,6 +256,8 @@ fn a_damaged_marker() {
         assert!(!c.lichess_mode(), "{name}");
         assert!(!rig.file(marker::FILE).exists(), "{name}: deleted");
         // the offline game is playable
+        send(&mut c, json!({"cmd":"openPlay"}));
+        send(&mut c, json!({"cmd":"setup"}));
         send(
             &mut c,
             json!({"cmd":"newGame","colour":"white","strength":1800}),
@@ -270,8 +281,8 @@ fn the_marker_follows_the_game() {
         panic!("no marker after the seek started");
     };
     assert_eq!(m.phase, marker::Phase::Seeking);
-    send(&mut c, json!({"cmd":"seekBack"}));
-    assert_eq!(c.state()["screen"], "lichessMenu");
+    send(&mut c, json!({"cmd": "back"}));
+    assert_eq!(c.state()["screen"], "setup");
     assert!(
         !rig.file(marker::FILE).exists(),
         "gone when the seek is left"
@@ -612,6 +623,8 @@ fn the_engine_is_stopped_when_a_seek_starts() {
             s.movetime_ms = Some(60_000);
         }
         let mut c = Controller::new(s);
+        send(&mut c, json!({"cmd":"openPlay"}));
+        send(&mut c, json!({"cmd":"setup"}));
         send(
             &mut c,
             json!({"cmd":"newGame","colour":"white","strength":1800}),
@@ -628,7 +641,7 @@ fn the_engine_is_stopped_when_a_seek_starts() {
         let save = fs::read(rig.file("save")).expect("save");
         let when = mtime(&rig.file("save"));
         let gos = rig.gos();
-        send(&mut c, json!({"cmd":"menu"}));
+        send(&mut c, json!({"cmd": "back"}));
         lichess_menu(&mut c);
         send(&mut c, json!({"cmd":"play"}));
         assert_eq!(c.state()["screen"], "seek");
@@ -649,7 +662,7 @@ fn the_engine_is_stopped_when_a_seek_starts() {
         assert_eq!(mtime(&rig.file("save")), when);
         // engine: Back to offline play (the seek screen's back): the pending reply is asked again
         if !real {
-            send(&mut c, json!({"cmd":"seekBack"}));
+            send(&mut c, json!({"cmd": "back"}));
             rig.wait_gos(&mut c, gos + 1);
             assert!(c.engine_running());
         }
@@ -689,7 +702,7 @@ fn offline_commands_are_refused() {
         json!({"cmd":"restartEngine"}),
         json!({"cmd":"continueGame"}),
         json!({"cmd":"move","from":"g1","to":"f3"}),
-        json!({"cmd":"menu"}),
+        json!({"cmd": "back"}),
     ] {
         send(&mut c, command.clone());
         assert_eq!(c.state()["screen"], "game", "{command}");
@@ -753,6 +766,8 @@ fn a_failed_save_is_written_before_a_seek_starts() {
     let rig = Rig::new("save-first");
     rig.sign_in();
     let mut c = rig.start();
+    send(&mut c, json!({"cmd":"openPlay"}));
+    send(&mut c, json!({"cmd":"setup"}));
     send(
         &mut c,
         json!({"cmd":"newGame","colour":"white","strength":1800}),
@@ -761,11 +776,11 @@ fn a_failed_save_is_written_before_a_seek_starts() {
     fs::create_dir(rig.file("save.tmp")).expect("blocker");
     send(&mut c, json!({"cmd":"move","from":"e2","to":"e4"}));
     assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
-    send(&mut c, json!({"cmd":"menu"}));
+    send(&mut c, json!({"cmd": "back"}));
     lichess_menu(&mut c);
     // still no room: the seek is not entered
     send(&mut c, json!({"cmd":"play"}));
-    assert_eq!(c.state()["screen"], "lichessMenu");
+    assert_eq!(c.state()["screen"], "setup");
     assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
     assert!(!c.lichess_mode());
     // room again
@@ -787,7 +802,7 @@ fn back_does_not_end_a_seeking_marker_restored_at_start() {
     rig.marker(&Marker::seeking(10, 0, false, now()));
     let mut c = rig.start();
     assert_eq!(c.state()["screen"], "seek");
-    send(&mut c, json!({"cmd":"seekBack"}));
+    send(&mut c, json!({"cmd": "back"}));
     assert_eq!(c.state()["screen"], "seek");
     assert!(rig.file(marker::FILE).exists(), "the marker stays");
     assert!(c.lichess_mode());
@@ -809,7 +824,7 @@ fn a_seek_is_not_entered_when_its_marker_cannot_be_written() {
     fs::create_dir(rig.file(marker::FILE)).expect("a directory in place of the marker");
     send(&mut c, json!({"cmd":"play"}));
     let s = c.state();
-    assert_eq!(s["screen"], "lichessMenu", "{s}");
+    assert_eq!(s["screen"], "setup", "{s}");
     assert_eq!(s["notice"], texts::GAME_NOT_STARTED, "{s}");
     assert!(!c.lichess_mode());
     rig.wait_gos(&mut c, 2);
@@ -885,7 +900,7 @@ fn a_401_on_the_deadline_check_expires_the_account() {
     rig.game_marker(1800);
     let mut c = rig.start();
     until(&mut c, "the lock to end", |c| !c.lichess_mode());
-    send(&mut c, json!({"cmd": "lichess"}));
+    open_new_game(&mut c);
     let s = c.state();
     assert_eq!(s["lichess"]["account"], "expired", "{s}");
     c.shutdown();

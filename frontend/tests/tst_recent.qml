@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
-import ".."
 import "Helpers.js" as H
 
 // The list of archived games (game-archive, section 6.2).
@@ -23,7 +22,7 @@ TestCase {
     Component {
         id: recentComponent
 
-        RecentScreen {}
+        RecentScreenWithHeader {}
     }
 
     function makeList(state) {
@@ -72,7 +71,7 @@ TestCase {
         }
         verify(!H.find(list, "recent-newer").active, "Newer is inactive on page 1");
         verify(H.find(list, "recent-older").active);
-        verify(H.find(list, "recent-menu").active);
+        verify(H.find(list, "backButton").active);
         compare(H.find(list, "recentMessage").visible, false);
         mouseClick(H.find(list, "recent-newer"));
         compare(list.backend.commands, [], "an inactive button sends nothing");
@@ -93,7 +92,7 @@ TestCase {
             });
     }
 
-    function test_tapping_a_row_opens_that_game_and_menu_goes_back() {
+    function test_tapping_a_row_opens_that_game_and_back_goes_back() {
         const state = page(5, 1, 1);
         const list = makeList(state);
         mouseClick(H.find(list, "recent-row-2"));
@@ -103,14 +102,14 @@ TestCase {
                 }]);
         mouseClick(H.find(list, "recent-row-6"));
         compare(list.backend.commands.length, 1, "an empty place sends nothing");
-        mouseClick(H.find(list, "recent-menu"));
+        mouseClick(H.find(list, "backButton"));
         compare(list.backend.commands[1], {
-                "cmd": "menu"
+                "cmd": "back"
             });
     }
 
     // Spec scenario "No games"
-    function test_no_games_says_so_and_menu_works() {
+    function test_no_games_says_so_and_back_works() {
         const list = makeList(H.state({
                 "screen": "recent",
                 "recent": {
@@ -127,9 +126,9 @@ TestCase {
         verify(!H.find(list, "recent-row-0").visible);
         verify(!H.find(list, "recent-newer").active);
         verify(!H.find(list, "recent-older").active);
-        mouseClick(H.find(list, "recent-menu"));
+        mouseClick(H.find(list, "backButton"));
         compare(list.backend.commands, [{
-                    "cmd": "menu"
+                    "cmd": "back"
                 }]);
     }
 
@@ -147,7 +146,7 @@ TestCase {
                 }
             }));
         compare(H.find(list, "recentMessage").text, "Recent games could not be read.");
-        verify(H.find(list, "recent-menu").active);
+        verify(H.find(list, "backButton").active);
     }
 
     function test_a_notice_from_the_backend_shows_under_the_buttons() {
@@ -168,10 +167,10 @@ TestCase {
     // Spec scenario "Layout"
     function test_layout_eight_rows_and_three_buttons_fit_without_overlap() {
         const list = makeList(page(8, 1, 2));
-        const names = ["recentTitle", "recentPage"];
+        const names = ["headerTitle", "recentPage"];
         for (let i = 0; i < 8; i++)
             names.push("recent-row-" + i);
-        names.push("recent-menu", "recent-newer", "recent-older", "recentNotice");
+        names.push("backButton", "recent-newer", "recent-older", "recentNotice");
         const shown = [];
         for (const name of names) {
             const item = H.find(list, name);
@@ -197,12 +196,12 @@ TestCase {
                 verify(t.contentHeight <= t.height + 0.5);
             }
         }
-        const buttons = ["recent-menu", "recent-newer", "recent-older"];
+        const buttons = ["backButton", "recent-newer", "recent-older"];
         for (const name of buttons) {
             const text = H.find(list, name).children.find(c => c.hasOwnProperty("truncated"));
             verify(!text.truncated);
         }
-        verify(H.find(list, "recentTitle").contentWidth <= 1260);
+        verify(H.find(list, "headerTitle").contentWidth <= 1260);
     }
 
     // The longest row texts still fit in two lines.

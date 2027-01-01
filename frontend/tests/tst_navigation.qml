@@ -1,0 +1,175 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtTest
+import ".."
+import "Helpers.js" as H
+import "../State.js" as State
+
+// The one header and one Back button (menu-navigation): their place and size on every screen,
+// the states of `back`, and hostile state values.
+TestCase {
+    id: testCase
+
+    name: "Navigation"
+    when: windowShown
+    visible: true
+    width: 1404
+    height: 1872
+
+    Component {
+        id: fakeComponent
+
+        FakeBackend {}
+    }
+
+    Component {
+        id: mainComponent
+
+        Main {}
+    }
+
+    Component {
+        id: headerComponent
+
+        Header {}
+    }
+
+    function makeMain(state) {
+        const main = createTemporaryObject(mainComponent, testCase);
+        // Through the sanitizer, like a real state message.
+        main.children[0].state = State.sanitize(state);
+        return main;
+    }
+
+    // Spec scenario "Every screen has one header with one Back button": the header is 1404 × 148
+    // with a 3 px line, Back at x 24, y 4, 200 × 140, on every screen but Home.
+    function test_the_header_and_back_are_at_the_same_place_on_every_screen() {
+        const screens = ["play", "setup", "practice", "games", "recent", "marks", "openings", "puzzles", "signIn", "seek", "export"];
+        for (const s of screens) {
+            const main = makeMain(H.state({
+                    "screen": s,
+                    "back": "active"
+                }));
+            const header = H.find(main, "header");
+            verify(header !== null, s);
+            compare(header.x, 0, s);
+            compare(header.y, 0, s);
+            compare(header.width, 1404, s);
+            compare(header.height, 148, s);
+            const back = H.find(main, "backButton");
+            verify(back.visible, s);
+            compare(back.x, 24, s);
+            compare(back.y, 4, s);
+            compare(back.width, 200, s);
+            compare(back.height, 140, s);
+            compare(back.label, "Back", s);
+            verify(back.active, s);
+        }
+        // The game screens too.
+        for (const s of ["offline", "review", "game", "localPuzzle"]) {
+            const main = makeMain(H.state({
+                    "screen": s,
+                    "back": s === "game" ? "inactive" : "active"
+                }));
+            verify(H.find(main, "backButton").visible, s);
+        }
+    }
+
+    // Spec scenario "The home screen has a header and no Back".
+    function test_the_home_screen_has_a_header_and_no_back() {
+        const main = makeMain(H.state({
+            "screen": "menu",
+            "back": "none"
+        }));
+        const header = H.find(main, "header");
+        verify(header.visible);
+        compare(header.height, 148);
+        compare(H.find(main, "headerTitle").text, "Paperchess");
+        compare(H.find(main, "headerTitle").x, 248);
+        verify(!H.find(main, "backButton").visible);
+        // Before the first state: the same.
+        const main2 = createTemporaryObject(mainComponent, testCase);
+        verify(!H.find(main2, "backButton").visible);
+        verify(H.find(main2, "header").visible);
+    }
+
+    // Spec scenario "The touch target": Back is 200 × 140; taps at its corners and 10 px outside.
+    // The header is built alone with a fake backend, so the sent command can be read.
+    function test_the_touch_target_of_back() {
+        const f = createTemporaryObject(fakeComponent, testCase);
+        f.state = H.state({
+            "screen": "play",
+            "back": "active"
+        });
+        const header = createTemporaryObject(headerComponent, testCase);
+        header.back = "active";
+        header.backTapped.connect(() => f.sendCommand({
+                "cmd": "back"
+            }));
+        const back = H.find(header, "backButton");
+        compare(back.width, 200);
+        compare(back.height, 140);
+        mouseClick(back, 2, 2);
+        mouseClick(back, 198, 138);
+        compare(f.commands, [
+                {
+                    "cmd": "back"
+                },
+                {
+                    "cmd": "back"
+                }
+            ]);
+        // 10 px outside: no tap.
+        mouseClick(back, -10, 70);
+        mouseClick(back, 210, 70);
+        compare(f.commands.length, 2);
+    }
+
+    // Spec scenario "A tap on Back sends one back command" and the inactive state sends nothing.
+    function test_an_inactive_back_sends_nothing() {
+        const f = createTemporaryObject(fakeComponent, testCase);
+        f.state = H.state({
+            "screen": "game",
+            "back": "inactive"
+        });
+        const header = createTemporaryObject(headerComponent, testCase);
+        header.back = "inactive";
+        header.backTapped.connect(() => f.sendCommand({
+                "cmd": "back"
+            }));
+        const back = H.find(header, "backButton");
+        verify(back.visible);
+        verify(!back.active);
+        mouseClick(back);
+        compare(f.commands.length, 0);
+    }
+
+    // Hostile `back` values on a non-home screen: drawn active, so the user is never stuck.
+    function test_hostile_back_values_draw_active() {
+        for (const v of [7, null, "x", [], true]) {
+            const main = makeMain(H.state({
+                "screen": "play",
+                "back": v
+            }));
+            verify(H.find(main, "backButton").active, JSON.stringify(v));
+        }
+        // On Home, even `active` draws nothing.
+        const main = makeMain(H.state({
+            "screen": "menu",
+            "back": "active"
+        }));
+        verify(!H.find(main, "backButton").visible);
+    }
+
+    // The title sits at x 248 on every screen.
+    function test_the_title_is_at_x_248_everywhere() {
+        for (const s of ["play", "setup", "practice", "games", "recent", "export"]) {
+            const main = makeMain(H.state({
+                    "screen": s,
+                    "back": "active"
+                }));
+            compare(H.find(main, "headerTitle").x, 248, s);
+            verify(H.find(main, "headerTitle").visible, s);
+        }
+    }
+}

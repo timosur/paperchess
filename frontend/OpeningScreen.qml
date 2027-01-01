@@ -113,31 +113,6 @@ Rectangle {
     height: 1872
     color: "white"
 
-    Text {
-        objectName: "openingName"
-        x: 72
-        y: 10
-        width: 1260
-        height: 90
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 56
-        font.bold: true
-        minimumPixelSize: 30
-        fontSizeMode: Text.Fit
-        text: screen.current ? screen.current.name : ""
-    }
-
-    Text {
-        objectName: "openingSubtitle"
-        x: 72
-        y: 100
-        width: 1260
-        height: 50
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 34
-        text: screen.current ? Texts.openingSubtitle(screen.current.eco, screen.current.side) : ""
-    }
-
     // No legal moves are given, so a tap on a square does nothing.
     BoardView {
         id: board
@@ -189,10 +164,11 @@ Rectangle {
     }
 
     ScreenButton {
-        objectName: "opening-back"
+        objectName: "opening-previous"
         x: 72
         y: 1350
         width: 420
+        icon: "previous.png"
         height: 150
         active: screen.open && !screen.atStart
         label: Texts.openingStepBack
@@ -200,10 +176,11 @@ Rectangle {
     }
 
     ScreenButton {
-        objectName: "opening-forward"
+        objectName: "opening-next"
         x: 492
         y: 1350
         width: 420
+        icon: "next.png"
         height: 150
         active: screen.open && !screen.atEnd
         label: Texts.openingStepForward
@@ -233,16 +210,4 @@ Rectangle {
         text: screen.current ? screen.current.idea : ""
     }
 
-    ScreenButton {
-        objectName: "opening-list"
-        x: 24
-        y: 1722
-        width: 600
-        height: 150
-        active: screen.gameState !== null
-        label: Texts.openingBackToList
-        onClicked: screen.send({
-                "cmd": "openings"
-            })
-    }
 }

@@ -23,8 +23,8 @@ Rectangle {
 
     readonly property int rowCount: 8
     readonly property int rowHeight: 150
-    readonly property int rowsTop: 176
-    readonly property int navTop: rowsTop + rowCount * rowHeight + 24
+    readonly property int rowsTop: 216
+    readonly property int navTop: 1440
 
     // The areas marked for redraw by the last state message: the rows whose two lines changed
     // (by index), and whether the page line, the message, the notice, `Newer` or `Older` changed. A page
@@ -104,21 +104,9 @@ Rectangle {
     color: "white"
 
     Text {
-        objectName: "recentTitle"
-        x: 72
-        y: 20
-        width: 1260
-        height: 90
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 64
-        font.bold: true
-        text: Texts.menuRecent
-    }
-
-    Text {
         objectName: "recentPage"
         x: 72
-        y: 112
+        y: 156
         width: 1260
         height: 50
         verticalAlignment: Text.AlignVCenter
@@ -198,23 +186,10 @@ Rectangle {
     }
 
     ScreenButton {
-        objectName: "recent-menu"
+        objectName: "recent-newer"
         x: 72
         y: screen.navTop
-        width: 400
-        height: 150
-        active: screen.gameState !== null
-        label: Texts.recentMenu
-        onClicked: screen.send({
-                "cmd": "menu"
-            })
-    }
-
-    ScreenButton {
-        objectName: "recent-newer"
-        x: 502
-        y: screen.navTop
-        width: 400
+        width: 660
         height: 150
         active: screen.page > 1
         label: Texts.recentNewer
@@ -226,9 +201,9 @@ Rectangle {
 
     ScreenButton {
         objectName: "recent-older"
-        x: 932
+        x: 744
         y: screen.navTop
-        width: 400
+        width: 660
         height: 150
         active: screen.page < screen.pages
         label: Texts.recentOlder
@@ -242,7 +217,7 @@ Rectangle {
     Text {
         objectName: "recentNotice"
         x: 72
-        y: screen.navTop + 170
+        y: 1610
         width: 1260
         height: 50
         elide: Text.ElideRight

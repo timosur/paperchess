@@ -6,6 +6,7 @@ var START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 function state(overrides) {
     var s = {
         "screen": "menu",
+        "setupLichess": false,
         "fen": START_FEN,
         "orientation": "white",
         "turn": "white",
@@ -48,6 +49,9 @@ function state(overrides) {
     };
     for (var k in overrides)
         s[k] = overrides[k];
+    // The Back button is active on every screen but Home unless the test says otherwise.
+    if (!("back" in overrides))
+        s.back = s.screen === "menu" ? "none" : "active";
     return s;
 }
 

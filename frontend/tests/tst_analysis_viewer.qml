@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
-import ".."
 import "../Board.js" as Board
 import "Helpers.js" as H
 
@@ -25,7 +24,7 @@ TestCase {
     Component {
         id: screenComponent
 
-        GameScreen {}
+        GameScreenWithHeader {}
     }
 
     readonly property var sans: ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"]
@@ -144,7 +143,7 @@ TestCase {
 
     function test_the_viewer_row_of_a_finished_game_has_seven_buttons() {
         const screen = makeScreen(archived(6, H.analysis({})));
-        compare(labels(button(screen, "stepButtons")), ["Recent games", "Start", "Back", "Forward", "End", "Flip board", "Analyse"]);
+        compare(labels(button(screen, "stepButtons")), ["Start", "Previous", "Next", "End", "Flip board", "Analyse"]);
     }
 
     function test_the_buttons_send_analyse_stop_and_the_list() {
@@ -202,7 +201,7 @@ TestCase {
                 "marks": 2
             })));
         const row = button(screen, "stepButtons");
-        compare(labels(row), ["Recent games", "Start", "Back", "Forward", "End", "Flip board", "Mistakes", "Analyse"]);
+        compare(labels(row), ["Start", "Previous", "Next", "End", "Flip board", "Mistakes", "Analyse"]);
         let right = row.x;
         for (const b of row.children) {
             if (!b.visible)
@@ -233,7 +232,7 @@ TestCase {
             }));
         verify(!button(screen, "step-analysis").visible);
         verify(!button(screen, "step-mistakes").visible);
-        compare(button(screen, "step-start").width, 1404 / 6);
+        compare(button(screen, "step-start").width, (1356 - 12 * 4) / 5);
     }
 
     // ---- progress ----
@@ -339,10 +338,8 @@ TestCase {
         verify(!button(screen, "stepButtons").visible);
         const row = button(screen, "marksButtons");
         verify(row.visible);
-        compare(labels(row), ["Close", "List", "Previous", "Next", "Back", "Forward", "Flip board"]);
-        const wanted = [["marks-close", {
-                    "cmd": "marksClose"
-                }], ["marks-list", {
+        compare(labels(row), ["List", "Previous", "Next", "Previous", "Next", "Flip board"]);
+        const wanted = [["marks-list", {
                     "cmd": "marksList"
                 }], ["marks-next", {
                     "cmd": "marksStep",
@@ -425,20 +422,20 @@ TestCase {
         const row = button(screen, "marksButtons");
         const bar = button(screen, "evalBar");
         const list = button(screen, "moveList");
-        compare(board.width, 1296);
-        compare(board.height, 1296);
-        compare(bar.y, 1618);
+        compare(board.width, 1280);
+        compare(board.height, 1280);
+        compare(bar.y, 1620);
         compare(bar.height, 36);
         compare(bar.width, 1404);
         compare(list.y, bar.y + bar.height);
-        compare(list.height, 68);
-        compare(list.y + list.height, 1722);
-        compare(row.y, 1722);
-        compare(row.height, 150);
+        compare(list.height, 64);
+        compare(list.y + list.height, 1720);
+        compare(row.y, 1720);
+        compare(row.height, 152);
         compare(row.y + row.height, 1872);
         let right = row.x;
         for (const b of row.children) {
-            verify(b.width >= 200 && b.height >= 150, b.objectName);
+            verify(b.width >= 120 && b.height >= 100, b.objectName);
             compare(row.x + b.x, right, b.objectName + " touches the one before, no overlap");
             right += b.width;
             const text = b.children.find(c => c.hasOwnProperty("truncated"));
@@ -447,7 +444,7 @@ TestCase {
         verify(right <= 1404);
     }
 
-    function test_the_viewer_row_is_seven_buttons_of_200_by_150_without_overlap() {
+    function test_the_viewer_row_is_six_buttons_that_fill_the_row_without_overlap() {
         for (const a of [H.analysis({}), H.analysis({
                     "state": "running",
                     "canStart": false
@@ -458,25 +455,25 @@ TestCase {
             const screen = makeScreen(archived(3, a));
             const row = button(screen, "stepButtons");
             const board = button(screen, "board");
-            compare(row.y, 1722);
+            compare(row.y, 1720);
             const list = button(screen, "moveList");
-            compare(list.y, 1618);
-            compare(list.height, 104, "no bar outside Mistakes mode");
+            compare(list.y, 1620);
+            compare(list.height, 100, "no bar outside Mistakes mode");
             verify(!button(screen, "evalBar").visible);
             let right = row.x;
             let n = 0;
             for (const b of row.children) {
                 if (!b.visible)
                     continue;
-                compare(b.width, 200, b.objectName);
-                compare(b.height, 150, b.objectName);
+                verify(b.width >= 159 && b.width <= 261, b.objectName);
+                compare(b.height, 152, b.objectName);
                 compare(row.x + b.x, right, b.objectName);
                 right += b.width;
                 const text = b.children.find(c => c.hasOwnProperty("truncated"));
                 verify(!text.truncated, b.objectName + " is cut off");
                 n++;
             }
-            compare(n, 7);
+            compare(n, 6);
             verify(right <= 1404);
         }
     }
@@ -492,13 +489,13 @@ TestCase {
         const better = button(screen, "arrow-better");
         verify(played.visible && better.visible);
         // g1 and f3 on a board 1296 wide, white at the bottom: squares of 162 px.
-        const g1 = Board.squareCentre("g1", "white", 1296);
-        const f3 = Board.squareCentre("f3", "white", 1296);
+        const g1 = Board.squareCentre("g1", "white", 1280);
+        const f3 = Board.squareCentre("f3", "white", 1280);
         compare(played.x, g1.x);
         compare(played.y, g1.y);
         fuzzyCompare(played.width, Math.hypot(f3.x - g1.x, f3.y - g1.y), 0.001);
         fuzzyCompare(played.rotation, Math.atan2(f3.y - g1.y, f3.x - g1.x) * 180 / Math.PI, 0.001);
-        const b1 = Board.squareCentre("b1", "white", 1296);
+        const b1 = Board.squareCentre("b1", "white", 1280);
         compare(better.x, b1.x);
         compare(better.y, b1.y);
         // The hollow arrow is thin and has no fill, the other is thick and solid.
@@ -510,7 +507,7 @@ TestCase {
         const board = button(screen, "board");
         compare(layer.x, board.x);
         compare(layer.y, board.y);
-        compare(layer.width, 1296);
+        compare(layer.width, 1280);
     }
 
     function test_a_board_at_the_bottom_for_black_mirrors_the_arrows() {
@@ -518,12 +515,12 @@ TestCase {
                 "orientation": "black"
             }));
         const played = button(screen, "arrow-played");
-        const g1 = Board.squareCentre("g1", "black", 1296);
+        const g1 = Board.squareCentre("g1", "black", 1280);
         compare(played.x, g1.x);
         compare(played.y, g1.y);
-        // The squares are 162 px wide, so the mirror is exact to a pixel.
-        fuzzyCompare(g1.x, 1296 - Board.squareCentre("g1", "white", 1296).x, 1);
-        fuzzyCompare(g1.y, 1296 - Board.squareCentre("g1", "white", 1296).y, 1);
+        // The squares are 160 px wide, so the mirror is exact to a pixel.
+        fuzzyCompare(g1.x, 1280 - Board.squareCentre("g1", "white", 1280).x, 1);
+        fuzzyCompare(g1.y, 1280 - Board.squareCentre("g1", "white", 1280).y, 1);
         compare(button(screen, "arrows").orientation, "black");
     }
 
@@ -534,7 +531,7 @@ TestCase {
                 "orientation": "black"
             });
         verify(button(screen, "arrow-better").x !== before);
-        compare(button(screen, "arrow-better").x, Board.squareCentre("b1", "black", 1296).x);
+        compare(button(screen, "arrow-better").x, Board.squareCentre("b1", "black", 1280).x);
     }
 
     function test_stepping_away_from_the_marked_ply_hides_the_arrows_and_stepping_back_shows_them() {
@@ -790,7 +787,7 @@ TestCase {
                 "evaluation": null
             }));
         verify(!button(none, "evalBar").visible);
-        compare(button(none, "moveList").height, 104);
+        compare(button(none, "moveList").height, 100);
         const viewer = makeScreen(archived(2, H.analysis({
                 "state": "done",
                 "evaluation": {

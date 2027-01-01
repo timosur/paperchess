@@ -458,7 +458,12 @@ function sanitize(value) {
     var shownOpening = opening(value.opening);
     var shownMarks = marksView(value.marksView);
     var shownExport = exportView(value.export);
-    var screen = oneOf(value.screen, ["menu", "offline", "recent", "review", "marks", "openings", "opening", "puzzles", "localPuzzle", "lichessMenu", "signIn", "seek", "game", "export"], "menu");
+    var screen = oneOf(value.screen, ["menu", "play", "setup", "practice", "games", "offline", "recent", "review", "marks", "openings", "opening", "puzzles", "localPuzzle", "signIn", "seek", "game", "export"], "menu");
+    // The Back button's state (menu-navigation): `none` on Home and on an unknown screen, else
+    // `active` unless the message says otherwise, so a damaged value never traps the user.
+    var back = oneOf(value.back, ["none", "active", "inactive"], "active");
+    if (screen === "menu")
+        back = "none";
     // A screen that has nothing to show falls back to the menu.
     if (screen === "recent" && shownList === null)
         screen = "menu";
@@ -476,6 +481,8 @@ function sanitize(value) {
         screen = "menu";
     return {
         "screen": screen,
+        "back": back,
+        "setupLichess": value.setupLichess === true,
         "fen": typeof value.fen === "string" && FEN.test(value.fen) ? value.fen : START_FEN,
         "orientation": oneOf(value.orientation, sides, "white"),
         "turn": oneOf(value.turn, sides, "white"),

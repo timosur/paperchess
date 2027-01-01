@@ -83,21 +83,9 @@ Rectangle {
     color: "white"
 
     Text {
-        objectName: "exportTitle"
-        x: 72
-        y: 40
-        width: 1260
-        height: 90
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 56
-        font.bold: true
-        text: Texts.exportTitle
-    }
-
-    Text {
         objectName: "exportSubject"
         x: 72
-        y: 140
+        y: 160
         width: 1260
         height: 70
         verticalAlignment: Text.AlignVCenter
@@ -186,16 +174,5 @@ Rectangle {
         }
     }
 
-    ScreenButton {
-        objectName: "export-back"
-        x: 24
-        y: 1722
-        width: 600
-        height: 150
-        active: screen.gameState !== null
-        label: Texts.exportBack
-        onClicked: screen.send({
-                "cmd": "exportBack"
-            })
-    }
+
 }

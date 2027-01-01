@@ -47,6 +47,16 @@ pub(super) struct ReviewAnalysis {
 }
 
 impl ReviewAnalysis {
+    /// Whether the viewer is at a marked move (Mistakes mode).
+    pub(super) fn mistakes_mode(&self) -> bool {
+        self.mode == Mode::Mistakes
+    }
+
+    /// Leave Mistakes mode: back to the plain viewer.
+    pub(super) fn close_marks(&mut self) {
+        self.mode = Mode::Viewer;
+    }
+
     /// Read the result of `entry` from its file (a stale or damaged one is not used).
     pub(super) fn load(dir: &std::path::Path, entry: &crate::archive::Entry) -> ReviewAnalysis {
         let mut a = ReviewAnalysis::default();

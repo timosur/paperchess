@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
-import ".."
 import "Helpers.js" as H
 
 // Looking back in the running game and the viewer of an archived game (game-archive, section 7).
@@ -23,7 +22,7 @@ TestCase {
     Component {
         id: screenComponent
 
-        GameScreen {}
+        GameScreenWithHeader {}
     }
 
     readonly property string fenAfterE4: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"
@@ -96,7 +95,7 @@ TestCase {
         mouseClick(none);
         compare(fresh.backend.commands, []);
         const screen = makeScreen(live({}));
-        compare(labels(H.find(screen, "buttons")).slice(0, 2), ["Menu", "Moves"]);
+        compare(labels(H.find(screen, "buttons")).slice(0, 2), ["Moves", "Take back"]);
         verify(!H.find(screen, "stepButtons").visible);
         mouseClick(H.find(screen, "button-moves"));
         compare(screen.backend.commands, [{
@@ -110,26 +109,26 @@ TestCase {
         verify(!H.find(screen, "buttons").visible);
         const row = H.find(screen, "stepButtons");
         verify(row.visible);
-        compare(labels(row), ["Close", "Start", "Back", "Forward", "End", "Flip board"]);
+        compare(labels(row), ["Start", "Previous", "Next", "End", "Flip board"]);
         compare(H.find(screen, "statusLine").text, "Looking at move 5 of 6");
-        for (const [name, cmd] of [["start", {
+        const pairs = [["start", {
                         "cmd": "look",
                         "to": "start"
-                    }], ["back", {
+                    }], ["previous", {
                         "cmd": "look",
                         "to": "back"
-                    }], ["forward", {
+                    }], ["next", {
                         "cmd": "look",
                         "to": "forward"
                     }], ["end", {
                         "cmd": "look",
                         "to": "end"
-                    }], ["leave", {
-                        "cmd": "look",
-                        "to": "close"
                     }], ["flip", {
                         "cmd": "flip"
-                    }]]) {
+                    }]];
+        for (const pair of pairs) {
+            const name = pair[0];
+            const cmd = pair[1];
             const before = screen.backend.commands.length;
             mouseClick(H.find(screen, "step-" + name));
             compare(screen.backend.commands.length, before + 1, name);
@@ -141,18 +140,18 @@ TestCase {
     function test_the_ends_draw_the_steps_inactive_and_keep_their_place() {
         const screen = makeScreen(looking(0));
         const places = {};
-        for (const name of ["leave", "start", "back", "forward", "end", "flip"]) {
+        for (const name of ["start", "previous", "next", "end", "flip"]) {
             const b = H.find(screen, "step-" + name);
             verify(b.visible, name);
             places[name] = [b.x, b.y, b.width, b.height];
         }
         verify(!H.find(screen, "step-start").active);
-        verify(!H.find(screen, "step-back").active);
-        verify(H.find(screen, "step-forward").active);
-        mouseClick(H.find(screen, "step-back"));
+        verify(!H.find(screen, "step-previous").active);
+        verify(H.find(screen, "step-next").active);
+        mouseClick(H.find(screen, "step-previous"));
         compare(screen.backend.commands, []);
         screen.backend.state = looking(6);
-        verify(!H.find(screen, "step-forward").active);
+        verify(!H.find(screen, "step-next").active);
         verify(H.find(screen, "step-end").active, "End leaves the running game");
         for (const name of Object.keys(places)) {
             const b = H.find(screen, "step-" + name);
@@ -160,7 +159,7 @@ TestCase {
         }
         const view = makeScreen(archived(6));
         verify(!H.find(view, "step-end").active);
-        verify(!H.find(view, "step-forward").active);
+        verify(!H.find(view, "step-next").active);
         verify(H.find(view, "step-start").active);
     }
 
@@ -175,12 +174,9 @@ TestCase {
 
     function test_the_viewer_row_has_recent_games_and_goes_back_to_the_list() {
         const screen = makeScreen(archived(6));
-        compare(labels(H.find(screen, "stepButtons")), ["Recent games", "Start", "Back", "Forward", "End", "Flip board", "Analyse"]);
+        compare(labels(H.find(screen, "stepButtons")), ["Start", "Previous", "Next", "End", "Flip board", "Analyse"]);
         compare(H.find(screen, "statusLine").text, "Checkmate — you win.");
-        mouseClick(H.find(screen, "step-leave"));
-        compare(screen.backend.commands, [{
-                    "cmd": "recent"
-                }]);
+        verify(H.find(screen, "step-leave") === null, "no own exit in the viewer row; Back in the header goes to the list");
     }
 
     // Spec scenarios "Taps do nothing" and "Taps on the board do nothing"
@@ -287,8 +283,8 @@ TestCase {
             const board = H.find(screen, "board");
             const list = H.find(screen, "moveList");
             verify(row.visible);
-            compare(row.y, 1722);
-            compare(list.y, 1618);
+            compare(row.y, 1720);
+            compare(list.y, 1620);
             compare(list.y + list.height, row.y);
             compare(row.y + row.height, 1872);
             verify(board.y + board.height + 96 <= list.y);

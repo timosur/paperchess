@@ -17,7 +17,7 @@ Rectangle {
     readonly property var rows: open ? gameState.openings : []
 
     readonly property int rowHeight: 100
-    readonly property int listTop: 310
+    readonly property int listTop: 324
     readonly property int maxRows: 14
 
     // The areas marked for redraw by the last state message: the two side buttons and the list
@@ -65,22 +65,10 @@ Rectangle {
     height: 1872
     color: "white"
 
-    Text {
-        objectName: "openingsTitle"
-        x: 72
-        y: 40
-        width: 1260
-        height: 90
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 56
-        font.bold: true
-        text: Texts.openingsTitle
-    }
-
     ScreenButton {
         objectName: "openings-white"
         x: 72
-        y: 150
+        y: 164
         width: 620
         height: 140
         active: screen.gameState !== null
@@ -95,7 +83,7 @@ Rectangle {
     ScreenButton {
         objectName: "openings-black"
         x: 712
-        y: 150
+        y: 164
         width: 620
         height: 140
         active: screen.gameState !== null
@@ -174,16 +162,4 @@ Rectangle {
         text: Texts.openingsEmpty
     }
 
-    ScreenButton {
-        objectName: "openings-menu"
-        x: 24
-        y: 1722
-        width: 600
-        height: 150
-        active: screen.gameState !== null
-        label: Texts.openingsBackToMenu
-        onClicked: screen.send({
-                "cmd": "menu"
-            })
-    }
 }

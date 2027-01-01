@@ -24,7 +24,7 @@ TestCase {
     Component {
         id: screenComponent
 
-        LichessGameScreen {}
+        LichessGameScreenWithHeader {}
     }
 
     Component {
@@ -59,7 +59,7 @@ TestCase {
         return !(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y);
     }
 
-    readonly property var everything: ["gameStatus", "gameNotice", "barTop", "gameBoard", "barBottom", "infoStrip", "game-draw-accept", "game-draw-decline", "game-signin", "game-resign", "game-abort", "game-draw", "game-flip", "game-board", "game-yes", "game-no", "game-done"]
+    readonly property var everything: ["statusLine", "noticeLine", "barTop", "gameBoard", "barBottom", "infoStrip", "game-draw-accept", "game-draw-decline", "game-signin", "game-resign", "game-abort", "game-draw", "game-flip", "game-board", "game-yes", "game-no", "backButton"]
 
     // The visible named parts stay on the screen, do not overlap, and do not cut their text.
     function checkLayout(screen) {
@@ -91,13 +91,13 @@ TestCase {
         const screen = make();
         compare(screen.width, 1404);
         compare(screen.height, 1872);
-        compare(box(screen, "barTop"), [0, 130, 1404, 96]);
+        compare(box(screen, "barTop"), [0, 148, 1404, 96]);
         compare(H.find(H.find(screen, "barTop"), "barClock").x, 1020);
         compare(H.find(H.find(screen, "barTop"), "barClock").width, 360);
-        compare(box(screen, "gameBoard"), [54, 226, 1296, 1296]);
-        compare(box(screen, "barBottom"), [0, 1522, 1404, 96]);
+        compare(box(screen, "gameBoard"), [62, 244, 1280, 1280]);
+        compare(box(screen, "barBottom"), [0, 1524, 1404, 96]);
         compare(H.find(H.find(screen, "barBottom"), "barClock").x, 1020);
-        compare(box(screen, "infoStrip"), [24, 1618, 1356, 104]);
+        compare(box(screen, "infoStrip"), [24, 1620, 1356, 100]);
         // Four buttons of 330 px with gaps of 12 px.
         compare(box(screen, "game-resign"), [24, 1722, 330, 150]);
         compare(box(screen, "game-draw"), [366, 1722, 330, 150]);
@@ -105,13 +105,13 @@ TestCase {
         compare(box(screen, "game-board"), [1050, 1722, 330, 150]);
         // The board has 162 px squares and no move list is drawn.
         const board = H.find(screen, "gameBoard");
-        compare(board.size, 1296);
-        compare(board.squareSize, 162);
-        compare(H.find(screen, "square-e2").width, 162);
-        compare(H.find(screen, "square-e2").height, 162);
+        compare(board.size, 1280);
+        compare(board.squareSize, 160);
+        compare(H.find(screen, "square-e2").width, 160);
+        compare(H.find(screen, "square-e2").height, 160);
         verify(H.find(screen, "moveList") === null, "no MoveList");
         const shown = checkLayout(screen);
-        compare(shown, ["gameStatus", "barTop", "gameBoard", "barBottom", "infoStrip", "game-resign", "game-draw", "game-flip", "game-board"]);
+        compare(shown, ["statusLine", "barTop", "gameBoard", "barBottom", "infoStrip", "game-resign", "game-draw", "game-flip", "game-board", "backButton"]);
         compare(H.find(screen, "game-resign").label, "Resign");
         compare(H.find(screen, "game-draw").label, "Offer draw");
         compare(H.find(screen, "game-flip").label, "Flip board");
@@ -121,7 +121,7 @@ TestCase {
         compare(H.find(H.find(screen, "barBottom"), "barName").text, "You");
         compare(H.find(H.find(screen, "barBottom"), "barRating").text, "1710");
         compare(H.find(screen, "infoStrip").text, "Rapid 10 + 5 · casual · 2. Nf3");
-        compare(H.find(screen, "gameStatus").text, "Your move.");
+        compare(H.find(screen, "statusLine").text, "Your move.");
     }
 
     // game-screen-players 6.1: the buttons of the Lichess game carry their icons.
@@ -148,7 +148,8 @@ TestCase {
         const over = make({
                 "canDone": true
             });
-        compare(String(H.find(H.find(over, "game-done"), "buttonIcon").source).split("/").pop(), "done.png");
+        verify(H.find(over, "backButton").visible, "Back is drawn after the end");
+        compare(H.find(over, "backButton").active, true);
     }
 
     // game-screen-players: the bars follow the board, with their clocks, after `Flip board`.
@@ -225,7 +226,7 @@ TestCase {
                 seen++;
                 verify(part.width >= 120 && part.height >= 100, name + " is " + part.width + "×" + part.height + " in " + JSON.stringify(info));
             }
-            verify(seen > 0);
+            verify(seen > 0 || info.canDone === true, "seen=" + seen);
             const asking = make(info.canAbort ? info : {});
             if (info.canAbort || info.canResign === undefined) {
                 mouseClick(H.find(asking, info.canAbort ? "game-abort" : "game-resign"));
@@ -451,7 +452,7 @@ TestCase {
         verify(!H.find(screen, "game-yes").visible);
         verify(!H.find(screen, "game-no").visible);
         compare(H.find(screen, "infoStrip").text, "Rapid 10 + 5 · casual · 2. Nf3");
-        verify(H.find(screen, "game-done").visible);
+        verify(H.find(screen, "backButton").visible);
         // The refresh of that message holds the strip and the buttons, though the question went.
         compare(screen.dirty.infoStrip, true);
         compare(screen.dirty.buttons, true);
@@ -486,12 +487,14 @@ TestCase {
                 "opponentOffersDraw": true,
                 "canOfferDraw": false,
                 "info": "Bob offers a draw."
+            }, {
+                "notice": "Bob offers a draw."
             });
-        compare(box(screen, "game-draw-accept"), [24, 1620, 672, 100]);
-        compare(box(screen, "game-draw-decline"), [708, 1620, 672, 100]);
+        compare(box(screen, "game-draw-accept"), [24, 1622, 672, 100]);
+        compare(box(screen, "game-draw-decline"), [708, 1622, 672, 100]);
         compare(H.find(screen, "game-draw-accept").label, "Accept draw");
         compare(H.find(screen, "game-draw-decline").label, "Decline");
-        compare(H.find(screen, "gameNotice").text, "Bob offers a draw.");
+        compare(H.find(screen, "noticeLine").text, "Bob offers a draw.", "the offer is in the header notice");
         verify(!H.find(screen, "infoStrip").visible);
         checkLayout(screen);
         mouseClick(H.find(screen, "game-draw-accept"));
@@ -505,7 +508,7 @@ TestCase {
         screen.backend.state = H.gameState({});
         verify(!H.find(screen, "game-draw-accept").visible);
         verify(H.find(screen, "infoStrip").visible);
-        compare(H.find(screen, "gameNotice").text, "");
+        compare(H.find(screen, "noticeLine").text, "");
     }
 
     function test_offer_draw_and_flip_send_their_commands_and_an_own_offer_greys_the_button() {
@@ -526,8 +529,8 @@ TestCase {
         compare(H.find(screen, "infoStrip").text, "Draw offered.");
     }
 
-    // game-screen: the result and `Done`
-    function test_after_the_end_the_result_is_in_the_status_and_done_replaces_the_row() {
+    // After the end the row is replaced and the header's Back leaves for New game.
+    function test_after_the_end_the_result_is_in_the_status_and_back_replaces_done() {
         const screen = make({
                 "canResign": false,
                 "canOfferDraw": false,
@@ -537,19 +540,19 @@ TestCase {
                 "status": "Checkmate — you win.",
                 "gameOver": true
             });
-        compare(H.find(screen, "gameStatus").text, "Checkmate — you win.");
-        compare(box(screen, "game-done"), [24, 1722, 1356, 150]);
-        compare(H.find(screen, "game-done").label, "Done");
+        compare(H.find(screen, "statusLine").text, "Checkmate — you win.");
+        compare(box(screen, "backButton"), [24, 4, 200, 140]);
+        compare(H.find(screen, "backButton").label, "Back");
         for (const name of ["game-resign", "game-abort", "game-draw", "game-flip", "game-board"])
             verify(!H.find(screen, name).visible, name);
         checkLayout(screen);
-        mouseClick(H.find(screen, "game-done"));
+        mouseClick(H.find(screen, "backButton"));
         compare(screen.backend.commands, [{
-                "cmd": "done"
+                "cmd": "back"
             }]);
     }
 
-    // A game the app cannot play: no players, only the text and `Done`.
+    // A game the app cannot play: no players, only the text; Back leaves.
     function test_a_game_that_cannot_be_played_has_done_and_no_game() {
         const screen = make({
                 "opponent": "",
@@ -567,13 +570,13 @@ TestCase {
             }, {
                 "status": "This Lichess game cannot be played here. Open it on lichess.org."
             });
-        verify(H.find(screen, "game-done").visible);
+        verify(H.find(screen, "backButton").visible);
         verify(!H.find(screen, "game-resign").visible);
         compare(H.find(H.find(screen, "barTop"), "barName").text, "Opponent");
         compare(H.find(H.find(screen, "barBottom"), "barClockText").text, "");
-        mouseClick(H.find(screen, "game-done"));
+        mouseClick(H.find(screen, "backButton"));
         compare(screen.backend.commands, [{
-                "cmd": "done"
+                "cmd": "back"
             }]);
         checkLayout(screen);
     }
@@ -583,10 +586,10 @@ TestCase {
                 "lichess": null,
                 "status": "Resuming your Lichess game…"
             });
-        compare(H.find(screen, "gameStatus").text, "Resuming your Lichess game…");
+        compare(H.find(screen, "statusLine").text, "Resuming your Lichess game…");
         verify(!H.find(screen, "game-resign").active);
         verify(!H.find(screen, "game-draw").active);
-        verify(!H.find(screen, "game-done").visible);
+        verify(H.find(screen, "backButton").active, "Back is active on a game screen without a game");
     }
 
     function test_sign_in_again_is_in_the_info_strip_and_sends_sign_in() {
@@ -597,7 +600,7 @@ TestCase {
             }, {
                 "status": "Your Lichess sign-in is no longer valid."
             });
-        compare(box(screen, "game-signin"), [708, 1620, 672, 100]);
+        compare(box(screen, "game-signin"), [708, 1622, 672, 100]);
         compare(H.find(screen, "game-signin").label, "Sign in again");
         checkLayout(screen);
         mouseClick(H.find(screen, "game-signin"));
@@ -678,7 +681,7 @@ TestCase {
             });
         const picker = H.find(screen, "gamePromotionPicker");
         verify(picker.visible);
-        compare(H.find(screen, "gameStatus").text, "Promotion: put the new piece on the board, or pick it on the screen.");
+        compare(H.find(screen, "statusLine").text, "Promotion: put the new piece on the board, or pick it on the screen.");
         picker.chosen("r");
         compare(screen.backend.commands, [{
                 "cmd": "move",

@@ -26,21 +26,15 @@ TestCase {
     }
 
     Component {
-        id: menuComponent
+        id: newGameComponent
 
-        MenuScreen {}
-    }
-
-    Component {
-        id: lichessMenuComponent
-
-        LichessMenu {}
+        NewGameScreen {}
     }
 
     Component {
         id: signInComponent
 
-        SignInScreen {}
+        SignInScreenWithHeader {}
     }
 
     Component {
@@ -55,21 +49,27 @@ TestCase {
         return f;
     }
 
-    function lichessMenu(info, screen) {
-        return createTemporaryObject(lichessMenuComponent, testCase, {
+    // The Lichess panel of `New game`, with Lichess chosen (`setupLichess`).
+    function newGame(info) {
+        return createTemporaryObject(newGameComponent, testCase, {
                 "backend": fake(H.state({
-                        "screen": screen || "lichessMenu",
+                        "screen": "setup",
+                        "setupLichess": true,
                         "lichess": info
                     }))
             });
     }
 
     function signIn(info) {
+        const st = {
+            "screen": "signIn",
+            "lichess": info
+        };
+        // The sign-in status line sits in the header now: it comes from the state's `status`.
+        if (info && typeof info.status === "string")
+            st.status = info.status;
         return createTemporaryObject(signInComponent, testCase, {
-                "backend": fake(H.state({
-                        "screen": "signIn",
-                        "lichess": info
-                    }))
+                "backend": fake(H.state(st))
             });
     }
 
@@ -105,24 +105,26 @@ TestCase {
         return shown;
     }
 
-    // start-menu: The Lichess button
-    function test_the_lichess_button_is_where_the_design_puts_it_and_opens_the_menu() {
-        for (const state of [H.state({}), H.state({
+    // new-game: Choosing Lichess sends only `lichess`, also with a game in progress
+    function test_choosing_lichess_sends_only_lichess() {
+        for (const state of [H.state({
+                    "screen": "setup",
+                    "setupLichess": true
+                }), H.state({
+                    "screen": "setup",
+                    "setupLichess": true,
                     "gameInProgress": true,
-                    "moves": ["e4", "e5"],
-                    "opponent": "Stockfish · Normal · You play White"
+                    "moves": ["e4", "e5"]
                 })]) {
             const f = fake(state);
-            const menu = createTemporaryObject(menuComponent, testCase, {
+            const setup = createTemporaryObject(newGameComponent, testCase, {
                     "backend": f
                 });
-            const b = H.find(menu, "menu-lichess");
+            const b = H.find(setup, "choice-lichess");
             verify(b.visible);
-            compare([b.x, b.y, b.width, b.height], [72, 1736, 1260, 120]);
-            compare(b.label, "Play on Lichess");
             mouseClick(b);
             // No question, even with a game in progress; the one command is `lichess`.
-            verify(!H.find(menu, "confirmNewGame").visible);
+            verify(!H.find(setup, "confirmNewGame").visible);
             compare(f.commands, [
                     {
                         "cmd": "lichess"
@@ -131,163 +133,90 @@ TestCase {
         }
     }
 
-    // start-menu: No connection from the button (the frontend only sends the command; the backend's
-    // part is tested with the controller)
-    function test_before_the_first_state_the_lichess_button_does_nothing() {
+    // new-game: No connection from the button before the first state (the frontend only sends the
+    // command; the backend's part is tested with the controller)
+    function test_before_the_first_state_the_lichess_choice_does_nothing() {
         const f = fake(null);
-        const menu = createTemporaryObject(menuComponent, testCase, {
+        const setup = createTemporaryObject(newGameComponent, testCase, {
                 "backend": f
             });
-        const b = H.find(menu, "menu-lichess");
+        const b = H.find(setup, "choice-lichess");
         verify(!b.active);
         mouseClick(b);
         compare(f.commands.length, 0);
     }
 
-    // lichess-game: a refusal is shown in the Lichess menu
-    function test_the_notice_is_shown_in_the_lichess_menu() {
-        const menu = lichessMenu(H.menuInfo({}));
-        compare(H.find(menu, "lichessNotice").text, "");
-        menu.backend.state = H.state({
-                "screen": "lichessMenu",
+    // lichess-game: a refusal is shown on the New game screen
+    function test_the_notice_is_shown_on_the_new_game_screen() {
+        const setup = newGame(H.menuInfo({}));
+        compare(H.find(setup, "setupNotice").text, "");
+        setup.backend.state = H.state({
+                "screen": "setup",
+                "setupLichess": true,
                 "lichess": H.menuInfo({}),
                 "notice": "The game could not be started."
             });
-        compare(H.find(menu, "lichessNotice").text, "The game could not be started.");
+        compare(H.find(setup, "setupNotice").text, "The game could not be started.");
     }
 
-    // game-screen: Back to the start menu
-    function test_back_to_menu_leads_to_the_start_menu() {
-        const menu = lichessMenu(H.menuInfo({}));
-        const back = H.find(menu, "lichess-back");
-        compare(back.label, "Back to menu");
-        mouseClick(back);
-        compare(menu.backend.commands, [
-                {
-                    "cmd": "lichessBack"
-                }
-            ]);
-        // The backend then names the start menu.
+    // menu-navigation: Back on New game sends the one `back` command; on Home it is inactive
+    function test_back_from_new_game_sends_back() {
         const main = createTemporaryObject(mainComponent, testCase);
         const backend = main.children[0];
-        backend.state = H.state({
-                "screen": "lichessMenu",
+        const loader = backend.children[0];
+        loader.messageReceived(2, JSON.stringify(H.state({
+                "screen": "setup",
                 "lichess": H.menuInfo({})
-            });
-        verify(H.find(main, "lichess-back").visible);
-        verify(!H.find(main, "menu-start").visible);
-        backend.state = H.state({
+            })));
+        const back = H.find(main, "backButton");
+        verify(back.visible);
+        verify(back.active);
+        verify(!H.find(main, "home-play").visible);
+        // On Home the one Back button is inactive.
+        loader.messageReceived(2, JSON.stringify(H.state({
                 "screen": "menu",
                 "gameInProgress": true,
                 "moves": ["e4"]
-            });
-        verify(!H.find(main, "lichess-back").visible);
-        verify(H.find(main, "menu-continue").visible);
+            })));
+        verify(H.find(main, "home-play").visible);
+        verify(!H.find(main, "backButton").active);
     }
 
     // game-screen: A screen is chosen by the backend
     function test_the_backend_names_the_screen() {
         const main = createTemporaryObject(mainComponent, testCase);
         const backend = main.children[0];
-        const visible = () => ["menu-start", "lichess-back", "signin-cancel", "statusLine"].filter(n => H.find(main, n).visible);
-        compare(visible(), ["menu-start"], "before the first state");
-        backend.state = H.state({
-                "screen": "lichessMenu",
+        const loader = backend.children[0];
+        const send = st => loader.messageReceived(2, JSON.stringify(st));
+        const visible = () => ["home-play", "choice-stockfish", "signInQr"].filter(n => H.find(main, n).visible);
+        compare(visible(), ["home-play"], "before the first state");
+        send(H.state({
+                "screen": "setup",
                 "lichess": H.menuInfo({})
-            });
-        compare(visible(), ["lichess-back"]);
-        backend.state = H.state({
+            }));
+        compare(visible(), ["choice-stockfish"]);
+        send(H.state({
                 "screen": "signIn",
                 "lichess": H.signInInfo({})
-            });
-        compare(visible(), ["signin-cancel"]);
-        backend.state = H.state({
-                "screen": "offline"
-            });
-        compare(visible(), ["statusLine"]);
-        backend.state = H.state({
+            }));
+        compare(visible(), ["signInQr"]);
+        send(H.state({
                 "screen": "menu"
-            });
-        compare(visible(), ["menu-start"]);
-        // Anything else is the start menu, also when it comes unsanitised.
+            }));
+        compare(visible(), ["home-play"]);
+        // Anything else is Home, also when it comes unsanitised.
         for (const unknown of ["puzzle", "", 3, null, "lichess"]) {
-            backend.state = H.state({
+            send(H.state({
                     "screen": unknown
-                });
-            compare(visible(), ["menu-start"], String(unknown));
+                }));
+            compare(visible(), ["home-play"], String(unknown));
         }
-        // A Lichess screen without its object has nothing to show: the start menu stays.
-        backend.state = H.state({
+        // A sign-in screen without its object has nothing to show: Home stays.
+        send(H.state({
                 "screen": "signIn",
                 "lichess": null
-            });
-        verify(!H.find(main, "signin-cancel").visible);
-    }
-
-    function test_the_lichess_menu_signed_out() {
-        const menu = lichessMenu(H.menuInfo({}));
-        compare(H.find(menu, "lichessTitle").text, "Lichess");
-        compare(H.find(menu, "lichessText").text, "Sign in to play on Lichess. Offline play does not need an account.");
-        const signin = H.find(menu, "lichess-signin");
-        compare([signin.x, signin.y, signin.width, signin.height], [24, 330, 1356, 160]);
-        compare(signin.label, "Sign in to Lichess");
-        const back = H.find(menu, "lichess-back");
-        compare([back.x, back.y, back.width, back.height], [24, 530, 1356, 160]);
-        verify(!H.find(menu, "lichess-signout").visible);
-        verify(!H.find(menu, "lichess-play").visible);
-        checkLayout(menu, ["lichessStatus", "lichessTitle", "lichessText", "lichess-signin", "lichess-play", "lichess-signout", "lichess-back"]);
-        mouseClick(signin);
-        compare(menu.backend.commands, [
-                {
-                    "cmd": "signIn"
-                }
-            ]);
-    }
-
-    function test_the_lichess_menu_signed_in() {
-        const menu = lichessMenu(H.menuInfo({
-                "account": "in",
-                "name": "Alice",
-                "text": "Signed in as Alice"
             }));
-        compare(H.find(menu, "lichessText").text, "Signed in as Alice");
-        verify(!H.find(menu, "lichess-signin").visible);
-        const ys = {};
-        for (const [name, label, y] of [["lichess-play", "Play a game", 330], ["lichess-signout", "Sign out", 530], ["lichess-back", "Back to menu", 730]]) {
-            const b = H.find(menu, name);
-            verify(b.visible, name);
-            compare(b.label, label);
-            compare([b.x, b.y, b.width, b.height], [24, y, 1356, 160], name);
-            ys[name] = b;
-        }
-        checkLayout(menu, ["lichessStatus", "lichessTitle", "lichessText", "lichess-signin", "lichess-play", "lichess-signout", "lichess-back"]);
-        mouseClick(ys["lichess-signout"]);
-        mouseClick(ys["lichess-play"]);
-        compare(menu.backend.commands, [
-                {
-                    "cmd": "signOut"
-                },
-                {
-                    "cmd": "play"
-                }
-            ], "`Play a game` sends play");
-    }
-
-    function test_the_lichess_menu_with_an_expired_token_and_the_status() {
-        const menu = lichessMenu(H.menuInfo({
-                "account": "expired",
-                "text": "Your Lichess sign-in is no longer valid.",
-                "status": "Signed out."
-            }));
-        compare(H.find(menu, "lichessText").text, "Your Lichess sign-in is no longer valid.");
-        compare(H.find(menu, "lichess-signin").label, "Sign in again");
-        verify(!H.find(menu, "lichess-signout").visible);
-        compare(H.find(menu, "lichessStatus").text, "Signed out.");
-        const wide = lichessMenu(H.menuInfo({
-                "status": "Signed out on this tablet. Lichess could not be reached to revoke the token: revoke it at lichess.org/account/oauth/token."
-            }));
-        const status = H.find(wide, "lichessStatus");
-        verify(status.contentHeight <= status.height, "the long status fits its 130 px");
+        verify(!H.find(main, "signInQr").visible);
     }
 
     // lichess-auth: The sign-in screen (the frontend's part), at 1404×1872
@@ -295,7 +224,7 @@ TestCase {
         const screen = signIn(H.signInInfo({}));
         compare(screen.width, 1404);
         compare(screen.height, 1872);
-        compare(H.find(screen, "signInStatus").text, "Waiting for you…");
+        compare(H.find(screen, "statusLine").text, "Waiting for you…");
         compare(H.find(screen, "signInTitle").text, "Sign in to Lichess");
         compare(H.find(screen, "signInStep1").text, "1. On your phone or computer, scan the code or open the address.");
         compare(H.find(screen, "signInStep2").text, "2. Log in to Lichess and tap Authorize.");
@@ -304,18 +233,10 @@ TestCase {
         compare(H.find(screen, "signInWifi").text, "http://192.168.1.23:41234/s/AbCdEfGhIjKlMnOpQrStUv");
         compare(H.find(screen, "signInWifiLabel").text, "Wi-Fi:");
         const qr = H.find(screen, "signInQr");
-        compare([qr.x, qr.y, qr.width, qr.height], [415, 520, 574, 574]);
-        const cancel = H.find(screen, "signin-cancel");
-        compare([cancel.x, cancel.y, cancel.width, cancel.height], [24, 1722, 600, 150]);
+        compare([qr.x, qr.y, qr.width, qr.height], [415, 538, 574, 574]);
         verify(!H.find(screen, "signin-retry").visible);
         compare(H.find(screen, "signInHint").text, "");
-        checkLayout(screen, ["signInStatus", "signInTitle", "signInStep1", "signInStep2", "signInStep3", "signInNote", "signInQr", "signInWifiLabel", "signInWifi", "signInHint", "signin-cancel", "signin-retry"]);
-        mouseClick(cancel);
-        compare(screen.backend.commands, [
-                {
-                    "cmd": "signInCancel"
-                }
-            ]);
+        checkLayout(screen, ["statusLine", "signInTitle", "signInStep1", "signInStep2", "signInStep3", "signInNote", "signInQr", "signInWifiLabel", "signInWifi", "signInHint", "signin-retry"]);
     }
 
     function test_the_sign_in_screen_with_the_hint_and_a_failure() {
@@ -324,7 +245,7 @@ TestCase {
                 "hint": hint
             }));
         compare(H.find(screen, "signInHint").text, hint);
-        const names = ["signInStatus", "signInTitle", "signInStep1", "signInStep2", "signInStep3", "signInNote", "signInQr", "signInWifiLabel", "signInWifi", "signInHint", "signin-cancel", "signin-retry"];
+        const names = ["statusLine", "signInTitle", "signInStep1", "signInStep2", "signInStep3", "signInNote", "signInQr", "signInWifiLabel", "signInWifi", "signInHint", "signin-retry"];
         checkLayout(screen, names);
         const failed = signIn(H.signInInfo({
                 "phase": "failed",
@@ -339,21 +260,18 @@ TestCase {
         verify(!H.find(failed, "signInQr").visible);
         checkLayout(failed, names);
         mouseClick(retry);
-        mouseClick(H.find(failed, "signin-cancel"));
         compare(failed.backend.commands, [
                 {
                     "cmd": "signIn"
-                },
-                {
-                    "cmd": "signInCancel"
                 }
             ]);
-        // While the code is exchanged Cancel waits.
+        // While the code is exchanged there is no way out on the screen itself; the header's Back
+        // is inactive (tested with the backend's `back` state).
         const busy = signIn(H.signInInfo({
                 "phase": "signingIn",
                 "status": "Signing in…"
             }));
-        verify(!H.find(busy, "signin-cancel").active);
+        verify(!H.find(busy, "signin-retry").visible);
     }
 
     // game-screen: The QR code
@@ -392,12 +310,13 @@ TestCase {
         for (const status of ["Log in on Lichess, then tap Authorize.", "Waiting for you…", "Signing in…"]) {
             screen.backend.state = H.state({
                     "screen": "signIn",
+                    "status": status,
                     "lichess": H.signInInfo({
                             "status": status,
                             "qr": rows.slice()
                         })
                 });
-            compare(H.find(screen, "signInStatus").text, status);
+            compare(H.find(screen, "statusLine").text, status);
             compare(code.made, made, "drawn once");
         }
         // Another code is drawn.
@@ -417,7 +336,7 @@ TestCase {
         const backend = createTemporaryObject(backendComponent, testCase);
         const loader = backend.children[0];
         loader.messageReceived(2, JSON.stringify({
-                "screen": "lichessMenu",
+                "screen": "setup",
                 "lichess": {
                     "info": "i".repeat(5000),
                     "canAbort": "yes",
@@ -434,7 +353,7 @@ TestCase {
         for (const key of ["canAbort", "canResign", "canOfferDraw", "drawOffered", "opponentOffersDraw", "opponentGone", "canDone"])
             compare(l[key], false, key);
         loader.messageReceived(2, JSON.stringify({
-                "screen": "lichessMenu",
+                "screen": "setup",
                 "lichess": {
                     "info": "Bob offers a draw.",
                     "opponentOffersDraw": true,
@@ -453,7 +372,7 @@ TestCase {
         const screen = createTemporaryObject(signInComponent, testCase, {
                 "backend": backend
             });
-        const menu = createTemporaryObject(lichessMenuComponent, testCase, {
+        const setup = createTemporaryObject(newGameComponent, testCase, {
                 "backend": backend
             });
         const hostile = [
@@ -471,7 +390,7 @@ TestCase {
                 }
             },
             {
-                "screen": "lichessMenu",
+                "screen": "setup",
                 "lichess": {
                     "account": "root",
                     "name": "n".repeat(5000),
@@ -498,7 +417,7 @@ TestCase {
                 "lichess": "text"
             },
             {
-                "screen": "lichessMenu"
+                "screen": "setup"
             }
         ];
         for (const message of hostile) {
@@ -518,13 +437,12 @@ TestCase {
                 compare(typeof s.lichess.retry, "boolean");
             }
             verify(screen.open === (s.screen === "signIn" && s.lichess !== null));
-            verify(menu.open === (s.screen === "lichessMenu" && s.lichess !== null));
+            verify(setup.open === (s.screen === "setup"));
             verify(H.find(screen, "signInQr").runs.length < 1100);
         }
-        // An unknown phase leaves the way out: `Cancel` and `Try again`.
+        // An unknown phase leaves the way out: `Try again`.
         loader.messageReceived(2, JSON.stringify(hostile[0]));
         verify(H.find(screen, "signin-retry").visible);
-        verify(H.find(screen, "signin-cancel").active);
         // 33 rows of 33 are kept; one row of 34 spoils the whole code (nothing half-drawn).
         loader.messageReceived(2, JSON.stringify({
                 "screen": "signIn",

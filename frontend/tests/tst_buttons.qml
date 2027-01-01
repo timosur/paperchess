@@ -24,7 +24,7 @@ TestCase {
     Component {
         id: screenComponent
 
-        GameScreen {}
+        GameScreenWithHeader {}
     }
 
     Component {
@@ -42,7 +42,6 @@ TestCase {
     }
 
     readonly property var labels: ({
-            "menu": "Menu",
             "moves": "Moves",
             "takeBack": "Take back",
             "resign": "Resign",
@@ -62,14 +61,13 @@ TestCase {
         return String(image.source).split("/").pop();
     }
 
-    // Spec scenario "Five buttons"
-    function test_five_buttons_of_262_px_each_with_an_icon_above_the_label() {
+    // Spec scenario "Four buttons"
+    function test_four_buttons_share_the_row_with_an_icon_above_the_label() {
         const screen = makeScreen(H.state({
                 "boardAvailable": false,
                 "engine": "idle"
             }));
         const icons = {
-            "menu": "menu.png",
             "moves": "moves.png",
             "takeBack": "takeback.png",
             "resign": "resign.png",
@@ -79,8 +77,8 @@ TestCase {
         for (const name in icons) {
             const b = H.find(screen, "button-" + name);
             verify(b.visible, name);
-            verify(Math.abs(b.width - 1308 / 5) < 0.01, name + " " + b.width);
-            compare(b.height, 150);
+            verify(Math.abs(b.width - 330) < 0.01, name + " " + b.width);
+            compare(b.height, 152);
             compare(b.label, labels[name]);
             compare(file(icon(b)), icons[name]);
             tryCompare(icon(b), "status", Image.Ready);
@@ -90,14 +88,14 @@ TestCase {
             compare(labelOf(b).text, labels[name]);
             shown++;
         }
-        compare(shown, 5);
+        compare(shown, 4);
         verify(!H.find(screen, "button-board").visible);
         verify(!H.find(screen, "button-restartEngine").visible);
     }
 
     // Spec scenario "Six and seven buttons"
     function test_six_and_seven_buttons_keep_every_label_whole() {
-        const cases = [["idle", true, 6, 216], ["stopped", true, 7, 1284 / 7]];
+        const cases = [["idle", true, 5, 261.6], ["stopped", true, 6, 216]];
         for (const [engine, board, count, width] of cases) {
             const screen = makeScreen(H.state({
                     "boardAvailable": board,
@@ -105,7 +103,7 @@ TestCase {
                     "engine": engine
                 }));
             let shown = 0;
-            for (const name of ["menu", "moves", "takeBack", "resign", "flip", "board", "restartEngine"]) {
+            for (const name of ["moves", "takeBack", "resign", "flip", "board", "restartEngine"]) {
                 const b = H.find(screen, "button-" + name);
                 if (!b.visible)
                     continue;

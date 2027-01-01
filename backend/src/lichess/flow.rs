@@ -195,6 +195,12 @@ impl Flow {
         }
     }
 
+    /// The id of the open name request (tests answer it by hand).
+    #[cfg(test)]
+    pub fn name_request_id(&self) -> u64 {
+        self.name_request.expect("a name request is open")
+    }
+
     /// The token to ask `GET /api/account` with: signed in, no name yet, nothing asked.
     pub fn name_wanted(&self) -> Option<Token> {
         match &self.account {

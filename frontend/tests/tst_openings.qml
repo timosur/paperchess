@@ -24,19 +24,19 @@ TestCase {
     Component {
         id: listComponent
 
-        OpeningsScreen {}
+        OpeningsScreenWithHeader {}
     }
 
     Component {
         id: detailComponent
 
-        OpeningScreen {}
+        OpeningScreenWithHeader {}
     }
 
     Component {
-        id: menuComponent
+        id: practiceComponent
 
-        MenuScreen {}
+        PracticeScreen {}
     }
 
     Component {
@@ -121,7 +121,7 @@ TestCase {
     function test_the_list_shows_the_title_the_sides_and_the_rows() {
         const s = make(listComponent, listState(3));
         verify(s.visible);
-        compare(H.find(s, "openingsTitle").text, "Openings");
+        compare(H.find(s, "headerTitle").text, "Openings");
         compare(H.find(s, "openings-white").label, "For White");
         compare(H.find(s, "openings-black").label, "For Black");
         verify(H.find(s, "openings-white").chosen);
@@ -130,7 +130,7 @@ TestCase {
         compare(H.find(s, "openings-row-eco-2").text, "B90");
         verify(!H.find(s, "openings-row-3").visible);
         verify(!H.find(s, "openingsEmpty").visible);
-        compare(H.find(s, "openings-menu").label, "Back to menu");
+        compare(H.find(s, "backButton").label, "Back");
     }
 
     function test_the_taps_send_the_commands() {
@@ -139,7 +139,7 @@ TestCase {
         mouseClick(H.find(s, "openings-white"));
         mouseClick(H.find(s, "openings-row-1"));
         mouseClick(H.find(s, "openings-row-9"));
-        mouseClick(H.find(s, "openings-menu"));
+        mouseClick(H.find(s, "backButton"));
         compare(s.backend.commands, [
                 {
                     "cmd": "openingsSide",
@@ -154,7 +154,7 @@ TestCase {
                     "id": "opening-1"
                 },
                 {
-                    "cmd": "menu"
+                    "cmd": "back"
                 }
             ]);
     }
@@ -184,10 +184,10 @@ TestCase {
         const s = make(listComponent, listState(0));
         verify(H.find(s, "openingsEmpty").visible);
         compare(H.find(s, "openingsEmpty").text, "No openings could be loaded.");
-        mouseClick(H.find(s, "openings-menu"));
+        mouseClick(H.find(s, "backButton"));
         compare(s.backend.commands, [
                 {
-                    "cmd": "menu"
+                    "cmd": "back"
                 }
             ]);
     }
@@ -195,7 +195,7 @@ TestCase {
     // Spec scenario "List layout"
     function test_the_list_fits_1404_by_1872_with_14_rows() {
         const s = make(listComponent, listState(14));
-        const names = ["openingsTitle", "openings-white", "openings-black", "openings-menu"];
+        const names = ["headerTitle", "openings-white", "openings-black", "backButton"];
         for (let i = 0; i < 14; i++)
             names.push("openings-row-" + i);
         noOverlap(s, names);
@@ -207,11 +207,11 @@ TestCase {
             verify(!name.truncated, "the longest name is cut off");
             verify(name.x + name.width <= eco.x, "name and ECO overlap");
         }
-        for (const b of ["openings-white", "openings-black", "openings-menu"]) {
+        for (const b of ["openings-white", "openings-black", "backButton"]) {
             verify(H.find(s, b).width >= 120 && H.find(s, b).height >= 100);
         }
         const last = H.find(s, "openings-row-13");
-        verify(last.y + last.height <= H.find(s, "openings-menu").y);
+        verify(last.y + last.height <= 1872);
     }
 
     function test_the_list_is_hidden_on_other_screens_and_sends_nothing_before_a_state() {
@@ -228,17 +228,17 @@ TestCase {
     function test_the_detail_at_the_start_has_grey_back_and_start() {
         const s = make(detailComponent, detailState(0, H.START_FEN, null));
         verify(s.visible);
-        compare(H.find(s, "openingName").text, "Italian Game");
-        compare(H.find(s, "openingSubtitle").text, "C50 · For White");
+        compare(H.find(s, "headerTitle").text, "Italian Game");
+        compare(H.find(s, "headerSubtitle").text, "C50 · For White");
         compare(H.find(s, "openingIdea").text, idea);
         compare(H.find(s, "openingBoard").orientation, "white");
         compare(H.find(s, "openingBoard").width, 1080);
-        verify(!H.find(s, "opening-back").active);
+        verify(!H.find(s, "opening-previous").active);
         verify(!H.find(s, "opening-start").active);
-        verify(H.find(s, "opening-forward").active);
+        verify(H.find(s, "opening-next").active);
         const texts = s.tokens.map(t => t.text);
         compare(texts[0], "Start position");
-        mouseClick(H.find(s, "opening-back"));
+        mouseClick(H.find(s, "opening-previous"));
         mouseClick(H.find(s, "opening-start"));
         compare(s.backend.commands, [], "grey buttons send nothing");
     }
@@ -248,7 +248,7 @@ TestCase {
         o.opening.side = "black";
         const s = make(detailComponent, o);
         compare(H.find(s, "openingBoard").orientation, "black");
-        compare(H.find(s, "openingSubtitle").text, "C50 · For Black");
+        compare(H.find(s, "headerSubtitle").text, "C50 · For Black");
     }
 
     // Spec scenario "Step forward and back"
@@ -257,10 +257,10 @@ TestCase {
                 "from": "e7",
                 "to": "e5"
             }));
-        mouseClick(H.find(s, "opening-forward"));
-        mouseClick(H.find(s, "opening-back"));
+        mouseClick(H.find(s, "opening-next"));
+        mouseClick(H.find(s, "opening-previous"));
         mouseClick(H.find(s, "opening-start"));
-        mouseClick(H.find(s, "opening-list"));
+        mouseClick(H.find(s, "backButton"));
         compare(s.backend.commands, [
                 {
                     "cmd": "openingPly",
@@ -275,7 +275,7 @@ TestCase {
                     "ply": 0
                 },
                 {
-                    "cmd": "openings"
+                    "cmd": "back"
                 }
             ]);
         const current = s.tokens.filter(t => t.current).map(t => t.text);
@@ -300,9 +300,9 @@ TestCase {
             }));
         const texts = s.tokens.map(t => t.text);
         compare(texts[texts.length - 1], "· End of the line");
-        verify(!H.find(s, "opening-forward").active);
-        verify(H.find(s, "opening-back").active);
-        mouseClick(H.find(s, "opening-forward"));
+        verify(!H.find(s, "opening-next").active);
+        verify(H.find(s, "opening-previous").active);
+        mouseClick(H.find(s, "opening-next"));
         compare(s.backend.commands, []);
     }
 
@@ -343,7 +343,7 @@ TestCase {
         o.opening.idea = longIdea;
         o.opening.name = "Sicilian Defense: Najdorf Variation";
         const s = make(detailComponent, o);
-        noOverlap(s, ["openingName", "openingSubtitle", "openingBoard", "openingLine", "opening-back", "opening-forward", "opening-start", "openingIdea", "opening-list"]);
+        noOverlap(s, ["headerTitle", "headerSubtitle", "openingBoard", "openingLine", "opening-previous", "opening-next", "opening-start", "openingIdea", "backButton"]);
         const line = H.find(s, "openingLine");
         let bottom = 0;
         let count = 0;
@@ -360,9 +360,9 @@ TestCase {
         verify(idea.lineCount <= 5, "the idea needs " + idea.lineCount + " lines");
         verify(!idea.truncated, "the idea text is cut off");
         verify(idea.contentHeight <= idea.height);
-        for (const b of ["opening-back", "opening-forward", "opening-start", "opening-list"])
+        for (const b of ["opening-previous", "opening-next", "opening-start", "backButton"])
             verify(H.find(s, b).width >= 120 && H.find(s, b).height >= 100);
-        const name = H.find(s, "openingName");
+        const name = H.find(s, "headerTitle");
         verify(name.contentWidth <= name.width);
     }
 
@@ -375,15 +375,16 @@ TestCase {
     // ---- the menu and Main ----
 
     // Spec scenarios "The Openings button" and "A game in progress" (the button side)
-    function test_the_menu_button_sends_openings_also_with_a_game_in_progress() {
-        const m = make(menuComponent, H.state({
+    function test_the_practice_button_sends_openings_also_with_a_game_in_progress() {
+        const m = make(practiceComponent, H.state({
+                "screen": "practice",
                 "gameInProgress": true,
                 "moves": ["e4", "e5"]
             }));
-        const b = H.find(m, "menu-openings");
+        const b = H.find(m, "practice-openings");
         compare(b.label, "Openings");
         compare(b.width, 1260);
-        compare(b.height, 120);
+        compare(b.height, 200);
         mouseClick(b);
         compare(m.backend.commands, [
                 {
@@ -392,25 +393,22 @@ TestCase {
             ]);
     }
 
-    function test_the_menu_button_overlaps_nothing_and_moves_nothing() {
-        const m = make(menuComponent, H.state({
+    function test_the_practice_buttons_overlap_nothing() {
+        const m = make(practiceComponent, H.state({
+                "screen": "practice",
                 "gameInProgress": true,
                 "moves": ["e4", "e5"]
             }));
-        const b = H.find(m, "menu-openings");
-        verify(H.find(m, "menu-lichess").visible && b.visible, "both buttons are shown");
-        for (const n of ["menuTitle", "menu-continue", "menu-recent", "menuHeadingPlayOn", "menu-screen", "menu-board", "menuNotice", "menuHeadingNewGame", "choice-white", "choice-black", "choice-random", "level-1320", "level-Max", "strengthNote", "menu-start", "menu-lichess"]) {
-            const it = H.find(m, n);
-            verify(it !== null, n);
-            verify(!overlap(it, b), n + " overlaps the Openings button");
-        }
+        const b = H.find(m, "practice-openings");
+        const p = H.find(m, "practice-puzzles");
+        verify(p.visible && b.visible, "both buttons are shown");
+        verify(!overlap(p, b), "the two buttons overlap");
         verify(b.y + b.height <= m.height);
-        compare(H.find(m, "menu-start").y, 1300, "the start button has not moved");
     }
 
-    function test_the_menu_button_is_inactive_before_the_first_state() {
-        const m = make(menuComponent, null);
-        const b = H.find(m, "menu-openings");
+    function test_the_practice_button_is_inactive_before_the_first_state() {
+        const m = make(practiceComponent, null);
+        const b = H.find(m, "practice-openings");
         verify(!b.active);
         mouseClick(b);
         compare(m.backend.commands, []);
@@ -420,9 +418,9 @@ TestCase {
         const main = createTemporaryObject(mainComponent, testCase);
         verify(main !== null);
         const backend = main.children[0];
-        const listScreen = H.find(main, "openingsTitle").parent;
-        const detailScreen = H.find(main, "openingName").parent;
-        const menu = H.find(main, "menuTitle").parent;
+        const listScreen = H.find(main, "openings-white").parent;
+        const detailScreen = H.find(main, "openingLine").parent;
+        const menu = H.find(main, "home-play").parent;
         backend.children[0].messageReceived(2, JSON.stringify(listState(3)));
         verify(listScreen.visible);
         verify(!detailScreen.visible);
@@ -438,11 +436,9 @@ TestCase {
         compare(Texts.openingsTitle, "Openings");
         compare(Texts.openingsWhite, "For White");
         compare(Texts.openingsBlack, "For Black");
-        compare(Texts.openingStepBack, "Back");
-        compare(Texts.openingStepForward, "Forward");
+        compare(Texts.openingStepBack, "Previous");
+        compare(Texts.openingStepForward, "Next");
         compare(Texts.openingStepStart, "Start");
-        compare(Texts.openingBackToList, "Back to list");
-        compare(Texts.openingsBackToMenu, "Back to menu");
         compare(Texts.openingsEmpty, "No openings could be loaded.");
         compare(Texts.openingEndOfLine, "· End of the line");
         compare(Texts.openingStartPosition, "Start position");
