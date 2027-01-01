@@ -302,10 +302,19 @@ fn each_colour_of_a_lichess_game_gets_its_own_clock_text() {
     let mut c = started(&rig);
     inject_line(&mut c, state_line("e2e4 e7e5", 600_000, 540_000));
     let s = c.state();
-    assert_ne!(s["lichess"]["clocks"]["own"], s["lichess"]["clocks"]["opponent"], "{s}");
+    assert_ne!(
+        s["lichess"]["clocks"]["own"], s["lichess"]["clocks"]["opponent"],
+        "{s}"
+    );
     // The user is White in this rig.
-    assert_eq!(s["players"]["white"]["clock"], s["lichess"]["clocks"]["own"]);
-    assert_eq!(s["players"]["black"]["clock"], s["lichess"]["clocks"]["opponent"]);
+    assert_eq!(
+        s["players"]["white"]["clock"],
+        s["lichess"]["clocks"]["own"]
+    );
+    assert_eq!(
+        s["players"]["black"]["clock"],
+        s["lichess"]["clocks"]["opponent"]
+    );
 }
 
 #[test]

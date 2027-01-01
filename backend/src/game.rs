@@ -304,6 +304,7 @@ impl Game {
     }
 
     /// The letters of the pieces `colour` has captured, queen first.
+    #[cfg(test)]
     pub fn captured(&self, colour: Color) -> String {
         self.material_at(self.plies.len())
             .captured(colour)
@@ -311,6 +312,7 @@ impl Game {
     }
 
     /// The material lead of `colour` on the board, `0` when it is not ahead.
+    #[cfg(test)]
     pub fn lead(&self, colour: Color) -> u8 {
         self.material_at(self.plies.len()).lead(colour)
     }

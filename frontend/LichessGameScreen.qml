@@ -29,7 +29,6 @@ Rectangle {
     readonly property string topColour: gameState !== null && gameState.orientation === "black" ? "white" : "black"
     readonly property string bottomColour: topColour === "white" ? "black" : "white"
     readonly property var players: gameState !== null && gameState.players ? gameState.players : null
-    readonly property string running: info !== null && info.running ? info.running : ""
     readonly property string boardState: gameState !== null && gameState.board ? gameState.board : "disconnected"
     readonly property bool boardAvailable: gameState !== null && gameState.boardAvailable === true
 

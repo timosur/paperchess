@@ -413,7 +413,6 @@ function exportView(v) {
     };
 }
 
-// `value` is whatever JSON.parse gave; the result is null when it is not an object at all.
 // The two sides of the game screen's bars (`game-screen-players`). Each side always has every field
 // and a bounded one: a name of at most 40 characters, a rating text of at most 20, the kind `engine`
 // or `person`, captured pieces as at most 15 FEN letters, a lead from 0 to 39, a clock of digits,
@@ -447,6 +446,7 @@ function players(v, userColour) {
     };
 }
 
+// `value` is whatever JSON.parse gave; the result is null when it is not an object at all.
 function sanitize(value) {
     if (!isObject(value))
         return null;

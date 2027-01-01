@@ -159,9 +159,9 @@ The captured pieces of the player bars are the same drawings at 36×36 px
 the same way with `--output-width 36 --output-height 36`. The avatars (`avatar-engine`,
 `avatar-person`, 72×72) and the icons of the buttons (56×56) are our own work, drawn by
 `perl scripts/make-art.pl frontend` (core Perl only) and committed; `scripts/check-art.pl` checks
-their sizes and content as part of `make check`. In the sandbox the twelve pieces and the ten small
-ones were rendered with the crates.io crate `resvg` (the drawing is the same as cairosvg's, to the
-eye) because `cairosvg` needs a Mac.
+their sizes and content as part of `make check`. The board pieces and the captured pieces in the
+sandbox were rendered with `resvg`, not `cairosvg`; the icons and avatars are drawn by
+`scripts/make-art.pl`.
 
 ## The wrapper
 
