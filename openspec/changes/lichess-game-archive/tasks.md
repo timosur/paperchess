@@ -14,7 +14,7 @@ Every section leaves `make check` passing (no warning). Tests use recorded `game
 - [ ] 2.1 Map Lichess `status` and `winner` to result and reason (design D4), with no panic on any word or winner. Tests: game-archive: Every status is stored with a reason, An aborted game is not stored.
 - [ ] 2.2 Write the entry from `LiveGame` in `play_end_check`, before the marker is deleted; not for fewer than two plies. Tests: game-archive: A finished game appears in Recent games, The offline save is untouched.
 - [ ] 2.3 The same write when a game that ended while the app was closed is found again, and after a kill between the write and the marker. Tests: game-archive: The game ended while the app was closed, The app is killed between the end and the marker.
-- [ ] 2.4 A failed write: release the marker, show `The game could not be added to Recent games.`, retry at `Done`. Tests: game-archive: The write fails.
+- [ ] 2.4 A failed write: release the marker, show `The game could not be added to Recent games.`, retry when the user leaves the finished game (`Done`; `Back` after `menu-navigation`). Tests: game-archive: The write fails.
 - [ ] 2.5 No request, no name in any log line or request. Tests: game-archive: No name leaves the tablet.
 
 ## 3. Recent games and the viewer
@@ -25,7 +25,7 @@ Every section leaves `make check` passing (no warning). Tests use recorded `game
 
 ## 4. Analysis and puzzles
 
-- [ ] 4.1 Guard tests (no production change expected): analysis refused with a just-ended game on screen, allowed after `Done`. Tests: game-analysis: The game has just ended, After Done.
+- [ ] 4.1 Guard tests (no production change expected): analysis refused with a just-ended game on screen, allowed after the game is left (`Done`; `Back` after `menu-navigation`). Tests: game-analysis: The game has just ended, After Done.
 - [ ] 4.2 A game marker appearing (match, adoption, resume at start) stops a running analysis and puzzle making before the game goes on; a seek stops an analysis of a Lichess game. Tests: game-analysis: A Lichess game is found again during an analysis, A seek starts during an analysis of a Lichess game; local-puzzles: A Lichess game starts while puzzles are being made. Fix the guard if a test fails.
 - [ ] 4.3 An analysed Lichess game is shown with no engine while a game is open; the analysis file holds no name; it leaves with its entry; a name change does not invalidate it. Tests: game-analysis: An analysed game is shown without the engine, The analysis file has no name, The game leaves the archive, A name edited in the entry.
 - [ ] 4.4 Puzzles from a Lichess game: same rules, no name in `puzzles/mine.json`, puzzles stay when the game leaves. Tests: local-puzzles: A blunder in a Lichess game, Not while a Lichess game is open, No name in the puzzle file, The game leaves the archive.
@@ -37,14 +37,14 @@ Every section leaves `make check` passing (no warning). Tests use recorded `game
 
 ## 6. Documentation
 
-- [ ] 6.1 `README.md`: Lichess games appear in `Recent games` and can be analysed after `Done`; names are kept on the tablet only; an export of such a game names the opponent. Only what is built.
+- [ ] 6.1 `README.md`: Lichess games appear in `Recent games` and can be analysed after the finished game is left; names are kept on the tablet only; an export of such a game names the opponent. Only what is built.
 - [ ] 6.2 `docs/`: the version-2 format next to the archive's, if the repository documents it.
 - [ ] 6.3 Run `make check`; run `openspec validate lichess-game-archive --strict`.
 
 ## 7. Manual checks
 
-- [ ] 7.1 Manual: play a short rated and a casual game on the reMarkable 2 to the end and tap `Done`; both are in `Recent games` with `Lichess` and the opponent.
-- [ ] 7.2 Manual: with the result still on screen, Analysis is not offered or refused; after `Done` it runs and shows marks and arrows.
+- [ ] 7.1 Manual: play a short rated and a casual game on the reMarkable 2 to the end and leave the game (`Done`, or `Back` after `menu-navigation`, then `Games` → `Recent games`); both are in `Recent games` with `Lichess` and the opponent.
+- [ ] 7.2 Manual: with the result still on screen, Analysis is not offered or refused; after leaving the game (`Done`; `Back` after `menu-navigation`) it runs and shows marks and arrows.
 - [ ] 7.3 Manual: kill the app after the end and start it again; one entry only.
 - [ ] 7.4 Manual: start a seek during an analysis; the analysis stops and no engine process remains.
 - [ ] 7.5 Manual: export a Lichess game as PGN and import it on a phone (Lichess or a chess app); check names and result.

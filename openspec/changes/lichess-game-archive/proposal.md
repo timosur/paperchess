@@ -1,15 +1,15 @@
 ## Why
 
-A game played on Lichess in Paperchess (`lichess-play`) leaves nothing on the tablet once `Done` is tapped: it is not in `Recent games`, cannot be stepped through, and cannot be analysed. The archive (`game-archive`), the analysis (`game-analysis`), the puzzles from mistakes (`local-puzzles`) and the export (`pdf-export`) were built so that a Lichess game could join them later: the archive spec says a later source adds optional fields under a new version, and the analysis spec already says a stored game with source `lichess` is analysable once no Lichess game is open. This change stores a finished Lichess game as an archive entry and makes the rest work for it, without weakening the rule that the local engine never runs while a Lichess game is open.
+A game played on Lichess in Paperchess (`lichess-play`) leaves nothing on the tablet once the user leaves it with `Done`: it is not in `Recent games`, cannot be stepped through, and cannot be analysed. The archive (`game-archive`), the analysis (`game-analysis`), the puzzles from mistakes (`local-puzzles`) and the export (`pdf-export`) were built so that a Lichess game could join them later: the archive spec says a later source adds optional fields under a new version, and the analysis spec already says a stored game with source `lichess` is analysable once no Lichess game is open. This change stores a finished Lichess game as an archive entry and makes the rest work for it, without weakening the rule that the local engine never runs while a Lichess game is open.
 
 ## What Changes
 
 - **A Lichess game is stored when it ends**, from the moves the app already holds (`LiveGame`), with no extra request to Lichess. The entry is a new archive version (2, with `source: "lichess"` and a `lichess` object: game id, opponent name and rating, own rating, time control, rated flag). Stockfish games keep writing version 1; existing files are read as before, nothing is migrated.
-- **Which games:** games that ended with at least two plies. An aborted game (`aborted`, `noStart`) is not stored (open question O2).
+- **Which games:** games that ended with at least two plies. An aborted game (`aborted`, `noStart`) is not stored (board decision O2).
 - **Result and reason** come from Lichess's `status` and `winner`: new reasons `time`, `drawn`, `abandoned` and `other` beside `checkmate`, `stalemate`, `insufficient` and `resigned`.
 - **Recent games** marks a Lichess row with the text `Lichess` and shows the opponent instead of `Stockfish`; the viewer shows the opponent, the time control and the game id as text (`lichess.org/abcd1234`, not a link).
 - **Strict reading of untrusted data:** a Lichess entry is checked again at load: cleaned name (`[A-Za-z0-9_-]`, 2 to 30 characters), rating 0 to 4000, game id of 8 letters and digits, time control limits, size limit, and moves replayed; a bad file is skipped like any damaged file. Same atomic write, same 50-game limit (shared with Stockfish games), same 64 KiB file limit.
-- **Analysis, puzzles from mistakes and export work for a Lichess game** through the same loader, with the existing guard (`lichess_open()`). A game that has just ended is analysable only after `Done`, when no Lichess seek, game or marker is open. A Lichess game or seek that starts during an analysis stops it first (already built for seeks; this change adds the test for a game that is found again at start or adopted).
+- **Analysis, puzzles from mistakes and export work for a Lichess game** through the same loader, with the existing guard (`lichess_open()`). A game that has just ended is analysable only after `Done`, when no Lichess seek, game or marker is open. (With `menu-navigation`, `Back` replaces `Done`.) A Lichess game or seek that starts during an analysis stops it first (already built for seeks; this change adds the test for a game that is found again at start or adopted).
 - **Export:** the PGN of a Lichess game carries the real names, ratings, `Site` (`https://lichess.org/<id>`), `Event`, `TimeControl` and `Termination`; the PDF shows the opponent line. This depends on `pdf-export` being merged and archived first.
 - **Privacy:** names and ratings are stored in `games/<id>.json` only; nothing new is sent anywhere, no request is made for the PGN. An analysis file or puzzle never holds a name.
 
@@ -17,7 +17,7 @@ Works offline? **Yes, completely.** Storing, listing, viewing, analysing, making
 
 ## Out of scope
 
-- Importing older games of the account from Lichess (open question O1; recommended as a later change).
+- Importing older games of the account from Lichess (board decision O1; a later change `lichess-import`).
 - Fetching the PGN, the clock times or Lichess's computer analysis from the server.
 - Any engine help during a Lichess game, analysis of a running game, or puzzles during one.
 - Lichess puzzles (dropped by board decision), other variants, games not played in Paperchess.
@@ -42,13 +42,21 @@ None.
 
 - `backend/src/archive` (entry, version 2, decode checks, summary), `backend/src/controller/play.rs` (write at the end of a game and at resume of an ended game), `controller/analysis.rs` (guard tests only), `backend/src/export` (headers, opponent line), `backend/src/texts`, the list and viewer QML (marker, opponent, id text), tests with recorded `gameFull`/`gameState` fixtures already in `backend/tests/fixtures/lichess/`.
 - No new dependency, no new config key, no new network request.
-- Order: after `lichess-play`, `pdf-export` and `game-screen-players` are archived (their specs are the base). `menu-navigation` only moves buttons; the list and viewer keep their ids.
+- Order: after `lichess-play`, `pdf-export` and `game-screen-players` are archived (their specs are the base). `menu-navigation` moves buttons and exits: see the section on it below; the list and viewer keep their ids.
+
+## Decisions (board, 2027-01-01)
+
+- **O1 Import of older games:** none in this change; a later separate change `lichess-import` may follow.
+- **O2 Aborted games:** not stored (`aborted`, `noStart`, and any game with fewer than two plies).
+- **O3 Share of the 50 games:** one shared limit, oldest first by end time.
+- **O4 Sign-out:** the stored Lichess games stay.
+- **O5 Write failure at the end of the game:** the marker is still released, the notice `The game could not be added to Recent games.` is shown, and the write is tried once more when the user leaves the finished game (`Done`; `Back` after `menu-navigation`).
+- **O6 Casual games:** stored like rated ones.
 
 ## Open questions
 
-- **O1 Import of older games.** `GET https://lichess.org/api/games/user/{username}` (NDJSON, `max`, `moves=true`) could fill the archive from the account. It needs the network, Lichess allows one such stream at a time and asks clients to wait a minute after a `429`, the archive holds only 50 games, and it stores other people's names for games not played here. (API details unverified; verify before building.) **Recommendation: not in this change.** Keep the entry format ready (an entry is idempotent by Lichess game id) and propose `lichess-import` later, manual (a button), at most 50 games, through the existing gate and backoff, only when signed in.
-- **O2 Aborted games.** **Recommendation: not stored.** They have at most one ply per side, nothing to analyse, and would push real games out of the 50. `noStart` and `aborted` both count.
-- **O3 Share of the 50 games.** **Recommendation: one shared limit**, oldest first by end time, as now. A separate limit adds a setting without a need.
-- **O4 Sign out.** **Recommendation: keep the stored Lichess games on sign-out.** They are the user's local record and are removed by the 50-game limit; signing out removes only the token. If the board member prefers, a later `Delete Lichess games` button is small.
-- **O5 Write failure at the end of the game.** The marker must still be released, or offline play stays locked. **Recommendation:** release, show `The game could not be added to Recent games.`, and try once more at `Done`; after that the game remains only on lichess.org (which holds it).
-- **O6 Unrated games.** **Recommendation: store rated and casual games alike**, with the flag shown in the viewer.
+None.
+
+## Fit with `menu-navigation` (PR #43, read only)
+
+`menu-navigation` moves Lichess into `New game`, removes the Lichess menu, replaces `Done` (and every other exit) by one `Back` that leads from a finished Lichess game to `New game`, and puts `Recent games` in a `Games` group. Where this plan names `Done`, the Lichess menu or the path to `Recent games`, a note says what changes. The rule "a just-ended game counts as open until it is left" does not change: the screen stays the game screen until the user leaves it.

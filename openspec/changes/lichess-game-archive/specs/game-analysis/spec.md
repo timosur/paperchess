@@ -14,6 +14,8 @@ A stored game with source `lichess` SHALL be analysed like any other only while 
 - **WHEN** the user taps `Done`, opens `Recent games`, opens that game and taps `Analyse`
 - **THEN** it is analysed like an offline game, with `go depth 12 movetime 2000` for each position that is not decided
 
+> After `menu-navigation`: `Back` (to New game) replaces `Done`; the game counts as open until it is left, as before.
+
 #### Scenario: A Lichess game is found again during an analysis
 
 - **WHEN** an analysis is running and a game marker appears (a seek was matched, or the game is adopted or resumed)

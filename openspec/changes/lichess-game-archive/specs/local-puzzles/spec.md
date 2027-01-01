@@ -9,6 +9,8 @@ After a complete analysis of a stored Lichess game the app SHALL make puzzles fr
 - **WHEN** a Lichess game is analysed after `Done` and has a blunder with an only move
 - **THEN** one puzzle is stored, the notice reads `1 puzzle from this game.`, and it appears under `My mistakes`
 
+> After `menu-navigation`: after leaving the game with `Back`.
+
 #### Scenario: Not while a Lichess game is open
 
 - **WHEN** a Lichess game is open and the analysis of an older Lichess game is complete

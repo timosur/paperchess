@@ -9,6 +9,8 @@ A Lichess game that ends with at least two plies SHALL be written to `games/<id>
 - **WHEN** a Lichess game with 31 plies ends by checkmate and the user taps `Done`, then `Recent games`
 - **THEN** `games/<id>.json` exists, the first row reads `You won — checkmate` and `Lichess · Bob (1832) · Rapid 10+5 · You played White · 16 moves · 1 Jan`, and no request was made except the game's own
 
+> After `menu-navigation`: the user leaves with `Back` instead of `Done`, and reaches `Recent games` through the `Games` group.
+
 #### Scenario: The game ended while the app was closed
 
 - **WHEN** the app starts with a game marker, the game is found again and its `status` is `resign`
@@ -38,6 +40,8 @@ A Lichess game that ends with at least two plies SHALL be written to `games/<id>
 
 - **WHEN** the disk is full as the game ends
 - **THEN** the result is shown, the marker is still deleted, the notice reads `The game could not be added to Recent games.`, `Done` tries the write once more, and the offline saved game is unchanged
+
+> After `menu-navigation`: the retry happens when the user taps `Back` instead of `Done`.
 
 #### Scenario: The same game twice
 
@@ -138,7 +142,7 @@ Stored Lichess games SHALL share the limit of 50 games with all others. Opponent
 #### Scenario: Signing out
 
 - **WHEN** the user signs out of Lichess
-- **THEN** the stored Lichess games stay (open question in the proposal)
+- **THEN** the stored Lichess games stay (board decision O4)
 
 #### Scenario: No name leaves the tablet
 

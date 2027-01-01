@@ -24,6 +24,8 @@ The PGN of a stored Lichess game SHALL carry the players, ratings, site, time co
 - **WHEN** a Lichess game is open
 - **THEN** export is refused as for any game, and after `Done` it works
 
+> After `menu-navigation`: `Back` replaces `Done`.
+
 #### Scenario: The export of a Lichess game is not sent anywhere by itself
 
 - **WHEN** a Lichess game is exported with no upload set up, or with one switched off
