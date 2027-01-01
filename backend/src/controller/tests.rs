@@ -6075,8 +6075,10 @@ mod menu_navigation {
         new_game(&mut c, "white", 1800);
         mv(&mut c, "e2", "e4");
         assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
+        assert!(c.dirty, "the unsaved game is still due to be written");
         cmd(&mut c, json!({"cmd": "back"}));
         assert_eq!(screen(&c), "play");
+        assert!(c.dirty, "Back does not clear the pending save");
         assert_eq!(c.game().moves(), ["e4"], "the game is kept in memory");
         assert_eq!(c.state()["gameInProgress"], true);
         assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
