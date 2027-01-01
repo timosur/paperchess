@@ -5981,7 +5981,7 @@ mod menu_navigation {
         cmd(&mut c, json!({"cmd": "back"}));
         assert_eq!(screen(&c), "setup");
         assert!(c.lock.is_none(), "the lock is dropped");
-        assert!(c.play_active() == false);
+        assert!(!c.play_active());
     }
 
     #[test]
