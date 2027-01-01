@@ -88,10 +88,8 @@ TestCase {
     function test_the_header_and_back_are_at_the_same_place_on_every_screen() {
         const screens = ["play", "setup", "practice", "games", "recent", "marks", "openings", "puzzles", "signIn", "seek", "export"];
         for (const s of screens) {
-            const main = makeMain(H.state({
-                    "screen": s,
-                    "back": "active"
-                }));
+            const main = makeMain(H.stateFor(s));
+            compare(main.screen, s, "rendered " + s);
             const header = H.find(main, "header");
             verify(header !== null, s);
             compare(header.x, 0, s);
@@ -109,12 +107,23 @@ TestCase {
         }
         // The game screens too.
         for (const s of ["offline", "review", "game", "localPuzzle"]) {
-            const main = makeMain(H.state({
-                    "screen": s,
-                    "back": s === "game" ? "inactive" : "active"
-                }));
+            const st = s === "localPuzzle" ? H.puzzleState({}) : H.stateFor(s);
+            st.back = s === "game" ? "inactive" : "active";
+            const main = makeMain(st);
+            compare(main.screen, s, "rendered " + s);
             verify(H.find(main, "backButton").visible, s);
         }
+    }
+
+    // Review N5: a damaged state that falls back to Home draws no Back button.
+    function test_a_fallback_to_home_draws_no_back() {
+        const main = makeMain({
+            "screen": "recent",
+            "back": "active",
+            "recent": null
+        });
+        compare(main.screen, "menu");
+        verify(!H.find(main, "backButton").visible);
     }
 
     // Spec scenario "The home screen has a header and no Back".
@@ -206,10 +215,8 @@ TestCase {
     // The title sits at x 248 on every screen.
     function test_the_title_is_at_x_248_everywhere() {
         for (const s of ["play", "setup", "practice", "games", "recent", "export"]) {
-            const main = makeMain(H.state({
-                    "screen": s,
-                    "back": "active"
-                }));
+            const main = makeMain(H.stateFor(s));
+            compare(main.screen, s, "rendered " + s);
             compare(H.find(main, "headerTitle").x, 248, s);
             verify(H.find(main, "headerTitle").visible, s);
         }
