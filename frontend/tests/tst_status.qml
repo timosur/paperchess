@@ -301,25 +301,37 @@ TestCase {
         verify(notice.y >= status.y + status.contentHeight, "the notice starts under the status text");
     }
 
-    // Spec scenario "Opponent line": the first line, whatever the status and the notice are.
-    function test_opponent_line() {
+    // The removed requirement "The header always names the opponent": the bars name both sides for
+    // the whole game, also after it ended, and the status area starts at y 0.
+    function test_the_bars_name_the_players_instead_of_an_opponent_line() {
         const screen = makeScreen(H.state({
                 "opponent": "Stockfish · 2100 · You play Black",
                 "userColour": "black",
                 "status": "Stockfish is thinking…",
-                "notice": "Board is not connected. Touch play works."
+                "notice": "Board is not connected. Touch play works.",
+                "players": H.players({
+                    "white": {
+                        "name": "Stockfish",
+                        "kind": "engine",
+                        "rating": "2100"
+                    },
+                    "black": {
+                        "name": "You",
+                        "kind": "person",
+                        "rating": ""
+                    }
+                })
             }));
-        const line = H.find(screen, "opponentLine");
-        compare(line.text, "Stockfish · 2100 · You play Black");
-        verify(line.visible);
-        verify(!line.truncated);
-        compare(line.y, 0);
+        compare(H.find(screen, "opponentLine"), null);
+        compare(H.find(screen, "statusLine").y, 0);
+        compare(H.find(H.find(screen, "barTop"), "barName").text, "You");
+        compare(H.find(H.find(screen, "barBottom"), "barName").text, "Stockfish");
         screen.backend.state = H.state({
-                "opponent": "Stockfish · 1320 · You play White",
                 "status": "Checkmate — you win.",
                 "gameOver": true
             });
-        compare(line.text, "Stockfish · 1320 · You play White");
+        compare(H.find(H.find(screen, "barTop"), "barName").text, "Stockfish");
+        verify(H.find(H.find(screen, "barTop"), "barName").visible);
     }
 
     // Spec scenario "The user's turn by touch": the largest text of the header.
@@ -332,11 +344,10 @@ TestCase {
         const status = H.find(screen, "statusLine");
         compare(status.text, "Your move");
         compare(status.font.pixelSize, 48);
-        verify(status.font.pixelSize > H.find(screen, "opponentLine").font.pixelSize);
         verify(status.font.pixelSize > H.find(screen, "noticeLine").font.pixelSize);
     }
 
-    // Spec scenario "The longest texts fit": all three lines whole, no overlap.
+    // Spec scenario "The longest texts fit": both lines whole, no overlap.
     function test_the_longest_texts_fit_all_three_lines() {
         const text = "Board and game do not match: a1, b1, c1, d1, e1, f1, g1, h1. Move the pieces to match, or play on the screen.";
         const screen = makeScreen(H.state({
@@ -344,16 +355,13 @@ TestCase {
                 "status": text,
                 "notice": "The game could not be saved. Play continues.  ·  The USB port could not be switched."
             }));
-        const opponent = H.find(screen, "opponentLine");
         const status = H.find(screen, "statusLine");
         const notice = H.find(screen, "noticeLine");
-        verify(!opponent.truncated);
         verify(!status.truncated, "status elided");
         verify(!notice.truncated, "notice elided");
         verify(status.font.pixelSize >= 34);
         verify(status.contentHeight <= status.height, status.contentHeight + " > " + status.height);
         verify(notice.contentWidth <= notice.width);
-        verify(opponent.y + opponent.height <= status.y);
         verify(status.y + status.height <= notice.y);
         verify(notice.y + notice.height <= H.find(screen, "board").y);
     }

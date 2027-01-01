@@ -1,6 +1,7 @@
 // The Lichess game screen at 1404×1872 (lichess-play, design decision 14): the status and notice
-// strip, the opponent's bar with its clock box, a 1296 px board (162 px squares), the own bar and
-// clock box, the info strip, and a row of four buttons of 330 px. `Resign` and `Abort` ask in
+// strip, the player bar of the colour at the top of the board (`PlayerBar.qml`, with its clock box),
+// a 1296 px board (162 px squares), the bar below it, the info strip, and a row of four buttons of
+// 330 px. The bars follow the board, so `Flip board` swaps them with their clocks. `Resign` and `Abort` ask in
 // place: the row becomes `Yes, …` and `No`, the info strip the question; the board and the clocks
 // stay. It shows what the backend's state says (the `lichess` object and the usual game fields)
 // and has no chess rules and no move list. Nothing is animated; a clock tick changes one box.
@@ -24,6 +25,10 @@ Rectangle {
     readonly property bool canOfferDraw: info !== null && info.canOfferDraw === true
     readonly property bool opponentOffers: info !== null && info.opponentOffersDraw === true
     readonly property bool signInAgain: info !== null && info.signInAgain === true
+    // The bars follow the board: the colour at its top, and both sides' content (`players`).
+    readonly property string topColour: gameState !== null && gameState.orientation === "black" ? "white" : "black"
+    readonly property string bottomColour: topColour === "white" ? "black" : "white"
+    readonly property var players: gameState !== null && gameState.players ? gameState.players : null
     readonly property string running: info !== null && info.running ? info.running : ""
     readonly property string boardState: gameState !== null && gameState.board ? gameState.board : "disconnected"
     readonly property bool boardAvailable: gameState !== null && gameState.boardAvailable === true
@@ -171,42 +176,13 @@ Rectangle {
         text: screen.noticeText
     }
 
-    // ---- the opponent's bar ----
+    // ---- the bar above the board: the colour at the top of it ----
 
-    Text {
-        objectName: "opponentBar"
-        x: 24
+    PlayerBar {
+        objectName: "barTop"
+        x: 0
         y: 130
-        width: 980
-        height: 96
-        elide: Text.ElideRight
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 44
-        text: screen.info !== null ? screen.info.opponent : ""
-    }
-
-    // The box of the side to move is drawn inverted (white on black): the turn is visible
-    // without colour.
-    Rectangle {
-        objectName: "clockOpponent"
-        x: 1020
-        y: 130
-        width: 360
-        height: 96
-        color: screen.running === "opponent" ? "black" : "white"
-        border.width: 3
-        border.color: "black"
-
-        Text {
-            objectName: "clockOpponentText"
-            anchors.fill: parent
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            font.pixelSize: 56
-            font.bold: true
-            color: screen.running === "opponent" ? "white" : "black"
-            text: screen.info !== null ? screen.info.clocks.opponent : ""
-        }
+        player: screen.players !== null ? screen.players[screen.topColour] : null
     }
 
     BoardView {
@@ -234,40 +210,13 @@ Rectangle {
         }
     }
 
-    // ---- the own bar ----
+    // ---- the bar below the board ----
 
-    Text {
-        objectName: "ownBar"
-        x: 24
+    PlayerBar {
+        objectName: "barBottom"
+        x: 0
         y: 1522
-        width: 980
-        height: 96
-        elide: Text.ElideRight
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 44
-        text: screen.info !== null ? screen.info.own : ""
-    }
-
-    Rectangle {
-        objectName: "clockOwn"
-        x: 1020
-        y: 1522
-        width: 360
-        height: 96
-        color: screen.running === "own" ? "black" : "white"
-        border.width: 3
-        border.color: "black"
-
-        Text {
-            objectName: "clockOwnText"
-            anchors.fill: parent
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            font.pixelSize: 56
-            font.bold: true
-            color: screen.running === "own" ? "white" : "black"
-            text: screen.info !== null ? screen.info.clocks.own : ""
-        }
+        player: screen.players !== null ? screen.players[screen.bottomColour] : null
     }
 
     // ---- the info strip (y 1618–1722) ----

@@ -35,67 +35,69 @@ TestCase {
         return screen;
     }
 
-    // Spec scenario "The layout fits 1404×1872 portrait"
+    // Spec scenario "Full layout on the tablet resolution" (of "The layout fits 1404×1872 portrait")
     function test_layout_fits_1404x1872_portrait() {
         const screen = makeScreen(H.state({}));
         compare(screen.width, 1404);
         compare(screen.height, 1872);
         const status = H.find(screen, "statusLine");
-        const board = H.find(screen, "board");
-        const buttons = H.find(screen, "buttons");
-        const list = H.find(screen, "moveList");
-        // Top to bottom, in order, one under the other, nothing overlapping.
-        const opponent = H.find(screen, "opponentLine");
         const notice = H.find(screen, "noticeLine");
-        compare(opponent.y, 0);
-        compare(opponent.height, 46);
-        compare(status.y, 46);
+        const top = H.find(screen, "barTop");
+        const board = H.find(screen, "board");
+        const bottom = H.find(screen, "barBottom");
+        const list = H.find(screen, "moveList");
+        const buttons = H.find(screen, "buttons");
+        // The six regions start at y 0, 130, 226, 1522, 1618 and 1722, one under the other.
+        compare(status.y, 0);
         compare(status.height, 86);
         compare(status.width, 1404);
-        compare(notice.y, 132);
+        compare(notice.y, 86);
         compare(notice.height, 44);
-        compare(board.y, 176);
-        compare(list.height, 142);
-        compare(board.width, 1404);
-        compare(board.height, 1404);
-        compare(buttons.y, board.y + board.height);
-        compare(list.y, buttons.y + buttons.height);
-        compare(list.y + list.height, 1872);
-        // All of them are visible and inside the screen: no page scrolling is needed.
-        for (const item of [opponent, status, board, buttons, list]) {
-            verify(item.visible);
+        compare(top.y, 130);
+        compare(top.height, 96);
+        compare(board.y, 226);
+        compare(board.x, 54);
+        compare(board.width, 1296);
+        compare(board.height, 1296);
+        compare(bottom.y, 1522);
+        compare(bottom.height, 96);
+        compare(list.y, 1618);
+        compare(list.height, 104);
+        compare(buttons.y, 1722);
+        compare(buttons.height, 150);
+        compare(buttons.y + buttons.height, 1872);
+        // Nothing overlaps and everything is visible and inside the screen.
+        const regions = [status, top, board, bottom, list, buttons];
+        for (let i = 0; i < regions.length; i++) {
+            const item = regions[i];
+            verify(item.visible, item.objectName);
             verify(item.x >= 0 && item.x + item.width <= screen.width, item.objectName);
             verify(item.y >= 0 && item.y + item.height <= screen.height, item.objectName);
+            if (i > 0)
+                verify(item.y >= regions[i - 1].y + regions[i - 1].height, item.objectName + " overlaps");
         }
-        // The board has 64 whole-pixel squares of 175 or 176 px, and they add up to 1404.
+        // There is no opponent line any more.
+        compare(H.find(screen, "opponentLine"), null);
+        // The board has 64 whole-pixel squares of 162 px, and they add up to 1296.
         let squares = 0;
         for (const file of "abcdefgh") {
             for (let rank = 1; rank <= 8; rank++) {
                 const sq = H.find(board, "square-" + file + rank);
                 verify(sq !== null, file + rank);
-                verify(sq.width === 175 || sq.width === 176, sq.width);
-                verify(sq.height === 175 || sq.height === 176, sq.height);
+                compare(sq.width, 162);
+                compare(sq.height, 162);
                 squares++;
             }
         }
         compare(squares, 64);
-        // Row 8 (a8..h8) and column a (a1..a8) tile the board exactly: no gaps, total 1404.
-        let across = 0;
-        let down = 0;
-        for (const file of "abcdefgh")
-            across += H.find(board, "square-" + file + "8").width;
-        for (let rank = 1; rank <= 8; rank++)
-            down += H.find(board, "square-a" + rank).height;
-        compare(across, 1404);
-        compare(down, 1404);
         // a1 is bottom-left for White and top-right when the board is flipped.
         const a1 = H.find(board, "square-a1");
         compare(a1.x, 0);
-        compare(a1.y, Math.round(7 * 1404 / 8));
+        compare(a1.y, 7 * 162);
         screen.backend.state = H.state({
                 "orientation": "black"
             });
-        compare(H.find(board, "square-a1").x, Math.round(7 * 1404 / 8));
+        compare(H.find(board, "square-a1").x, 7 * 162);
         compare(H.find(board, "square-a1").y, 0);
     }
 
@@ -114,13 +116,13 @@ TestCase {
         list.contentY = 0;
         compare(list.contentY, 0);
         compare(screen.y, 0);
-        compare(H.find(screen, "board").y, 176);
+        compare(H.find(screen, "board").y, 226);
         compare(H.find(screen, "move-1").text, "1. Nf3 Nf6");
     }
 
     // Spec scenarios "A tablet without the role file" and "A reMarkable 2"
     function test_button_row_shares_its_width_by_the_visible_buttons() {
-        const cases = [[true, "idle", 6, 234], [false, "idle", 5, 280.8], [false, "stopped", 6, 234], [true, "stopped", 7, 1404 / 7]];
+        const cases = [[true, "idle", 6, 216], [false, "idle", 5, 1308 / 5], [false, "stopped", 6, 216], [true, "stopped", 7, 1284 / 7]];
         for (const [available, engine, count, width] of cases) {
             const screen = makeScreen(H.state({
                     "boardAvailable": available,
@@ -153,14 +155,14 @@ TestCase {
             verify(b.width >= 120, name + " width " + b.width);
             verify(b.height >= 100, name + " height " + b.height);
         }
-        // Squares are about 175 px.
-        verify(Math.abs(H.find(screen, "square-e4").width - 175) < 2);
+        // Squares are 162 px.
+        compare(H.find(screen, "square-e4").width, 162);
         // Together the buttons fit the row.
         const row = H.find(screen, "buttons");
         let total = 0;
         for (const b of row.children)
             total += b.width;
-        verify(total <= row.width + 0.5);
+        verify(total + 12 * (row.children.length - 1) <= row.width + 0.5);
     }
 
     function test_buttons_in_dialogs_and_the_promotion_picker_are_large_enough() {
@@ -219,20 +221,22 @@ TestCase {
 
     function test_the_hidden_restart_button_leaves_no_gap() {
         const screen = makeScreen(H.state({
-                "engine": "idle"
+                "engine": "idle",
+                "boardAvailable": false
             }));
         const row = H.find(screen, "buttons");
         let total = 0;
         for (const b of row.children)
             total += b.width;
-        verify(Math.abs(total - row.width) < 0.5, "the five buttons fill the row: " + total);
+        verify(Math.abs(total + 4 * 12 - row.width) < 0.5, "the five buttons fill the row: " + total);
         screen.backend.state = H.state({
-                "engine": "stopped"
+                "engine": "stopped",
+                "boardAvailable": false
             });
         total = 0;
         for (const b of row.children)
             total += b.width;
-        verify(Math.abs(total - row.width) < 0.5, "the six buttons fill the row: " + total);
+        verify(Math.abs(total + 5 * 12 - row.width) < 0.5, "the six buttons fill the row: " + total);
     }
 
     function test_the_move_list_does_not_coast_after_a_flick() {

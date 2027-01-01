@@ -296,12 +296,11 @@ impl Game {
     /// the end is the end). Replayed from the moves each time, so take back and a restored save
     /// need nothing kept.
     pub fn material_at(&self, ply: usize) -> Material {
-        let ply = ply.min(self.plies.len());
-        let moves = self.plies[..ply]
-            .iter()
-            .zip(&self.positions)
-            .filter_map(|(p, before)| p.uci.parse::<UciMove>().ok()?.to_move(before).ok());
-        material::of(&self.positions[0], moves)
+        material::at_ply(
+            &self.positions,
+            self.plies.iter().map(|p| p.uci.as_str()),
+            ply,
+        )
     }
 
     /// The letters of the pieces `colour` has captured, queen first.

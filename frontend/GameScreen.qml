@@ -1,5 +1,7 @@
-// The whole screen at 1404×1872 portrait: header (opponent, status, notice), board, buttons, move list (design
-// decision 6), and the dialogs on top. It shows what the backend's state message says and sends
+// The whole screen at 1404×1872 portrait (game-screen-players, design decision 1): the status and
+// notice lines (130 px), the top player bar (96), the board (1296 px at x 54, squares of 162), the
+// bottom bar (96), the move list (104) and the row of buttons (150), and the dialogs on top. The
+// bars belong to the colours at the top and the bottom of the board, so flipping swaps them. It shows what the backend's state message says and sends
 // commands; it has no chess rules. `backend` is Backend.qml, or a stand-in in the tests.
 pragma ComponentBehavior: Bound
 import QtQuick
@@ -47,7 +49,6 @@ Rectangle {
     // `Previous` and `Next` go from the mark opened last; they are inactive at the ends.
     readonly property int markIndex: analysisInfo !== null && analysisInfo.markIndex !== null ? analysisInfo.markIndex : -1
     readonly property int markCount: gameState !== null && gameState.marks ? gameState.marks.length : 0
-    readonly property int moveListTop: headerHeight + boardSize + buttonRowHeight
     readonly property int barHeight: 36
     // The game-over panel opens when the game ends while this screen is shown. A game that
     // ended behind the menu, or a restart, does not open it: the result was just read there.
@@ -123,14 +124,23 @@ Rectangle {
             dismissedCorrection = "";
     }
 
-    // The header: opponent line, status line, notice line (design decision 7).
-    readonly property int opponentHeight: 46
+    // The regions, top to bottom (design decision 1): 130 + 96 + 1296 + 96 + 104 + 150 = 1872.
     readonly property int statusHeight: 86
     readonly property int noticeHeight: 44
-    readonly property int headerHeight: opponentHeight + statusHeight + noticeHeight
-    readonly property int boardSize: 1404
+    readonly property int headerHeight: statusHeight + noticeHeight
+    readonly property int playerBarHeight: 96
+    readonly property int boardX: 54
+    readonly property int boardTop: headerHeight + playerBarHeight
+    readonly property int boardSize: 1296
+    readonly property int bottomBarTop: boardTop + boardSize
+    readonly property int moveListTop: bottomBarTop + playerBarHeight
+    readonly property int moveListHeight: 104
+    readonly property int buttonRowTop: moveListTop + moveListHeight
     readonly property int buttonRowHeight: 150
-    readonly property int moveListHeight: 142
+    // The colours at the top and at the bottom of the board, and their bars' content.
+    readonly property string topColour: gameState !== null && gameState.orientation === "black" ? "white" : "black"
+    readonly property string bottomColour: topColour === "white" ? "black" : "white"
+    readonly property var players: gameState !== null && gameState.players ? gameState.players : null
 
     width: 1404
     height: 1872
@@ -176,30 +186,13 @@ Rectangle {
             backend.sendCommand(command);
     }
 
-    // What the game is: `Stockfish · Strong · You play Black`, for the whole game.
-    Text {
-        id: opponentLine
-
-        objectName: "opponentLine"
-        x: 0
-        y: 0
-        width: screen.width
-        height: screen.opponentHeight
-        leftPadding: 24
-        rightPadding: 24
-        elide: Text.ElideRight
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 28
-        text: screen.gameState && screen.gameState.opponent ? screen.gameState.opponent : ""
-    }
-
     // What to do or know now: the largest text, two lines at most. Long texts shrink to 34 px.
     Text {
         id: statusLine
 
         objectName: "statusLine"
         x: 0
-        y: screen.opponentHeight
+        y: 0
         width: screen.width
         height: screen.statusHeight
         leftPadding: 24
@@ -221,7 +214,7 @@ Rectangle {
         objectName: "noticeLine"
         visible: screen.notice !== ""
         x: 0
-        y: screen.opponentHeight + screen.statusHeight
+        y: screen.statusHeight
         width: screen.width
         height: screen.noticeHeight
         leftPadding: 24
@@ -235,14 +228,29 @@ Rectangle {
         text: screen.notice
     }
 
+    // The bar above the board: the colour at the top of it.
+    PlayerBar {
+        objectName: "barTop"
+        x: 0
+        y: screen.headerHeight
+        player: screen.players !== null ? screen.players[screen.topColour] : null
+    }
+
+    // The bar below the board.
+    PlayerBar {
+        objectName: "barBottom"
+        x: 0
+        y: screen.bottomBarTop
+        player: screen.players !== null ? screen.players[screen.bottomColour] : null
+    }
+
     BoardView {
         id: board
 
         objectName: "board"
-        x: 0
-        y: screen.headerHeight
-        width: screen.boardSize
-        height: screen.boardSize
+        x: screen.boardX
+        y: screen.boardTop
+        size: screen.boardSize
         fen: screen.gameState && screen.gameState.fen ? screen.gameState.fen : Board.START_FEN
         orientation: screen.gameState && screen.gameState.orientation === "black" ? "black" : "white"
         marks: Board.marks(screen.gameState ? screen.gameState.lastMove : null, screen.gameState ? screen.gameState.check : null)
@@ -267,14 +275,16 @@ Rectangle {
         id: buttons
 
         objectName: "buttons"
-        x: 0
-        y: screen.headerHeight + screen.boardSize
+        x: 24
+        y: screen.buttonRowTop
+        spacing: 12
         visible: screen.view === null
-        width: screen.width
+        width: screen.width - 48
         height: screen.buttonRowHeight
         // The visible buttons share the row: five always, Connect board where the tablet can
         // switch the USB port, and Restart engine while the engine is stopped.
-        readonly property real buttonWidth: width / (5 + (screen.boardAvailable ? 1 : 0) + (screen.engineStopped ? 1 : 0))
+        readonly property int shown: 5 + (screen.boardAvailable ? 1 : 0) + (screen.engineStopped ? 1 : 0)
+        readonly property real buttonWidth: (width - 12 * (shown - 1)) / shown
 
         ScreenButton {
             objectName: "button-menu"
@@ -364,7 +374,7 @@ Rectangle {
         readonly property int archiveButtons: 7 + (screen.marksToo ? 1 : 0) + (screen.exportOffered ? 1 : 0)
         readonly property real buttonWidth: screen.mode === "archive" ? Math.floor(1400 / archiveButtons) : screen.width / 6
         x: screen.mode === "archive" ? (screen.width - 1400) / 2 : 0
-        y: screen.headerHeight + screen.boardSize
+        y: screen.buttonRowTop
         width: screen.mode === "archive" ? 1400 : screen.width
         height: screen.buttonRowHeight
 
@@ -486,7 +496,7 @@ Rectangle {
         objectName: "marksButtons"
         visible: screen.mistakesMode
         x: (screen.width - 7 * 200) / 2
-        y: screen.headerHeight + screen.boardSize
+        y: screen.buttonRowTop
         width: 7 * 200
         height: screen.buttonRowHeight
 
@@ -620,8 +630,8 @@ Rectangle {
     // The arrows of the marked move, over the board; they take no touch.
     ArrowLayer {
         objectName: "arrows"
-        x: 0
-        y: screen.headerHeight
+        x: screen.boardX
+        y: screen.boardTop
         width: screen.boardSize
         height: screen.boardSize
         orientation: board.orientation
@@ -686,8 +696,8 @@ Rectangle {
         id: gameOverPanel
 
         objectName: "gameOverPanel"
-        x: 0
-        y: screen.headerHeight
+        x: screen.boardX
+        y: screen.boardTop
         width: screen.boardSize
         height: screen.boardSize
         result: screen.gameState && screen.gameState.status ? screen.gameState.status : ""

@@ -3,6 +3,7 @@
 //! the backend sends these with the state. Nothing is cached: the replay is a few hundred
 //! microseconds for a game of 1,100 plies, far below the engine's move time.
 
+use shakmaty::uci::UciMove;
 use shakmaty::{Chess, Color, Move, Position, Role};
 
 /// The most pieces one side can have captured, with the standard start: 15 (the opponent's
@@ -59,6 +60,25 @@ fn rank(role: Role) -> usize {
         Role::Pawn => 4,
         Role::King => 5,
     }
+}
+
+/// The material after `ply` of the moves `ucis` (each played from `positions[i]`, the position
+/// after `i` plies; `positions[0]` is the start). A move that does not parse or is not legal in
+/// its position ends the replay there, so damaged data gives a smaller count, never a panic.
+pub fn at_ply<'a>(
+    positions: &[Chess],
+    ucis: impl IntoIterator<Item = &'a str>,
+    ply: usize,
+) -> Material {
+    let Some(start) = positions.first() else {
+        return Material::default();
+    };
+    let moves = ucis
+        .into_iter()
+        .take(ply)
+        .zip(positions)
+        .map_while(|(uci, before)| uci.parse::<UciMove>().ok()?.to_move(before).ok());
+    of(start, moves)
 }
 
 /// The material of `moves` played from `start`. A move that is not legal in its position (the

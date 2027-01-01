@@ -46,6 +46,8 @@ TestCase {
             }, extra || {}));
         if (players !== undefined)
             message.players = players;
+        else
+            delete message.players;
         loader.messageReceived(2, JSON.stringify(message));
         verify(screen !== null);
         return backend.state.players;

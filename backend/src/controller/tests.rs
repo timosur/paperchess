@@ -5214,3 +5214,40 @@ fn a_restored_game_shows_its_captures_in_the_first_state() {
     assert_eq!(p["black"]["captured"], "P");
     assert_eq!(p["black"]["name"], "You");
 }
+
+// Spec scenario "An archived game" of the viewing modes (game-screen-players 4.4)
+#[test]
+fn an_archived_game_shows_the_players_with_the_pieces_taken_up_to_the_move_shown() {
+    let dir = Dir::new();
+    let id = scholar(&dir);
+    let mut c = start(&dir);
+    open_list(&mut c);
+    open_game(&mut c, &id);
+    // The last move, Qxf7#, takes a pawn.
+    let p = players(&c);
+    assert_eq!(
+        p["white"],
+        json!({"name": "You", "kind": "person", "rating": "", "captured": "p", "lead": 1, "clock": "", "clockRunning": false})
+    );
+    assert_eq!(p["black"]["name"], "Stockfish");
+    assert_eq!(p["black"]["kind"], "engine");
+    assert_eq!(p["black"]["rating"], "1800");
+    assert_eq!(p["black"]["captured"], "");
+    cmd(&mut c, json!({"cmd": "look", "to": "back"}));
+    assert_eq!(c.state()["view"]["ply"], 6);
+    let p = players(&c);
+    assert_eq!(p["white"]["captured"], "");
+    assert_eq!(p["white"]["lead"], 0);
+}
+
+#[test]
+fn looking_at_an_earlier_move_of_the_running_game_shows_the_pieces_taken_up_to_it() {
+    let dir = Dir::new();
+    let mut c = game_with(&dir, Color::White, 1800, &["e4", "d5", "exd5", "Qxd5"]);
+    assert_eq!(players(&c)["black"]["captured"], "P");
+    cmd(&mut c, json!({"cmd": "continueGame"}));
+    cmd(&mut c, json!({"cmd": "look", "to": "back"}));
+    assert_eq!(c.state()["view"]["ply"], 3);
+    assert_eq!(players(&c)["white"]["captured"], "p");
+    assert_eq!(players(&c)["black"]["captured"], "");
+}

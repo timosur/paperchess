@@ -2032,6 +2032,18 @@ impl Controller {
                     r.entry.colour.color() == Color::White
                 )),
             ),
+            (
+                "players",
+                stockfish_players(
+                    r.entry.colour.color(),
+                    r.entry.strength,
+                    &crate::material::at_ply(
+                        &r.positions,
+                        r.entry.moves.iter().map(String::as_str),
+                        r.ply,
+                    ),
+                ),
+            ),
             ("strength", json!(r.entry.strength)),
             ("gameOver", json!(false)),
             ("check", json!(check.map(|sq| sq.to_string()))),
@@ -2104,18 +2116,7 @@ impl Controller {
             .then(|| pos.board().king_of(pos.turn()))
             .flatten();
         let material = g.material_at(shown);
-        let rating = Strength::from_number(g.strength())
-            .unwrap_or(DEFAULT_STRENGTH)
-            .label();
-        let side_of = |c: Color| {
-            let (name, kind, rating) = if c == g.user() {
-                (texts::YOU, "person", String::new())
-            } else {
-                (texts::STOCKFISH, "engine", rating.clone())
-            };
-            player_json(name, kind, &rating, &material, c, "", false)
-        };
-        let players = json!({ "white": side_of(Color::White), "black": side_of(Color::Black) });
+        let players = stockfish_players(g.user(), g.strength(), &material);
         json!({
             "fen": if look.is_some() { fen_of(pos) } else { g.fen() },
             "players": players,
@@ -2379,6 +2380,27 @@ pub fn serve(
             }
         }
     }
+}
+
+/// The `players` of a game against Stockfish: `You` for the user's colour, `Stockfish` with its
+/// strength label for the other, both with what they captured and their lead, and no clocks.
+pub(crate) fn stockfish_players(
+    user: Color,
+    strength: u16,
+    material: &crate::material::Material,
+) -> Value {
+    let label = Strength::from_number(strength)
+        .unwrap_or(DEFAULT_STRENGTH)
+        .label();
+    let side = |c: Color| {
+        let (name, kind, rating) = if c == user {
+            (texts::YOU, "person", "")
+        } else {
+            (texts::STOCKFISH, "engine", label.as_str())
+        };
+        player_json(name, kind, rating, material, c, "", false)
+    };
+    json!({ "white": side(Color::White), "black": side(Color::Black) })
 }
 
 /// One side of the `players` object of the state message (design decision 3 of

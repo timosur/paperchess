@@ -41,6 +41,7 @@ function state(overrides) {
         "mark": null,
         "marksView": null,
         "promotionCorrection": null,
+        "players": players({}),
         "lichess": null,
         "export": null,
         "exportAvailable": false
@@ -246,12 +247,40 @@ function gameInfo(overrides) {
 
 // A state message of the game screen.
 function gameState(info, overrides) {
+    var l = gameInfo(info);
     var s = {
         "screen": "game",
         "status": "Your move.",
-        "lichess": gameInfo(info)
+        "lichess": l,
+        "players": gamePlayers(l, overrides && overrides.userColour ? overrides.userColour : "white")
     };
     for (var k in overrides)
         s[k] = overrides[k];
     return state(s);
+}
+
+// The `players` of a game against Stockfish with the user as White, as the backend sends them.
+// `overrides` is `{ white: {...}, black: {...} }`, merged field by field.
+function players(overrides) {
+    var p = {
+        "white": { "name": "You", "kind": "person", "rating": "", "captured": "", "lead": 0, "clock": "", "clockRunning": false },
+        "black": { "name": "Stockfish", "kind": "engine", "rating": "1800", "captured": "", "lead": 0, "clock": "", "clockRunning": false }
+    };
+    for (var side in overrides)
+        for (var k in overrides[side])
+            p[side][k] = overrides[side][k];
+    return p;
+}
+
+// The `players` the backend sends for a Lichess game whose `lichess` object is `l`: the user as
+// `userColour`, the names and ratings split from the lines (`Bob (1832)`), the clock texts and the
+// running side.
+function gamePlayers(l, userColour) {
+    function side(line, clock, running, fallback) {
+        var m = /^(.*?)(?: \((\d+)\))?$/.exec(line);
+        return { "name": m[1] ? m[1] : fallback, "kind": "person", "rating": m[2] ? m[2] : "", "captured": "", "lead": 0, "clock": clock, "clockRunning": running };
+    }
+    var own = side(l.own, l.clocks.own, l.running === "own", "You");
+    var opponent = side(l.opponent, l.clocks.opponent, l.running === "opponent", "Opponent");
+    return userColour === "white" ? { "white": own, "black": opponent } : { "white": opponent, "black": own };
 }
