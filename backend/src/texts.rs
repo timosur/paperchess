@@ -6,8 +6,28 @@
 
 /// The status line while the engine is thinking.
 pub const THINKING: &str = "Stockfish is thinking…";
+/// The status line while Maia is thinking.
+pub const MAIA_THINKING: &str = "Maia is thinking…";
 /// The status line while the engine is stopped (crashed, hung or refused).
 pub const ENGINE_STOPPED: &str = "Stockfish stopped.";
+/// The status line while Maia is stopped (crashed, hung or refused).
+pub const MAIA_STOPPED: &str = "Maia stopped.";
+
+/// The status line while the opponent is thinking.
+pub fn thinking(opponent: crate::engine::Opponent) -> &'static str {
+    match opponent {
+        crate::engine::Opponent::Stockfish => THINKING,
+        crate::engine::Opponent::Maia => MAIA_THINKING,
+    }
+}
+
+/// The status line while the opponent is stopped.
+pub fn stopped(opponent: crate::engine::Opponent) -> &'static str {
+    match opponent {
+        crate::engine::Opponent::Stockfish => ENGINE_STOPPED,
+        crate::engine::Opponent::Maia => MAIA_STOPPED,
+    }
+}
 /// The label of the button that restarts it (shown by the frontend).
 pub const RESTART_ENGINE: &str = "Restart engine";
 
@@ -15,12 +35,16 @@ pub const RESTART_ENGINE: &str = "Restart engine";
 
 pub const CHECKMATE_USER_WINS: &str = "Checkmate — you win.";
 pub const CHECKMATE_ENGINE_WINS: &str = "Checkmate — Stockfish wins.";
+/// The same against Maia.
+pub const CHECKMATE_MAIA_WINS: &str = "Checkmate — Maia wins.";
 pub const STALEMATE: &str = "Stalemate — draw.";
 pub const THREEFOLD_REPETITION: &str = "Draw — threefold repetition.";
 pub const FIFTY_MOVE_RULE: &str = "Draw — 50-move rule.";
 pub const INSUFFICIENT_MATERIAL: &str = "Draw — insufficient material.";
 pub const MOVE_LIMIT: &str = "Draw — move limit.";
 pub const RESIGNED: &str = "You resigned — Stockfish wins.";
+/// The same against Maia.
+pub const RESIGNED_MAIA: &str = "You resigned — Maia wins.";
 
 // ---- the saved game ----
 
@@ -57,13 +81,16 @@ const BOARD_DIFFERS_AFTER: &str = ". Move the pieces to match, or play on the sc
 
 /// The names of the two sides in the bars of the game screen.
 pub const STOCKFISH: &str = "Stockfish";
+/// The name of the human-like opponent in the bars of the game screen.
+pub const MAIA: &str = "Maia";
 pub const YOU: &str = "You";
 
-/// The first line of the header: `Stockfish · 1800 · You play Black`. `strength` is the strength's
-/// label (an Elo number or `Max`).
-pub fn opponent(strength: &str, user_is_white: bool) -> String {
+/// The first line of the header: `Stockfish · 1800 · You play Black` or `Maia · 1500 · …`.
+/// `name` is the opponent's name (`Stockfish` or `Maia`), `strength` its label (an Elo number,
+/// `Max`, or a Maia level).
+pub fn opponent(name: &str, strength: &str, user_is_white: bool) -> String {
     let colour = if user_is_white { "White" } else { "Black" };
-    format!("Stockfish · {strength} · You play {colour}")
+    format!("{name} · {strength} · You play {colour}")
 }
 
 // ---- the archive (Recent games) ----
@@ -132,12 +159,16 @@ pub fn row_result(s: &crate::archive::Summary) -> String {
     }
 }
 
-/// The second line of a row: `Stockfish · 1800 · You played White · 31 moves · 30 Dec`. `now` is
-/// the time now, for the year.
+/// The second line of a row: `Stockfish · 1800 · You played White · 31 moves · 30 Dec`, or
+/// `Maia · 1500 · …` for a game against Maia. `now` is the time now, for the year.
 pub fn row_detail(s: &crate::archive::Summary, now: u64) -> String {
-    let strength = crate::engine::Strength::from_number(s.strength)
-        .unwrap_or(crate::engine::DEFAULT_STRENGTH)
-        .label();
+    let name = s.source.name();
+    let strength = match s.source {
+        crate::archive::Source::Maia => s.strength.to_string(),
+        crate::archive::Source::Stockfish => crate::engine::Strength::from_number(s.strength)
+            .unwrap_or(crate::engine::DEFAULT_STRENGTH)
+            .label(),
+    };
     let colour = match s.colour {
         crate::archive::Colour::White => "White",
         crate::archive::Colour::Black => "Black",
@@ -148,7 +179,7 @@ pub fn row_detail(s: &crate::archive::Summary, now: u64) -> String {
     } else {
         format!("{moves} moves")
     };
-    let mut text = format!("Stockfish · {strength} · You played {colour} · {moves}");
+    let mut text = format!("{name} · {strength} · You played {colour} · {moves}");
     if let Some(date) = date_text(s.ended_at, now) {
         text.push_str(" · ");
         text.push_str(&date);
@@ -178,10 +209,11 @@ pub const WAITING_YOUR_MOVE: &str = "Your move is waiting. Tap End.";
 /// The file of a row could not be read when it was opened.
 pub const GAME_UNREADABLE: &str = "This game could not be read.";
 
-/// The header line of an archived game: `Stockfish · 1800 · You played Black`.
-pub fn opponent_played(strength: &str, user_is_white: bool) -> String {
+/// The header line of an archived game: `Stockfish · 1800 · You played Black`, or
+/// `Maia · 1500 · …`.
+pub fn opponent_played(name: &str, strength: &str, user_is_white: bool) -> String {
     let colour = if user_is_white { "White" } else { "Black" };
-    format!("Stockfish · {strength} · You played {colour}")
+    format!("{name} · {strength} · You played {colour}")
 }
 
 /// The status line at the end of an archived game: the same text the game screen shows for the
@@ -588,12 +620,10 @@ pub fn waiting_for(name: &str) -> String {
 
 // ---- export (change `pdf-export`) ----
 
-/// The subject line of the export screen: `Game against Stockfish · 1800 · Move 14`.
-pub fn export_subject(strength: &str, plies: usize) -> String {
-    format!(
-        "Game against Stockfish · {strength} · Move {}",
-        plies / 2 + 1
-    )
+/// The subject line of the export screen: `Game against Stockfish · 1800 · Move 14`, or
+/// `Game against Maia · 1500 · Move 14`.
+pub fn export_subject(name: &str, strength: &str, plies: usize) -> String {
+    format!("Game against {name} · {strength} · Move {}", plies / 2 + 1)
 }
 
 /// The title of a position document: `Position after move 14` (the full move of the last ply),
@@ -627,13 +657,13 @@ pub fn lichess_puzzle(id: &str) -> String {
 }
 
 /// The subject line of the export screen for an archived game: `Game against Stockfish · 1800 ·
-/// Move 14`, and the move the viewer is on when it is not the end.
-pub fn export_subject_archived(strength: &str, plies: usize, shown: usize) -> String {
+/// Move 14` (or `Maia · 1500 · …`), and the move the viewer is on when it is not the end.
+pub fn export_subject_archived(name: &str, strength: &str, plies: usize, shown: usize) -> String {
     if shown >= plies {
-        export_subject(strength, plies)
+        export_subject(name, strength, plies)
     } else {
         format!(
-            "Archived game against Stockfish · {strength} · Move {} of {plies}",
+            "Archived game against {name} · {strength} · Move {} of {plies}",
             shown.max(1)
         )
     }

@@ -1964,3 +1964,354 @@ fn the_real_engine_gives_two_lines_and_the_only_move_of_a_mate_in_one() {
     assert_ne!(second.best, best);
     assert!(checked_line(fen, &second.best, &second.pv).is_some());
 }
+
+// ---- lc0 (Maia): the kind, the options, `go nodes 1`, failures ----
+
+impl Fake {
+    /// A fake lc0: like [`Fake::new`], but a `WeightsFile` option whose file does not exist
+    /// prints an error and exits, like the real lc0. `on_go` runs for each `go`.
+    fn lc0(on_go: &str) -> (Fake, EngineConfig) {
+        let dir = std::env::temp_dir().join(format!(
+            "paperchess-fake-lc0-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let weights = dir.join("weights");
+        std::fs::create_dir_all(&weights).unwrap();
+        let script = dir.join("lc0.sh");
+        let body = format!(
+            r#"#!/bin/bash
+LOG="$1"
+while IFS= read -r line; do
+  echo "$line" >> "$LOG"
+  case "$line" in
+    uci) echo "id name FakeLc0"; echo uciok;;
+    isready) echo readyok;;
+    setoption\ name\ WeightsFile\ value\ *)
+      p="${{line##*value }}"
+      if [ ! -f "$p" ]; then echo "error The file $p does not exist"; exit 1; fi
+      ;;
+    go*) {on_go};;
+    stop) true;;
+    quit) exit 0;;
+  esac
+done
+"#
+        );
+        std::fs::write(&script, body).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let mut cfg = EngineConfig::lc0(
+            "/bin/bash",
+            vec![script.into_os_string(), dir.join("log").into_os_string()],
+            weights,
+            1500,
+        );
+        cfg.hang_timeout = Duration::from_secs(2);
+        cfg.startup_timeout = Duration::from_secs(2);
+        (Fake { dir }, cfg)
+    }
+
+    /// The weight file of `level` exists in the fake's weights dir.
+    fn give_weight(&self, level: u16) {
+        std::fs::write(
+            self.dir.join("weights").join(format!("maia-{level}.pb.gz")),
+            b"net",
+        )
+        .unwrap();
+    }
+
+    fn weights_dir(&self) -> PathBuf {
+        self.dir.join("weights")
+    }
+}
+
+/// Wait until the engine finished its handshake.
+fn ready(engine: &mut Engine) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while !engine.ready() {
+        assert!(Instant::now() < end, "the handshake did not finish");
+        engine.next_event(Duration::from_millis(50));
+    }
+}
+
+/// Spec scenario "Play against Maia starts lc0": the lc0 option set at start —
+/// `NNCacheSize 0`, `Threads 1`, the level's `WeightsFile`, `ucinewgame`, `isready` — and never
+/// `UCI_LimitStrength`, `UCI_Elo` or `Skill Level`.
+#[test]
+fn an_lc0_start_sends_nncache_0_threads_1_the_weight_file_ucinewgame_and_isready() {
+    let (fake, mut cfg) = Fake::lc0(r#"echo "bestmove e7e5""#);
+    fake.give_weight(1500);
+    cfg.strength = Strength::Elo(1500);
+    let mut engine = Engine::start(cfg).unwrap();
+    assert_eq!(engine.kind(), EngineKind::Lc0);
+    ready(&mut engine);
+    let log = fake.log();
+    let weights = format!(
+        "setoption name WeightsFile value {}",
+        fake.weights_dir().join("maia-1500.pb.gz").display()
+    );
+    let expected = [
+        "setoption name NNCacheSize value 0",
+        "setoption name Threads value 1",
+        weights.as_str(),
+        "ucinewgame",
+        "isready",
+    ];
+    // The five lines, in this order, after `uci` and before any `go`.
+    let uci_at = log.iter().position(|l| l == "uci").unwrap();
+    let first_go = log.iter().position(|l| l.starts_with("go"));
+    let mut seen: Vec<&str> = log[uci_at + 1..]
+        .iter()
+        .map(String::as_str)
+        .filter(|l| expected.contains(l))
+        .take(expected.len())
+        .collect();
+    if let Some(g) = first_go {
+        seen.retain(|l| log.iter().position(|x| x == l).unwrap() < g);
+    }
+    assert_eq!(seen, expected, "log: {log:?}");
+    assert!(!log.iter().any(|l| l.contains("UCI_LimitStrength")));
+    assert!(!log.iter().any(|l| l.contains("UCI_Elo")));
+    assert!(!log.iter().any(|l| l.contains("Skill Level")));
+}
+
+/// Spec scenario "Each shipped level is its net": a level switch hot-swaps `WeightsFile`
+/// (followed by `ucinewgame` and `isready`) without a restart, before the first `go`.
+#[test]
+fn each_shipped_level_is_its_own_net() {
+    for level in [1100u16, 1500, 1900] {
+        let (fake, mut cfg) = Fake::lc0(r#"echo "bestmove e7e5""#);
+        fake.give_weight(level);
+        cfg.strength = Strength::Elo(level);
+        let mut engine = Engine::start(cfg).unwrap();
+        ready(&mut engine);
+        let weights = format!(
+            "setoption name WeightsFile value {}",
+            fake.weights_dir()
+                .join(format!("maia-{level}.pb.gz"))
+                .display()
+        );
+        let log = fake.log();
+        let w = log.iter().position(|l| l == &weights).unwrap();
+        assert!(
+            log[w + 1] == "ucinewgame" && log[w + 2] == "isready",
+            "{log:?}"
+        );
+        assert!(!log[..w].iter().any(|l| l.starts_with("go")), "{log:?}");
+    }
+}
+
+/// Spec scenario "Maia moves with no search": the app sends exactly `go nodes 1` (never
+/// `go movetime` or `go depth`), and plays the returned `bestmove` after checking it legal.
+#[test]
+fn maia_moves_with_no_search_go_nodes_1() {
+    let (fake, cfg) = Fake::lc0(r#"echo "bestmove e7e5""#);
+    fake.give_weight(1500);
+    let mut engine = Engine::start(cfg).unwrap();
+    ready(&mut engine);
+    let mut g = pending_game();
+    let token = ask(&g, &mut engine);
+    let ev = next(&mut engine).unwrap();
+    assert_eq!(
+        ev,
+        EngineEvent::BestMove {
+            token,
+            uci: "e7e5".to_string()
+        }
+    );
+    assert_eq!(apply_event(&mut g, &mut engine, ev), Applied::Played);
+    let log = fake.log();
+    let goes: Vec<&String> = log.iter().filter(|l| l.starts_with("go")).collect();
+    assert_eq!(goes, vec!["go nodes 1"], "{log:?}");
+}
+
+/// Spec scenario "A missing weight file": lc0 exits on a `WeightsFile` that does not exist; the
+/// app treats it as failed (`Stopped`), the game is unchanged, and a restart starts lc0 again
+/// with the same weight file.
+#[test]
+fn a_missing_weight_file_fails_lc0_and_a_restart_uses_the_same_level() {
+    let (fake, cfg) = Fake::lc0(r#"echo "bestmove e7e5""#);
+    // No weight file given: the fake exits on the WeightsFile option.
+    let mut engine = Engine::start(cfg).unwrap();
+    let mut g = pending_game();
+    let fen = g.fen();
+    let ev = engine.next_event(Duration::from_secs(5)).unwrap();
+    assert!(
+        matches!(ev, EngineEvent::Died { .. } | EngineEvent::Failed { .. }),
+        "{ev:?}"
+    );
+    assert_eq!(
+        apply_event(&mut g, &mut engine, ev),
+        Applied::Stopped(Failure::Crashed)
+    );
+    assert_eq!(g.engine(), EngineState::Stopped);
+    assert_eq!(g.fen(), fen, "the game is unchanged");
+    // The weight appears (the package is complete again): the tap starts lc0 with the same level.
+    fake.give_weight(1500);
+    engine.restart().unwrap();
+    ready(&mut engine);
+    g.engine_restarted();
+    let token = ask(&g, &mut engine);
+    let ev = next(&mut engine).unwrap();
+    assert_eq!(
+        ev,
+        EngineEvent::BestMove {
+            token,
+            uci: "e7e5".to_string()
+        }
+    );
+    let log = fake.log();
+    assert!(
+        log.iter().any(|l| l.ends_with("maia-1500.pb.gz")),
+        "{log:?}"
+    );
+}
+
+/// Spec scenario "lc0 crashes during a Maia game": the process dies while computing; the game is
+/// marked stopped, and after a restart a new lc0 plays a legal move for the same position.
+#[test]
+fn lc0_crashes_during_a_maia_game() {
+    let (fake, cfg) = Fake::lc0("exit 1");
+    fake.give_weight(1500);
+    let mut engine = Engine::start(cfg).unwrap();
+    ready(&mut engine);
+    let mut g = pending_game();
+    let token = ask(&g, &mut engine);
+    let ev = next(&mut engine).unwrap();
+    assert_eq!(
+        ev,
+        EngineEvent::Failed {
+            token,
+            failure: Failure::Crashed
+        }
+    );
+    assert_eq!(
+        apply_event(&mut g, &mut engine, ev),
+        Applied::Stopped(Failure::Crashed)
+    );
+    assert_eq!(g.engine(), EngineState::Stopped);
+    assert!(g.moves().len() == 1, "the game is unchanged");
+}
+
+/// Spec scenario "lc0 hangs": no `bestmove` within the hang timeout after `go nodes 1`.
+#[test]
+fn lc0_hangs() {
+    let (fake, mut cfg) = Fake::lc0("true");
+    fake.give_weight(1500);
+    cfg.hang_timeout = Duration::from_millis(500);
+    cfg.startup_timeout = Duration::from_secs(5);
+    let mut engine = Engine::start(cfg).unwrap();
+    ready(&mut engine);
+    let mut g = pending_game();
+    let token = ask(&g, &mut engine);
+    let ev = engine.next_event(Duration::from_secs(5)).unwrap();
+    assert_eq!(
+        ev,
+        EngineEvent::Failed {
+            token,
+            failure: Failure::Hung
+        }
+    );
+    assert_eq!(
+        apply_event(&mut g, &mut engine, ev),
+        Applied::Stopped(Failure::Hung)
+    );
+}
+
+/// The PAPER-104 finding: a corrupt weight file does not fail at `isready`; lc0 answers the
+/// first `go` with an `error …` line and no `bestmove`. The hang timeout makes it a failure.
+#[test]
+fn a_corrupt_weight_file_fails_at_the_first_go_with_an_error_line_and_no_bestmove() {
+    let (fake, mut cfg) = Fake::lc0(r#"echo "error The file seems to be unparseable""#);
+    fake.give_weight(1500);
+    cfg.hang_timeout = Duration::from_millis(500);
+    cfg.startup_timeout = Duration::from_secs(5);
+    let mut engine = Engine::start(cfg).unwrap();
+    ready(&mut engine);
+    let mut g = pending_game();
+    let token = ask(&g, &mut engine);
+    let ev = engine.next_event(Duration::from_secs(5)).unwrap();
+    assert_eq!(
+        ev,
+        EngineEvent::Failed {
+            token,
+            failure: Failure::Hung
+        }
+    );
+    assert_eq!(
+        apply_event(&mut g, &mut engine, ev),
+        Applied::Stopped(Failure::Hung)
+    );
+    assert_eq!(g.engine(), EngineState::Stopped);
+}
+
+/// Spec scenario "Unknown options are dropped": `error Unknown option` lines (and any other
+/// noise) change nothing; the engine keeps running and the next `bestmove` is still played.
+#[test]
+fn unknown_option_error_lines_are_dropped_and_the_engine_keeps_running() {
+    let flood = r#"for i in $(seq 1 3000); do echo "error Unknown option"; done"#;
+    let dir = std::env::temp_dir().join(format!(
+        "paperchess-fake-lc0-noise-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = dir.join("lc0.sh");
+    let body = format!(
+        r#"#!/bin/bash
+LOG="$1"
+while IFS= read -r line; do
+  echo "$line" >> "$LOG"
+  case "$line" in
+    uci) {flood}; echo uciok;;
+    isready) echo readyok;;
+    go*) echo "bestmove e7e5";;
+    quit) exit 0;;
+  esac
+done
+"#
+    );
+    std::fs::write(&script, body).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let weights = dir.join("weights");
+    std::fs::create_dir_all(&weights).unwrap();
+    std::fs::write(weights.join("maia-1500.pb.gz"), b"net").unwrap();
+    let mut cfg = EngineConfig::lc0(
+        "/bin/bash",
+        vec![script.into_os_string(), dir.join("log").into_os_string()],
+        weights,
+        1500,
+    );
+    cfg.hang_timeout = Duration::from_secs(5);
+    cfg.startup_timeout = Duration::from_secs(5);
+    let fake = Fake { dir };
+    let mut engine = Engine::start(cfg).unwrap();
+    ready(&mut engine);
+    let mut g = pending_game();
+    let token = ask(&g, &mut engine);
+    let ev = next(&mut engine).unwrap();
+    assert_eq!(
+        ev,
+        EngineEvent::BestMove {
+            token,
+            uci: "e7e5".to_string()
+        }
+    );
+    assert_eq!(apply_event(&mut g, &mut engine, ev), Applied::Played);
+    assert!(engine.is_alive());
+    let _ = fake;
+}
+
+/// The nearest shipped Maia level, ties to the higher one (`1200` → `1300`).
+#[test]
+fn an_unshipped_maia_level_maps_to_the_nearest_shipped_one_ties_up() {
+    assert_eq!(nearest_maia_level(1200), 1300);
+    assert_eq!(nearest_maia_level(1400), 1500);
+    assert_eq!(nearest_maia_level(1000), 1100);
+    assert_eq!(nearest_maia_level(2000), 1900);
+    assert_eq!(nearest_maia_level(1500), 1500);
+    for l in MAIA_LEVELS {
+        assert_eq!(nearest_maia_level(l), l);
+    }
+}

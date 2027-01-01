@@ -15,7 +15,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use shakmaty::Color;
 
-use crate::engine::Strength;
+use crate::engine::{nearest_maia_level, Opponent, Strength};
 use crate::game::{Game, RestoreError, Status};
 
 /// Where the tablet keeps the game: outside `/home/root/xovi/exthome/appload/<name>/`, which an
@@ -45,11 +45,42 @@ enum ColourName {
     Black,
 }
 
+/// The `opponent` field of the save file. An unknown value does not deserialize: the file is
+/// damaged, as for any other bad field.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+enum OpponentName {
+    #[default]
+    Stockfish,
+    Maia,
+}
+
+impl From<Opponent> for OpponentName {
+    fn from(o: Opponent) -> Self {
+        match o {
+            Opponent::Stockfish => OpponentName::Stockfish,
+            Opponent::Maia => OpponentName::Maia,
+        }
+    }
+}
+
+impl From<OpponentName> for Opponent {
+    fn from(o: OpponentName) -> Self {
+        match o {
+            OpponentName::Stockfish => Opponent::Stockfish,
+            OpponentName::Maia => Opponent::Maia,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SaveFile {
     version: u32,
     colour: ColourName,
+    /// Absent in older files: the game is against Stockfish.
+    #[serde(default)]
+    opponent: OpponentName,
     strength: u16,
     #[serde(rename = "startFen")]
     start_fen: String,
@@ -95,6 +126,7 @@ pub fn encode(game: &Game) -> io::Result<Vec<u8>> {
             Color::White => ColourName::White,
             Color::Black => ColourName::Black,
         },
+        opponent: OpponentName::from(game.opponent()),
         strength: game.strength(),
         start_fen: game.start_fen(),
         moves: game.moves().iter().map(|m| m.to_string()).collect(),
@@ -114,7 +146,13 @@ pub fn decode(bytes: &[u8]) -> Result<Game, Damage> {
         return Err(Damage::Version);
     }
     let file: SaveFile = serde_json::from_slice(bytes).map_err(|_| Damage::Syntax)?;
-    let strength = Strength::from_saved(file.strength).ok_or(Damage::Strength)?;
+    let opponent = Opponent::from(file.opponent);
+    // For Stockfish the number is a strength as today; for Maia it is a level, and a level
+    // that is not shipped maps to the nearest shipped one (ties to the higher), never damaged.
+    let strength = match opponent {
+        Opponent::Stockfish => Strength::from_saved(file.strength).ok_or(Damage::Strength)?,
+        Opponent::Maia => Strength::Elo(nearest_maia_level(file.strength)),
+    };
     let user = match file.colour {
         ColourName::White => Color::White,
         ColourName::Black => Color::Black,
@@ -127,6 +165,7 @@ pub fn decode(bytes: &[u8]) -> Result<Game, Damage> {
         file.resigned,
     )
     .map_err(Damage::Replay)?;
+    game.set_opponent(opponent);
     // A bad id is damage whatever else the file holds.
     if let Some(id) = &file.game_id {
         if !game.set_id(id) {

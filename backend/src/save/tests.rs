@@ -914,3 +914,72 @@ fn a_valid_id_is_kept() {
     let json = valid_json(r#""e4""#, r#","gameId":"9f2c41d07ab3e655""#);
     assert_eq!(decode(json.as_bytes()).unwrap().id(), "9f2c41d07ab3e655");
 }
+
+// ---- the opponent field (maia-opponent) ----
+
+/// A minimal valid save with extra fields spliced in.
+fn save_json(extra: &str) -> String {
+    format!(
+        r#"{{"version":1,"colour":"white",{extra}"strength":1800,"startFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","moves":["e4"]}}"#
+    )
+}
+
+/// Spec scenario "An old save without an opponent kind": loads as Stockfish, and the next
+/// save holds `"opponent": "stockfish"`.
+#[test]
+fn an_old_save_without_an_opponent_kind_loads_as_stockfish() {
+    let t = Tmp::new();
+    t.write("save", save_json("").as_bytes());
+    let (g, msg) = restored(load(t.dir()));
+    assert_eq!(msg, None);
+    assert_eq!(g.opponent(), Opponent::Stockfish);
+    assert_eq!(g.strength(), 1800);
+    let bytes = enc(&g);
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(text.contains(r#""opponent":"stockfish""#), "{text}");
+}
+
+/// Spec scenario "A Maia game is saved and continued": the save holds `"opponent": "maia"` and
+/// the level as `strength`, and it loads back as Maia at that level.
+#[test]
+fn a_maia_game_is_saved_and_continued() {
+    let mut g = Game::new_with_opponent(White, Opponent::Maia, 1500);
+    g.user_move_uci("e2e4").unwrap();
+    let bytes = enc(&g);
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    assert!(text.contains(r#""opponent":"maia""#), "{text}");
+    assert!(text.contains(r#""strength":1500"#), "{text}");
+    let back = decode(&bytes).unwrap();
+    assert_eq!(back.opponent(), Opponent::Maia);
+    assert_eq!(back.strength(), 1500);
+    assert_eq!(back.moves(), vec!["e4"]);
+}
+
+/// Spec scenario "An unknown opponent kind": `"opponent": "maia2"` is a damaged save.
+#[test]
+fn an_unknown_opponent_kind_is_a_damaged_save() {
+    let t = Tmp::new();
+    t.write("save", save_json(r#""opponent":"maia2","#).as_bytes());
+    let l = load(t.dir());
+    assert!(matches!(l, Loaded::NewGame { .. }), "not a new game");
+}
+
+/// Spec scenario "A saved Maia level that is not shipped": maps to the nearest shipped level,
+/// ties to the higher one (`1200` → `1300`), with no message, and the next save holds the mapped
+/// level.
+#[test]
+fn a_saved_maia_level_that_is_not_shipped_maps_to_the_nearest_shipped_one() {
+    for (saved, mapped) in [(1200u16, 1300u16), (1400, 1500), (1000, 1100), (2000, 1900)] {
+        let t = Tmp::new();
+        let json = format!(
+            r#"{{"version":1,"colour":"white","opponent":"maia","strength":{saved},"startFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","moves":["e4"]}}"#
+        );
+        t.write("save", json.as_bytes());
+        let (g, msg) = restored(load(t.dir()));
+        assert_eq!(msg, None, "no message for {saved}");
+        assert_eq!(g.opponent(), Opponent::Maia);
+        assert_eq!(g.strength(), mapped, "{saved}");
+        let text = String::from_utf8(enc(&g)).unwrap();
+        assert!(text.contains(&format!(r#""strength":{mapped}"#)), "{text}");
+    }
+}
