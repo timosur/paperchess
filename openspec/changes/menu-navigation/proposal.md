@@ -72,5 +72,5 @@ The board member accepted every recommendation except question 4.
 
 Each has a recommendation; none blocks planning.
 
-1. **The viewer's layout.** `design.md` assumes that the archive viewer and the look at earlier moves share the game screen's regions (bars, board, strip, row), as they share `GameScreen.qml`. Recommendation: confirm in task 1.1 when `game-screen-players` is built; if the viewer has its own layout, its board stays as large as the table allows (1404 - 148 header - 152 row - strip).
+1. **The viewer's layout.** Settled in task 1.1: the archive viewer and the look at earlier moves share `GameScreen.qml` and its regions (verified in the built code).
 2. **A smaller header for the menus.** The menus have room, so a 148 px header there is needed only for sameness. Recommendation: keep it the same height everywhere, as the board member asked.
