@@ -34,10 +34,15 @@ SHALL NOT be sent `UCI_LimitStrength`, `UCI_Elo` or `Skill Level`. The level SHA
 `WeightsFile` followed by `ucinewgame` and `isready`; a level switch SHALL hot-swap `WeightsFile`
 without a restart. Unknown-option error lines SHALL be dropped without stopping the engine.
 
-#### Scenario: Each level is its net
+#### Scenario: Each shipped level is its net
 
 - **WHEN** the user starts games at `1100`, `1500` and `1900`
 - **THEN** the fake lc0's log shows `WeightsFile` `maia-1100.pb.gz`, `maia-1500.pb.gz` and `maia-1900.pb.gz` respectively, each followed by `ucinewgame` and `isready` before the first `go`
+
+#### Scenario: A level that is not shipped
+
+- **WHEN** a saved game names Maia level `1200`, which is not shipped
+- **THEN** the game loads against Maia at the nearest shipped level `1300` with no message, lc0 gets `maia-1300.pb.gz`, and nothing panics
 
 #### Scenario: Maia moves with no search
 
