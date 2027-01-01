@@ -297,6 +297,18 @@ fn the_game_screen_shows_the_game_of_the_stream_and_no_engine_runs() {
 }
 
 #[test]
+fn each_colour_of_a_lichess_game_gets_its_own_clock_text() {
+    let rig = Rig::new("players-clock-side");
+    let mut c = started(&rig);
+    inject_line(&mut c, state_line("e2e4 e7e5", 600_000, 540_000));
+    let s = c.state();
+    assert_ne!(s["lichess"]["clocks"]["own"], s["lichess"]["clocks"]["opponent"], "{s}");
+    // The user is White in this rig.
+    assert_eq!(s["players"]["white"]["clock"], s["lichess"]["clocks"]["own"]);
+    assert_eq!(s["players"]["black"]["clock"], s["lichess"]["clocks"]["opponent"]);
+}
+
+#[test]
 fn the_players_of_a_lichess_game_carry_names_ratings_and_clocks() {
     let rig = Rig::new("players");
     let mut c = started(&rig);
