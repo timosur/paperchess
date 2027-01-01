@@ -160,7 +160,7 @@ fn saving_and_loading_use_no_network() {
         "use std::path::Path;",
         "use serde::{Deserialize, Serialize};",
         "use shakmaty::Color;",
-        "use crate::engine::Strength;",
+        "use crate::engine::{nearest_maia_level, Opponent, Strength};",
         "use crate::game::{Game, RestoreError, Status};",
     ];
     let found: Vec<&str> = code.lines().filter(|l| l.starts_with("use ")).collect();

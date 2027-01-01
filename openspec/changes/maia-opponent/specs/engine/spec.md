@@ -54,6 +54,11 @@ without a restart. Unknown-option error lines SHALL be dropped without stopping 
 - **WHEN** the weight file of the chosen level does not exist (the `isready` after `WeightsFile` never comes, or lc0 exits)
 - **THEN** the app treats lc0 as failed: the status line reads `Maia stopped.` with a `Restart engine` button, the game is unchanged and saved, and the tap starts lc0 again with the same level
 
+#### Scenario: A corrupt weight file
+
+- **WHEN** the weight file exists but cannot be parsed: lc0 answers `isready`, then the first `go nodes 1` with an `error …` line and no `bestmove`
+- **THEN** the missing `bestmove` within the hang timeout makes the app treat lc0 as failed, exactly as in "A missing weight file": `Maia stopped.`, `Restart engine`, the game unchanged, no panic
+
 #### Scenario: Unknown options are dropped
 
 - **WHEN** the engine answers `error Unknown option` to a line

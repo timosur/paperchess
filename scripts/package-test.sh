@@ -95,7 +95,7 @@ check_elf() { # file arch
     [ $ok -eq 1 ] && pass "$1 is $what"
 }
 
-# Every file except the two binaries and the two SOURCE files must be the same in both folders.
+# Every file except the three binaries and the SOURCE files must be the same in both folders.
 check_pair() { # armv7 folder, aarch64 folder
     a=$(cd "$1" && find . -type f | sort)
     b=$(cd "$2" && find . -type f | sort)
@@ -103,9 +103,9 @@ check_pair() { # armv7 folder, aarch64 folder
     same=1
     for f in $a; do
         case "$f" in
-        ./backend/paperchess|./stockfish/stockfish) continue ;;
+        ./backend/paperchess|./stockfish/stockfish|./lc0/lc0) continue ;;
         # Only the lines that name the CPU (target, compiler, build command) may differ.
-        ./SOURCE|./stockfish/SOURCE)
+        ./SOURCE|./stockfish/SOURCE|./lc0/SOURCE|./weights/SOURCE)
             [ "$(grep -v -E '^(Built with|Backend|Build command|Compiler|Target) ' "$1/$f")" = "$(grep -v -E '^(Built with|Backend|Build command|Compiler|Target) ' "$2/$f")" ] \
                 || { fail "$f differs between the two folders"; same=0; }
             continue ;;
@@ -181,6 +181,38 @@ check_puzzles() { # folder holding bundled.tsv and SOURCE
     else
         fail "$d/SOURCE is missing or does not name the puzzle database, address, date and CC0"
     fi
+}
+
+# The five shipped Maia weights, pinned by sha256 (the same pins as scripts/package.sh).
+MAIA_WEIGHT_PINS='maia-1100.pb.gz:e1cf1cd0c96b8a4fa6a275f4b9fd54ed1ffebf9fe44641b9fceded310e9619c4
+maia-1300.pb.gz:36195f87bf4761834baa0bf87472b18509a7261a9d7d6f1a8443261369a733f2
+maia-1500.pb.gz:35ab6f20421d59e1df3b17c5a5016947af4c6761368ef84044a9a9c7619a9a00
+maia-1700.pb.gz:d277eacd792d340a30abb464dc65127254e65cac57abca17facc469889b96478
+maia-1900.pb.gz:e2f565f42d7cd9f122557e6dc4eb84e5bbaedceda1d404dc485d3611c7c97a12'
+
+# The weights of a built package: exactly the five pinned files, each with its pinned sha256
+# (a tampered weight fails here by name), each of a plausible size.
+check_weights() { # weights folder
+    d=$1
+    have=$(cd "$d" && ls maia-*.pb.gz 2>/dev/null | sort)
+    want=$(printf '%s\n' "$MAIA_WEIGHT_PINS" | cut -d: -f1 | sort)
+    [ "$have" = "$want" ] && pass "the weights folder holds exactly the five shipped weights" \
+        || fail "the weights folder holds '$have', not the five shipped weights"
+    for entry in $MAIA_WEIGHT_PINS; do
+        name=${entry%%:*}
+        sha=${entry#*:}
+        if [ ! -f "$d/$name" ]; then
+            fail "$name is missing"
+            continue
+        fi
+        got=$(sha256sum "$d/$name" | cut -d' ' -f1)
+        [ "$got" = "$sha" ] && pass "$name matches its pinned sha256" \
+            || fail "$name does not match its pinned sha256 (tampered?)"
+        size=$(wc -c < "$d/$name")
+        [ "$size" -gt 1000000 ] && [ "$size" -lt 2000000 ] \
+            && pass "$name has a plausible size ($size bytes)" \
+            || fail "$name has an implausible size ($size bytes)"
+    done
 }
 
 check_puzzle_checks() { # the check itself, on a good, a missing and an empty fixture
@@ -260,6 +292,21 @@ case "$mode" in
     check_puzzles puzzles
     check_elf_checks
     check_opening_credit scripts/package.sh "scripts/package.sh (writes THIRD_PARTY.md)"
+    # The lc0 and weights pins of scripts/package.sh: the tag, both commits, the wraps, the weights.
+    for needle in 'v0.32.1' 'fd71a2d921b689c5f479d3227c3806c8e272d9c5' 'b326b154221a6eb91977bdccf11d6f89e8547875' \
+        'b4c198460eba6f28d34894e3a5710998818515104d6e74e5cc331ce31e46e626' \
+        'f50e5ac311a81382da7fa75b97310e4b9006474f9560ac46f54a9967f07d4ae3' \
+        'c3e5e9fdd5004dcb542feda5ee4f0ff0744628baf8ed2dd5d66f8ca1197cb1a1' \
+        'e1cf1cd0c96b8a4fa6a275f4b9fd54ed1ffebf9fe44641b9fceded310e9619c4' \
+        '36195f87bf4761834baa0bf87472b18509a7261a9d7d6f1a8443261369a733f2' \
+        '35ab6f20421d59e1df3b17c5a5016947af4c6761368ef84044a9a9c7619a9a00' \
+        'd277eacd792d340a30abb464dc65127254e65cac57abca17facc469889b96478' \
+        'e2f565f42d7cd9f122557e6dc4eb84e5bbaedceda1d404dc485d3611c7c97a12'; do
+        grep -q "$needle" scripts/package.sh && pass "scripts/package.sh pins $needle" \
+            || fail "scripts/package.sh lacks the pin $needle"
+    done
+    sh -n scripts/package.sh && pass "scripts/package.sh parses with sh" || fail "sh -n scripts/package.sh"
+    sh -n scripts/package-test.sh && pass "scripts/package-test.sh parses with sh" || fail "sh -n scripts/package-test.sh"
     {
         echo "| Rust crate | Version | Licence |"
         scripts/crate-licenses.sh armv7-unknown-linux-gnueabihf table
@@ -297,6 +344,9 @@ THIRD_PARTY.md
 backend/entry
 backend/paperchess
 icon.png
+lc0/Copying.txt
+lc0/SOURCE
+lc0/lc0
 licenses/LGPL-2.1.txt
 licenses/glibc-copyright.txt
 licenses/rust-crates.txt
@@ -306,20 +356,31 @@ puzzles/bundled.tsv
 resources.rcc
 stockfish/Copying.txt
 stockfish/SOURCE
-stockfish/stockfish'
+stockfish/stockfish
+weights/SOURCE
+weights/maia-1100.pb.gz
+weights/maia-1300.pb.gz
+weights/maia-1500.pb.gz
+weights/maia-1700.pb.gz
+weights/maia-1900.pb.gz'
     have=$(cd "$pkg" && find . -type f | sed 's|^\./||' | sort)
     if [ "$have" = "$(printf %s "$want")" ]; then
         pass "the folder holds exactly the files of the package"
     else
         fail "the file list is not the package's: $(echo "$have" | tr '\n' ' ')"
     fi
-    for x in backend/entry backend/paperchess stockfish/stockfish; do
+    for x in backend/entry backend/paperchess stockfish/stockfish lc0/lc0; do
         [ -x "$pkg/$x" ] && pass "$x is executable" || fail "$x is not executable"
     done
     check_manifest "$pkg/manifest.json"
     check_png "$pkg/icon.png"
     check_elf "$pkg/backend/paperchess" "$arch"
     check_elf "$pkg/stockfish/stockfish" "$arch"
+    check_elf "$pkg/lc0/lc0" "$arch"
+    # lc0 is a real engine binary, not a stub.
+    lc0_size=$(wc -c < "$pkg/lc0/lc0")
+    [ "$lc0_size" -gt 1000000 ] && pass "the lc0 binary is a full build ($lc0_size bytes)" \
+        || fail "the lc0 binary is small ($lc0_size bytes)"
     cmp -s backend/entry "$pkg/backend/entry" && pass "backend/entry is the wrapper of the repository" || fail "backend/entry differs"
     # The compiled resources: what is in resources.rcc, found in its name table (UTF-16BE).
     perl -e '
@@ -338,6 +399,22 @@ stockfish/stockfish'
     for needle in 'sf_19' 'edb0d9db6731067ec50ce619ff372b463bc4dd5d' "make build ARCH=$sf_arch" 'github.com/official-stockfish/Stockfish' 'nn-1a298aa575a0.nnue'; do
         grep -q "$needle" "$pkg/stockfish/SOURCE" && pass "stockfish/SOURCE names $needle" || fail "stockfish/SOURCE lacks $needle"
     done
+    # lc0's licence and source offer, and the weights' origin.
+    head -5 "$pkg/lc0/Copying.txt" | grep -q 'GNU GENERAL PUBLIC LICENSE' \
+        && grep -q 'Version 3, 29 June 2007' "$pkg/lc0/Copying.txt" \
+        && pass "lc0/Copying.txt is the GPL-3.0 text" || fail "lc0/Copying.txt is not the GPL-3.0 text"
+    for needle in 'v0.32.1' 'fd71a2d921b689c5f479d3227c3806c8e272d9c5' 'b326b154221a6eb91977bdccf11d6f89e8547875' \
+        'github.com/LeelaChessZero/lc0' 'eigen' 'abseil' 'zlib' 'wrapdb.mesonbuild.com' 'meson setup'; do
+        grep -q "$needle" "$pkg/lc0/SOURCE" && pass "lc0/SOURCE names $needle" || fail "lc0/SOURCE lacks $needle"
+    done
+    for needle in 'github.com/CSSLab/maia-chess' 'v1.0' 'GPL-3.0' '35ab6f20421d59e1df3b17c5a5016947af4c6761368ef84044a9a9c7619a9a00'; do
+        grep -q "$needle" "$pkg/weights/SOURCE" && pass "weights/SOURCE names $needle" || fail "weights/SOURCE lacks $needle"
+    done
+    for entry in $MAIA_WEIGHT_PINS; do
+        grep -q "${entry#*:}" "$pkg/weights/SOURCE" && pass "weights/SOURCE pins ${entry%%:*}" \
+            || fail "weights/SOURCE lacks the pin of ${entry%%:*}"
+    done
+    check_weights "$pkg/weights"
     # Paperchess's own licence and source note, and the notices for the linked libraries.
     cmp -s LICENSE "$pkg/LICENSE" && head -5 "$pkg/LICENSE" | grep -q 'GNU GENERAL PUBLIC LICENSE' \
         && pass "LICENSE is the GPL-3.0 text of the repository" || fail "LICENSE is not the repository's GPL-3.0 text"

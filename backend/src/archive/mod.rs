@@ -17,7 +17,7 @@ use shakmaty::uci::UciMove;
 use shakmaty::zobrist::Zobrist64;
 use shakmaty::{CastlingMode, Chess, Color, EnPassantMode, Position};
 
-use crate::engine::Strength;
+use crate::engine::{nearest_maia_level, Opponent, Strength};
 use crate::game::{is_game_id, Game, Status, MAX_PLIES};
 use crate::save::{create_data_dir, write_synced, MAX_SAVE_BYTES};
 
@@ -42,6 +42,24 @@ const DAMAGED_EXT: &str = ".damaged";
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     Stockfish,
+    Maia,
+}
+
+impl Source {
+    fn of(opponent: Opponent) -> Source {
+        match opponent {
+            Opponent::Stockfish => Source::Stockfish,
+            Opponent::Maia => Source::Maia,
+        }
+    }
+
+    /// The name the screens show (`Stockfish` or `Maia`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Stockfish => "Stockfish",
+            Source::Maia => "Maia",
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,6 +135,7 @@ pub struct Entry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Summary {
     pub id: String,
+    pub source: Source,
     pub colour: Colour,
     pub strength: u16,
     pub result: GameResult,
@@ -162,7 +181,7 @@ impl Entry {
         Some(Entry {
             version: VERSION,
             id: game.id().to_string(),
-            source: Source::Stockfish,
+            source: Source::of(game.opponent()),
             colour: Colour::of(user),
             strength: game.strength(),
             start_fen: game.start_fen(),
@@ -176,6 +195,7 @@ impl Entry {
     pub fn summary(&self) -> Summary {
         Summary {
             id: self.id.clone(),
+            source: self.source,
             colour: self.colour,
             strength: self.strength,
             result: self.result,
@@ -233,12 +253,18 @@ pub fn decode(bytes: &[u8]) -> Result<Entry, Damage> {
     if v.version != VERSION {
         return Err(Damage::Version);
     }
-    let entry: Entry = serde_json::from_slice(bytes).map_err(|_| Damage::Syntax)?;
+    let mut entry: Entry = serde_json::from_slice(bytes).map_err(|_| Damage::Syntax)?;
     if !is_game_id(&entry.id) {
         return Err(Damage::Id);
     }
-    if Strength::from_number(entry.strength).is_none() {
-        return Err(Damage::Strength);
+    // For Stockfish the number is a strength as today; a Maia level that is not shipped maps
+    // to the nearest shipped one (ties to the higher), as in the save file.
+    match entry.source {
+        Source::Stockfish if Strength::from_number(entry.strength).is_none() => {
+            return Err(Damage::Strength)
+        }
+        Source::Maia => entry.strength = nearest_maia_level(entry.strength),
+        Source::Stockfish => {}
     }
     if entry.moves.len() > MAX_PLIES {
         return Err(Damage::TooLong);

@@ -123,6 +123,7 @@ mod rows {
     fn s(colour: Colour, result: GameResult, reason: Reason, plies: usize, at: u64) -> Summary {
         Summary {
             id: "0".repeat(16),
+            source: crate::archive::Source::Stockfish,
             colour,
             strength: 1800,
             result,

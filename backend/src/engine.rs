@@ -37,6 +37,11 @@ pub const RESTART_LABEL: &str = crate::texts::RESTART_ENGINE;
 /// Where the Debian package puts Stockfish (the sandbox and CI); the tablet uses the binary in
 /// the app folder instead (section 9).
 pub const DEFAULT_ENGINE_PATH: &str = "/usr/games/stockfish";
+/// The lc0 binary when the package's own is not found (tests and the sandbox set
+/// `PAPERCHESS_LC0_ENGINE`).
+pub const DEFAULT_LC0_PATH: &str = "/usr/games/lc0";
+/// The Maia weights when the package's own folder is not found.
+pub const DEFAULT_WEIGHTS_DIR: &str = "weights";
 /// Longest engine line we look at; longer lines are dropped.
 const MAX_LINE: usize = 8192;
 /// Longest `bestmove` token that can be a move (`e7e8q`).
@@ -139,6 +144,59 @@ pub fn analysis_config(path: impl Into<PathBuf>) -> EngineConfig {
     EngineConfig::new(path, Strength::Max)
 }
 
+/// The five shipped Maia levels (board decision 2027-01-01): each level is exactly its own net.
+pub const MAIA_LEVELS: [u16; 5] = [1100, 1300, 1500, 1700, 1900];
+
+/// The nearest shipped Maia level to `n`; ties go to the higher one (`1200` → `1300`).
+pub fn nearest_maia_level(n: u16) -> u16 {
+    *MAIA_LEVELS
+        .iter()
+        .min_by_key(|l| (n.abs_diff(**l), std::cmp::Reverse(*l)))
+        .expect("MAIA_LEVELS is not empty")
+}
+
+/// Who the user plays against: Stockfish (limited by `UCI_Elo`) or Maia (lc0 with a Maia-1 net
+/// chosen by the level in [`Game::strength`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opponent {
+    Stockfish,
+    Maia,
+}
+
+impl Opponent {
+    /// The name the screens show.
+    pub fn name(self) -> &'static str {
+        match self {
+            Opponent::Stockfish => "Stockfish",
+            Opponent::Maia => "Maia",
+        }
+    }
+
+    /// The `opponent` field of a save file, or `None` for any other value (a damaged save).
+    pub fn from_saved(s: &str) -> Option<Opponent> {
+        match s {
+            "stockfish" => Some(Opponent::Stockfish),
+            "maia" => Some(Opponent::Maia),
+            _ => None,
+        }
+    }
+
+    /// The value the save file holds.
+    pub fn as_saved(self) -> &'static str {
+        match self {
+            Opponent::Stockfish => "stockfish",
+            Opponent::Maia => "maia",
+        }
+    }
+}
+
+/// The kind of an engine process: the Stockfish binary or the lc0 binary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EngineKind {
+    Stockfish,
+    Lc0,
+}
+
 /// The engine binary to use, or `None` (the caller says so and skips) when it is missing or
 /// hidden with `PAPERCHESS_NO_ENGINE=1`.
 pub fn available_engine(path: &str) -> Option<PathBuf> {
@@ -154,9 +212,14 @@ pub struct EngineConfig {
     pub path: PathBuf,
     /// Extra arguments (none for Stockfish; the tests run fake engines through `bash`).
     pub args: Vec<OsString>,
-    /// The strength options, set before the first move of every start.
+    /// Which engine binary this is.
+    pub kind: EngineKind,
+    /// The strength options, set before the first move of every start. For lc0 the number is
+    /// the Maia level.
     pub strength: Strength,
-    /// `go movetime`, in milliseconds.
+    /// The folder of the Maia weights (`weights/` of the package); only lc0 uses it.
+    pub weights_dir: Option<PathBuf>,
+    /// `go movetime`, in milliseconds (Stockfish only; lc0 plays with `go nodes 1`).
     pub movetime_ms: u64,
     /// No `bestmove` this long after `go`: the engine is killed (spec: 20 seconds).
     pub hang_timeout: Duration,
@@ -169,10 +232,44 @@ impl EngineConfig {
         EngineConfig {
             path: path.into(),
             args: Vec::new(),
+            kind: EngineKind::Stockfish,
             strength,
+            weights_dir: None,
             movetime_ms: 3000,
             hang_timeout: Duration::from_secs(20),
             startup_timeout: Duration::from_secs(10),
+        }
+    }
+
+    /// The configuration of an lc0 process for Maia at `level` (a shipped level): the weight
+    /// file of the level is `weights_dir/maia-<level>.pb.gz`.
+    pub fn lc0(
+        path: impl Into<PathBuf>,
+        args: Vec<OsString>,
+        weights_dir: PathBuf,
+        level: u16,
+    ) -> Self {
+        EngineConfig {
+            path: path.into(),
+            args,
+            kind: EngineKind::Lc0,
+            strength: Strength::Elo(level),
+            weights_dir: Some(weights_dir),
+            movetime_ms: 3000,
+            hang_timeout: Duration::from_secs(20),
+            startup_timeout: Duration::from_secs(10),
+        }
+    }
+
+    /// The weight file of the configured Maia level, for lc0 only.
+    pub fn weights_file(&self) -> Option<PathBuf> {
+        match self.kind {
+            EngineKind::Lc0 => Some(
+                self.weights_dir
+                    .clone()?
+                    .join(format!("maia-{}.pb.gz", self.strength.number())),
+            ),
+            EngineKind::Stockfish => None,
         }
     }
 }
@@ -404,14 +501,36 @@ impl Engine {
     }
 
     fn send_options(&mut self) {
-        let [limit, other] = self.strength_options();
-        if self.send_all(&[
-            "setoption name Hash value 16",
-            "setoption name Threads value 1",
-            &limit,
-            &other,
-            "isready",
-        ]) {
+        let lines: Vec<String> = match self.cfg.kind {
+            EngineKind::Stockfish => {
+                let [limit, other] = self.strength_options();
+                vec![
+                    "setoption name Hash value 16".to_string(),
+                    "setoption name Threads value 1".to_string(),
+                    limit,
+                    other,
+                    "isready".to_string(),
+                ]
+            }
+            // lc0 for Maia: a small NN cache (16 MB RSS instead of 105 MB on the reMarkable 1),
+            // one thread, the level's weight file, then a new game. Never UCI_Elo or Skill Level.
+            EngineKind::Lc0 => {
+                let weights = self
+                    .cfg
+                    .weights_file()
+                    .map(|p| format!("setoption name WeightsFile value {}", p.display()))
+                    .unwrap_or_default();
+                vec![
+                    "setoption name NNCacheSize value 0".to_string(),
+                    "setoption name Threads value 1".to_string(),
+                    weights,
+                    "ucinewgame".to_string(),
+                    "isready".to_string(),
+                ]
+            }
+        };
+        let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+        if self.send_all(&refs) {
             self.awaiting_ready += 1;
         }
     }
@@ -431,6 +550,11 @@ impl Engine {
 
     pub fn pid(&self) -> Option<u32> {
         self.child.as_ref().map(|c| c.id())
+    }
+
+    /// The kind of this engine process ([`EngineKind`]).
+    pub fn kind(&self) -> EngineKind {
+        self.cfg.kind
     }
 
     /// A search that was stopped has not answered yet (its `bestmove` is still to be dropped).
@@ -526,7 +650,11 @@ impl Engine {
             let multipv = format!("setoption name MultiPV value {lines}");
             self.send_all(&[&multipv, &position, &go]);
         } else {
-            let go = format!("go movetime {}", self.cfg.movetime_ms);
+            // Maia plays with no search (`go nodes 1`, deterministic); Stockfish with a movetime.
+            let go = match self.cfg.kind {
+                EngineKind::Lc0 => "go nodes 1".to_string(),
+                EngineKind::Stockfish => format!("go movetime {}", self.cfg.movetime_ms),
+            };
             self.send_all(&[&position, &go]);
         }
     }
@@ -542,8 +670,28 @@ impl Engine {
         if self.awaiting_uciok {
             return Ok(());
         }
-        let [limit, other] = self.strength_options();
-        if self.send_all(&["ucinewgame", &limit, &other, "isready"]) {
+        let lines: Vec<String> = match self.cfg.kind {
+            EngineKind::Stockfish => {
+                let [limit, other] = self.strength_options();
+                vec![
+                    "ucinewgame".to_string(),
+                    limit,
+                    other,
+                    "isready".to_string(),
+                ]
+            }
+            // A level switch hot-swaps the weight file: `WeightsFile`, `ucinewgame`, `isready`.
+            EngineKind::Lc0 => {
+                let weights = self
+                    .cfg
+                    .weights_file()
+                    .map(|p| format!("setoption name WeightsFile value {}", p.display()))
+                    .unwrap_or_default();
+                vec![weights, "ucinewgame".to_string(), "isready".to_string()]
+            }
+        };
+        let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+        if self.send_all(&refs) {
             self.awaiting_ready += 1;
             self.init_deadline = Instant::now() + self.cfg.startup_timeout.min(MAX_WAIT);
             Ok(())
@@ -723,6 +871,26 @@ impl Engine {
             None if was_alive => Some(EngineEvent::Died { failure }),
             None => None,
         }
+    }
+
+    /// Ask the engine to exit (`quit`), give it a moment to log the line and exit, then kill the
+    /// process, so a log shows the `quit` before the next engine's first line. Safe to call
+    /// again, from any thread.
+    pub fn quit(&mut self) {
+        if self.child.is_some() && self.send("quit").is_ok() {
+            let deadline = Instant::now() + Duration::from_millis(500);
+            while Instant::now() < deadline {
+                if self
+                    .child
+                    .as_mut()
+                    .is_some_and(|c| c.try_wait().is_ok_and(|s| s.is_some()))
+                {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        self.kill();
     }
 
     /// Kill the process and wait for it; the answer of a search in flight is dropped. Safe to

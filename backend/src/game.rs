@@ -8,6 +8,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::engine::Opponent;
 use crate::material::{self, Material};
 use crate::texts;
 use shakmaty::fen::Fen;
@@ -117,6 +118,8 @@ pub struct Game {
     /// and the archive names its file after it.
     id: String,
     user: Color,
+    /// Who the user plays against; for Maia, `strength` is the Maia level.
+    opponent: Opponent,
     strength: u16,
     orientation: Color,
     /// `positions[i]` is the position after `i` plies; `positions[0]` is the start.
@@ -164,16 +167,24 @@ fn hash_of(pos: &Chess) -> u64 {
 }
 
 impl Game {
-    /// A new game from the standard start. When the user plays Black, the engine moves first
-    /// and its reply is pending.
+    /// A new game from the standard start against Stockfish. When the user plays Black, the
+    /// engine moves first and its reply is pending.
     pub fn new(user: Color, strength: u16) -> Game {
-        Game::from_position(user, strength, Chess::default())
+        Game::new_with_opponent(user, Opponent::Stockfish, strength)
+    }
+
+    /// A new game from the standard start against `opponent` (for Maia, `strength` is the level).
+    pub fn new_with_opponent(user: Color, opponent: Opponent, strength: u16) -> Game {
+        let mut g = Game::from_position(user, strength, Chess::default());
+        g.opponent = opponent;
+        g
     }
 
     fn from_position(user: Color, strength: u16, start: Chess) -> Game {
         let mut g = Game {
             id: new_game_id(),
             user,
+            opponent: Opponent::Stockfish,
             strength,
             orientation: user,
             hashes: vec![hash_of(&start)],
@@ -346,6 +357,16 @@ impl Game {
         self.strength
     }
 
+    /// Who the user plays against.
+    pub fn opponent(&self) -> Opponent {
+        self.opponent
+    }
+
+    /// Set the opponent (a restored save carries it); the strength number is the caller's to set.
+    pub fn set_opponent(&mut self, opponent: Opponent) {
+        self.opponent = opponent;
+    }
+
     /// The side shown at the bottom of the board.
     pub fn orientation(&self) -> Color {
         self.orientation
@@ -440,12 +461,16 @@ impl Game {
         match self.status() {
             Status::Playing => None,
             Status::Checkmate { winner } if winner == self.user => Some(texts::CHECKMATE_USER_WINS),
+            Status::Checkmate { .. } if self.opponent == Opponent::Maia => {
+                Some(texts::CHECKMATE_MAIA_WINS)
+            }
             Status::Checkmate { .. } => Some(texts::CHECKMATE_ENGINE_WINS),
             Status::Stalemate => Some(texts::STALEMATE),
             Status::ThreefoldRepetition => Some(texts::THREEFOLD_REPETITION),
             Status::FiftyMoveRule => Some(texts::FIFTY_MOVE_RULE),
             Status::InsufficientMaterial => Some(texts::INSUFFICIENT_MATERIAL),
             Status::MoveLimit => Some(texts::MOVE_LIMIT),
+            Status::Resigned if self.opponent == Opponent::Maia => Some(texts::RESIGNED_MAIA),
             Status::Resigned => Some(texts::RESIGNED),
         }
     }

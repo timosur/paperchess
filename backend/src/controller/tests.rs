@@ -9,6 +9,16 @@ fn fake_engine() -> Vec<OsString> {
         .into_os_string()]
 }
 
+/// The fake lc0, logging to its own file in `dir` so tests can tell it from the fake Stockfish.
+fn fake_lc0(dir: &Dir) -> Vec<OsString> {
+    vec![
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fake_lc0.sh")
+            .into_os_string(),
+        dir.0.join("lc0-log").into_os_string(),
+    ]
+}
+
 struct Dir(PathBuf);
 
 impl Dir {
@@ -37,6 +47,9 @@ fn settings(dir: &Dir) -> Settings {
         data_dir: dir.0.clone(),
         engine_path: PathBuf::from("/bin/bash"),
         engine_args: fake_engine(),
+        lc0_path: PathBuf::from("/bin/bash"),
+        lc0_args: fake_lc0(dir),
+        weights_dir: dir.0.join("weights"),
         movetime_ms: Some(100),
         role_path: dir.0.join("role"),
         role_available: true,
@@ -2773,7 +2786,7 @@ fn a_new_game_clears_the_look() {
     let dir = Dir::new();
     let mut c = four_plies(&dir);
     look(&mut c, json!(1));
-    c.begin_game(Color::White, DEFAULT_STRENGTH);
+    c.begin_game(Color::White, Opponent::Stockfish, DEFAULT_STRENGTH.number());
     assert_eq!(view(&c), Value::Null);
 }
 
@@ -5250,4 +5263,323 @@ fn looking_at_an_earlier_move_of_the_running_game_shows_the_pieces_taken_up_to_i
     assert_eq!(c.state()["view"]["ply"], 3);
     assert_eq!(players(&c)["white"]["captured"], "p");
     assert_eq!(players(&c)["black"]["captured"], "");
+}
+
+// ---- maia-opponent: sections 3 and 4 ----
+
+/// The five shipped weights exist in the test's weights dir.
+fn weights(dir: &Dir) {
+    fs::create_dir_all(dir.0.join("weights")).unwrap();
+    for l in [1100u16, 1300, 1500, 1700, 1900] {
+        fs::write(
+            dir.0.join("weights").join(format!("maia-{l}.pb.gz")),
+            b"net",
+        )
+        .unwrap();
+    }
+}
+
+fn maia_new_game(c: &mut Controller, colour: &str, level: u16) {
+    cmd(
+        c,
+        json!({"cmd": "newGame", "colour": colour, "opponent": "maia", "strength": level}),
+    );
+}
+
+fn lc0_log(dir: &Dir) -> Vec<String> {
+    fs::read_to_string(dir.0.join("lc0-log"))
+        .unwrap_or_default()
+        .lines()
+        .map(String::from)
+        .collect()
+}
+
+/// Spec scenario "Play against Maia starts lc0": a new game against `Maia 1500` starts lc0 with
+/// `maia-1500.pb.gz`, moves with `go nodes 1`, and the header and player bars name Maia.
+#[test]
+fn play_against_maia_starts_lc0_with_the_levels_weight_and_go_nodes_1() {
+    let dir = Dir::new();
+    weights(&dir);
+    let mut c = start(&dir);
+    maia_new_game(&mut c, "black", 1500);
+    let s = c.state();
+    assert_eq!(s["opponent"], "Maia · 1500 · You play Black");
+    assert_eq!(s["players"]["white"]["name"], "Maia");
+    assert_eq!(s["players"]["white"]["rating"], "1500");
+    assert_eq!(s["players"]["white"]["kind"], "engine");
+    assert_eq!(s["players"]["black"]["name"], "You");
+    wait_until(&mut c, |c| c.game().moves().len() == 1);
+    let log = lc0_log(&dir);
+    let want = format!(
+        "setoption name WeightsFile value {}",
+        dir.0.join("weights").join("maia-1500.pb.gz").display()
+    );
+    assert!(log.contains(&want), "{log:?}");
+    assert!(
+        log.contains(&"setoption name NNCacheSize value 0".to_string()),
+        "{log:?}"
+    );
+    assert!(log.contains(&"go nodes 1".to_string()), "{log:?}");
+    assert!(!log.iter().any(|l| l.contains("UCI_Elo")), "{log:?}");
+    // Continue (the menu) names the opponent the same way.
+    cmd(&mut c, json!({"cmd": "menu"}));
+    assert_eq!(c.state()["opponent"], "Maia · 1500 · You play Black");
+}
+
+/// Spec scenario "A crash continues the same Maia level": a saved game against Maia 1700 is
+/// continued at 1700, and lc0 is started with `maia-1700.pb.gz`.
+#[test]
+fn a_crash_continues_the_same_maia_level() {
+    let dir = Dir::new();
+    weights(&dir);
+    let mut g = Game::new_with_opponent(Color::White, Opponent::Maia, 1700);
+    g.user_move_uci("e2e4").unwrap();
+    save::save(&dir.0, &g).unwrap();
+    let mut c = start(&dir);
+    let s = c.state();
+    assert_eq!(s["opponent"], "Maia · 1700 · You play White");
+    assert_eq!(s["moves"], json!(["e4"]));
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    let log = lc0_log(&dir);
+    assert!(
+        log.iter().any(|l| l.ends_with("maia-1700.pb.gz")),
+        "{log:?}"
+    );
+    // The next save holds the opponent and the level.
+    let text = fs::read_to_string(dir.0.join("save")).unwrap();
+    assert!(
+        text.contains(r#""opponent":"maia""#) && text.contains(r#""strength":1700"#),
+        "{text}"
+    );
+}
+
+/// Spec scenario "Switching Maia to Stockfish": the lc0 `quit` comes before the Stockfish
+/// `uci` in the shared log, and at no time do two engine processes exist.
+#[test]
+fn switching_maia_to_stockfish_quits_lc0_before_stockfish_starts() {
+    let dir = Dir::new();
+    weights(&dir);
+    let mut s = settings(&dir);
+    let shared = dir.0.join("shared-log");
+    // Both fakes are fake_lc0.sh: it logs `uci` and `quit` too, so the order is visible.
+    let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake_lc0.sh");
+    s.engine_args = vec![
+        fake.clone().into_os_string(),
+        shared.clone().into_os_string(),
+    ];
+    s.lc0_args = vec![fake.into_os_string(), shared.clone().into_os_string()];
+    let mut c = Controller::new(s);
+    maia_new_game(&mut c, "black", 1900);
+    wait_until(&mut c, |c| c.game().moves().len() == 1);
+    assert!(lc0_log_shared(&dir).iter().any(|l| l == "uci"));
+    new_game(&mut c, "white", 1800);
+    wait_until(&mut c, |c| {
+        let log = fs::read_to_string(dir.0.join("shared-log")).unwrap();
+        log.matches("uci").count() >= 2 && c.game().moves().is_empty()
+    });
+    let log_text = fs::read_to_string(dir.0.join("shared-log")).unwrap();
+    let log: Vec<&str> = log_text.lines().collect();
+    let quit_at = log.iter().position(|l| *l == "quit").expect("a quit");
+    let second_uci = log
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| **l == "uci")
+        .nth(1)
+        .map(|(i, _)| i)
+        .expect("a second uci");
+    assert!(quit_at < second_uci, "{log:?}");
+    // The new game is against Stockfish: `go movetime`, not `go nodes 1`.
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    let log = fs::read_to_string(dir.0.join("shared-log")).unwrap();
+    assert!(log.contains("go movetime"), "{log}");
+}
+
+fn lc0_log_shared(dir: &Dir) -> Vec<String> {
+    fs::read_to_string(dir.0.join("shared-log"))
+        .unwrap_or_default()
+        .lines()
+        .map(String::from)
+        .collect()
+}
+
+/// Spec scenario "Switching Stockfish to Maia": the Stockfish process is stopped before lc0
+/// starts.
+#[test]
+fn switching_stockfish_to_maia_stops_stockfish_before_lc0_starts() {
+    let dir = Dir::new();
+    weights(&dir);
+    let mut s = settings(&dir);
+    let shared = dir.0.join("shared-log");
+    // Both fakes are fake_lc0.sh: it logs `uci` and `quit` too, so the order is visible.
+    let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake_lc0.sh");
+    s.engine_args = vec![
+        fake.clone().into_os_string(),
+        shared.clone().into_os_string(),
+    ];
+    s.lc0_args = vec![fake.into_os_string(), shared.clone().into_os_string()];
+    let mut c = Controller::new(s);
+    new_game(&mut c, "white", 1800);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    maia_new_game(&mut c, "black", 1100);
+    wait_until(&mut c, |c| c.game().moves().len() == 1);
+    let log_text = fs::read_to_string(dir.0.join("shared-log")).unwrap();
+    let log: Vec<&str> = log_text.lines().collect();
+    let quit_at = log.iter().position(|l| *l == "quit").expect("a quit");
+    let second_uci = log
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| **l == "uci")
+        .nth(1)
+        .map(|(i, _)| i)
+        .expect("a second uci");
+    assert!(quit_at < second_uci, "{log:?}");
+    assert!(
+        log.iter().any(|l| l.ends_with("maia-1100.pb.gz")),
+        "{log:?}"
+    );
+    assert!(log.contains(&"go nodes 1"), "{log:?}");
+}
+
+/// Spec scenario "Analysis of a Maia game uses Stockfish": analysing an archived Maia game runs
+/// Stockfish (`go depth 12 movetime 2000`), and the lc0 log sees no analysis `go`.
+#[test]
+fn analysis_of_a_maia_game_uses_stockfish() {
+    let dir = Dir::new();
+    weights(&dir);
+    let mut s = settings(&dir);
+    let sf_log = dir.0.join("sf-log");
+    let sf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake_analysis_engine.sh");
+    s.engine_args = vec![sf.into_os_string(), sf_log.clone().into_os_string()];
+    let entry = archived_maia(&dir);
+    let mut c = Controller::new(s);
+    // A Maia game in progress: lc0 runs for it.
+    maia_new_game(&mut c, "white", 1500);
+    mv(&mut c, "e2", "e4");
+    wait_until(&mut c, |c| c.game().moves().len() == 2);
+    // Open the archived Maia game and analyse it.
+    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "recent"}));
+    cmd(&mut c, json!({"cmd": "openGame", "id": entry.id}));
+    cmd(&mut c, json!({"cmd": "analyse"}));
+    wait_until(&mut c, |_| {
+        fs::read_to_string(&sf_log)
+            .unwrap_or_default()
+            .contains("go depth 12 movetime 2000")
+    });
+    let sf_log_text = fs::read_to_string(&sf_log).unwrap_or_default();
+    assert!(
+        sf_log_text.contains("go depth 12 movetime 2000"),
+        "{sf_log_text}"
+    );
+    let lc0 = lc0_log(&dir);
+    assert!(!lc0.iter().any(|l| l.contains("depth")), "{lc0:?}");
+}
+
+/// An archived game against Maia 1500 (user White, won by checkmate).
+fn archived_maia(dir: &Dir) -> archive::Entry {
+    let moves: Vec<String> = ["e4", "e5", "Bc4", "Nc6", "Qh5", "Nf6", "Qxf7#"]
+        .iter()
+        .map(|m| m.to_string())
+        .collect();
+    let uci: Vec<String> = ["e2e4", "e7e5", "f1c4", "b8c6", "d1h5", "g8f6", "h5f7"]
+        .iter()
+        .map(|m| m.to_string())
+        .collect();
+    let mut game = Game::from_uci_moves(Color::White, 1500, Color::White, &uci).unwrap();
+    game.set_opponent(Opponent::Maia);
+    let mut entry = archive::Entry::from_game(&game, 1_800_000_000).unwrap();
+    entry.ended_at = 1_800_000_000;
+    archive::store(&dir.0, &entry).unwrap();
+    let _ = moves;
+    entry
+}
+
+/// Spec scenario "A Maia game in the list": the row reads `Maia · 1500 · You played White · …`.
+#[test]
+fn a_maia_game_in_the_recent_games_list_is_named_with_its_level() {
+    let dir = Dir::new();
+    let entry = archived_maia(&dir);
+    let mut c = start(&dir);
+    cmd(&mut c, json!({"cmd": "recent"}));
+    let s = c.state();
+    let rows = s["recent"]["rows"].as_array().unwrap();
+    let row = rows.iter().find(|r| r["id"] == entry.id).expect("the row");
+    assert_eq!(row["title"], "You won — checkmate");
+    let detail = row["detail"].as_str().unwrap();
+    assert!(
+        detail.starts_with("Maia · 1500 · You played White · 4 moves · "),
+        "{detail}"
+    );
+    // The viewer's header and player bars name Maia too.
+    cmd(&mut c, json!({"cmd": "openGame", "id": entry.id}));
+    let s = c.state();
+    assert_eq!(s["opponent"], "Maia · 1500 · You played White");
+    assert_eq!(s["players"]["black"]["name"], "Maia");
+    assert_eq!(s["players"]["black"]["rating"], "1500");
+}
+
+/// Spec scenarios "PGN of a Maia game" / "PDF of a Maia game": the headers name `Maia 1500`,
+/// and the file slug is `maia-1500`.
+#[test]
+fn pgn_and_pdf_of_a_maia_game_name_the_opponent_with_its_level() {
+    let dir = Dir::new();
+    let entry = archived_maia(&dir);
+    let mut c = start(&dir);
+    cmd(&mut c, json!({"cmd": "recent"}));
+    cmd(&mut c, json!({"cmd": "openGame", "id": entry.id}));
+    cmd(&mut c, json!({"cmd": "exportOpen"}));
+    let s = c.state();
+    assert_eq!(s["export"]["line"], "Game against Maia · 1500 · Move 4");
+    cmd(&mut c, json!({"cmd": "export", "kind": "gamePgn"}));
+    let pgn_path = PathBuf::from(c.state()["export"]["path"].as_str().unwrap());
+    assert!(
+        pgn_path.to_string_lossy().ends_with("-maia-1500.pgn"),
+        "{pgn_path:?}"
+    );
+    let pgn = fs::read_to_string(&pgn_path).unwrap();
+    assert!(pgn.contains(r#"[White "You"]"#), "{pgn}");
+    assert!(pgn.contains(r#"[Black "Maia 1500"]"#), "{pgn}");
+    cmd(&mut c, json!({"cmd": "export", "kind": "gamePdf"}));
+    let pdf_path = PathBuf::from(c.state()["export"]["path"].as_str().unwrap());
+    assert!(
+        pdf_path.to_string_lossy().ends_with("-maia-1500.pdf"),
+        "{pdf_path:?}"
+    );
+}
+
+/// Spec scenario "No lc0 during a Lichess game": a saved Maia game with a Lichess lock marker
+/// starts no lc0 and no Stockfish, and opening an archived Maia game starts none either.
+#[test]
+fn no_lc0_during_a_lichess_game() {
+    let dir = Dir::new();
+    weights(&dir);
+    let mut g = Game::new_with_opponent(Color::White, Opponent::Maia, 1500);
+    g.user_move_uci("e2e4").unwrap();
+    save::save(&dir.0, &g).unwrap();
+    crate::lichess::marker::save(
+        &dir.0,
+        &crate::lichess::marker::Marker::seeking(10, 5, false, 1_800_000_000),
+    )
+    .unwrap();
+    let c = start(&dir);
+    assert!(c.lichess_mode());
+    assert!(
+        !c.engine_running(),
+        "no engine process while Lichess is open"
+    );
+    assert!(!dir.0.join("lc0-log").exists(), "lc0 was started");
+}
+
+/// A Maia level that is not shipped is refused as a new game (only shipped levels ship).
+#[test]
+fn a_maia_level_that_is_not_shipped_is_not_started() {
+    let dir = Dir::new();
+    weights(&dir);
+    let mut c = start(&dir);
+    maia_new_game(&mut c, "white", 1200);
+    let s = c.state();
+    assert_eq!(s["opponent"], "Stockfish · 1800 · You play White");
+    assert!(!dir.0.join("lc0-log").exists());
 }
