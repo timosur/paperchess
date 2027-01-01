@@ -262,11 +262,13 @@ Rectangle {
         height: 100
         verticalAlignment: Text.AlignVCenter
         wrapMode: Text.WordWrap
-        maximumLineCount: 2
+        maximumLineCount: 3
         elide: Text.ElideRight
         font.pixelSize: 28
+        minimumPixelSize: 22
+        fontSizeMode: Text.Fit
         font.italic: true
-        text: setup.opponent === "lichess" && !setup.signedIn ? Texts.lichessNothingSent : ""
+        text: setup.opponent !== "lichess" ? "" : (setup.info && setup.info.status !== "" ? setup.info.status : (!setup.signedIn ? Texts.lichessNothingSent : ""))
     }
 
     ScreenButton {

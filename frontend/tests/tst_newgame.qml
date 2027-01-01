@@ -85,6 +85,23 @@ TestCase {
         });
     }
 
+    // Review N2: the whole lichess status text is shown, also the long revoke hint.
+    function test_the_lichess_status_is_shown_in_full() {
+        const text = "Signed out on this tablet. Lichess could not be reached to revoke the token: revoke it at lichess.org/account/oauth/token.";
+        const st = lichessState("out");
+        st.lichess.status = text;
+        const setup = makeSetup(st);
+        tap(setup, "choice-lichess");
+        const note = H.find(setup, "lichessNote");
+        compare(note.text, text);
+        verify(!note.truncated, "the revoke hint is not cut off");
+        const st2 = lichessState("out");
+        st2.lichess.status = "Signed out.";
+        const s2 = makeSetup(st2);
+        tap(s2, "choice-lichess");
+        compare(H.find(s2, "lichessNote").text, "Signed out.");
+    }
+
     // Spec scenario "The Lichess panel sends nothing until the user acts": the four account states.
     function test_the_lichess_panel_in_the_four_account_states() {
         // Signed out: `Needs Wi-Fi.` and `Sign in to Lichess`.
