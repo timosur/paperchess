@@ -142,9 +142,9 @@ Flickable {
                     objectName: "move-outline-" + (pair.index + 1)
                     readonly property bool isWhite: root.current === 2 * pair.index + 1
                     visible: pair.hasCurrent
-                    x: 16 + (isWhite ? before.advanceWidth : afterSpace.advanceWidth + pair.whiteExtra) - 4
+                    x: Math.round(16 + (isWhite ? before.advanceWidth : afterSpace.advanceWidth + pair.whiteExtra) - 4)
                     y: 3
-                    width: (isWhite ? afterWhite.advanceWidth - before.advanceWidth + pair.whiteExtra : whole.advanceWidth - afterSpace.advanceWidth + pair.blackExtra) + 8
+                    width: Math.round((isWhite ? afterWhite.advanceWidth - before.advanceWidth + pair.whiteExtra : whole.advanceWidth - afterSpace.advanceWidth + pair.blackExtra) + 8)
                     height: pair.height - 6
                     color: "transparent"
                     border.width: 3

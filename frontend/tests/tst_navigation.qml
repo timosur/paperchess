@@ -104,7 +104,7 @@ TestCase {
     }
 
     // Spec scenario "Every screen has one header with one Back button": the header is 1404 × 148
-    // with a 3 px line, Back at x 24, y 4, 200 × 140, on every screen but Home.
+    // with a 3 px line, Back at x 24, y 12, 200 × 121, on every screen but Home.
     function test_the_header_and_back_are_at_the_same_place_on_every_screen() {
         const screens = ["play", "setup", "practice", "games", "recent", "marks", "openings", "puzzles", "signIn", "seek", "export"];
         for (const s of screens) {
@@ -119,9 +119,9 @@ TestCase {
             const back = H.find(main, "backButton");
             verify(back.visible, s);
             compare(back.x, 24, s);
-            compare(back.y, 4, s);
+            compare(back.y, 12, s);
             compare(back.width, 200, s);
-            compare(back.height, 140, s);
+            compare(back.height, 121, s);
             compare(back.label, "Back", s);
             verify(back.active, s);
         }
@@ -144,6 +144,20 @@ TestCase {
         });
         compare(main.screen, "menu");
         verify(!H.find(main, "backButton").visible);
+    }
+
+    // icon-set: 12 px of white sit between Back's bottom and the header's 3 px line, and Back's
+    // vertical centre equals the title's.
+    function test_back_sits_12_px_above_the_header_line() {
+        const main = makeMain(H.stateFor("play"));
+        const header = H.find(main, "header");
+        const back = H.find(main, "backButton");
+        const line = H.find(header, "headerLine");
+        compare(line.y, 145);
+        compare(line.height, 3);
+        compare(back.y, 12);
+        compare(back.y + back.height + 12, line.y);
+        compare(back.y + back.height / 2, 148 / 2 - 1.5, "Back's centre is the title's within a pixel");
     }
 
     // Spec scenario "The home screen has a header and no Back".
@@ -179,9 +193,9 @@ TestCase {
             }));
         const back = H.find(header, "backButton");
         compare(back.width, 200);
-        compare(back.height, 140);
+        compare(back.height, 121);
         mouseClick(back, 2, 2);
-        mouseClick(back, 198, 138);
+        mouseClick(back, 198, 119);
         compare(f.commands, [
                 {
                     "cmd": "back"

@@ -232,7 +232,7 @@ TestCase {
             }));
         verify(!button(screen, "step-analysis").visible);
         verify(!button(screen, "step-mistakes").visible);
-        compare(button(screen, "step-start").width, (1356 - 12 * 4) / 5);
+        compare(button(screen, "step-start").width, 262);
     }
 
     // ---- progress ----
@@ -730,13 +730,13 @@ TestCase {
             }));
         const bar = button(screen, "evalBar");
         verify(bar.visible);
-        fuzzyCompare(button(screen, "evalFill").width, 1398 * 0.545, 0.01);
+        compare(button(screen, "evalFill").width, Math.round(1398 * 0.545));
         compare(button(screen, "evalFill").x, 3);
         const number = button(screen, "evalNumber");
         compare(number.children[0].text, "+0.4");
         verify(bar.inside, "the number is inside the fill, in a white box");
         compare(number.color.toString(), "#ffffff");
-        verify(number.x + number.width <= 3 + bar.fill);
+        verify(number.x + number.width <= 3 + bar.fill + 1, "the number box stays in the fill");
     }
 
     function test_the_number_goes_after_the_fill_when_the_fill_is_short() {
@@ -782,7 +782,7 @@ TestCase {
                 "orientation": "black"
             }));
         compare(button(screen, "evalNumber").children[0].text, "+0.4");
-        fuzzyCompare(button(screen, "evalFill").width, 1398 * 0.545, 0.01);
+        compare(button(screen, "evalFill").width, Math.round(1398 * 0.545));
     }
 
     function test_no_bar_without_an_evaluation_or_outside_the_mode() {

@@ -27,7 +27,7 @@ Item {
         width: 1000
         height: 620
         color: "white"
-        border.width: 5
+        border.width: 3
         border.color: "black"
 
         Text {

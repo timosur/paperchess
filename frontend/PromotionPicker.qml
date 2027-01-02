@@ -25,7 +25,7 @@ Item {
         width: 4 * 200 + 40
         height: 240
         color: "white"
-        border.width: 4
+        border.width: 3
         border.color: "black"
 
         Row {
@@ -44,7 +44,7 @@ Item {
                     width: 200
                     height: 200
                     color: "white"
-                    border.width: 2
+                    border.width: 3
                     border.color: "black"
 
                     Piece {

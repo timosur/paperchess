@@ -25,7 +25,7 @@ Rectangle {
     Image {
         objectName: "buttonIcon"
         visible: root.hasIcon
-        x: (root.width - width) / 2
+        x: Math.round((root.width - width) / 2)
         y: 12
         source: root.hasIcon ? root.icon : ""
         fillMode: Image.Pad

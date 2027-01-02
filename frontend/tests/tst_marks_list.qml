@@ -176,7 +176,8 @@ TestCase {
         for (let i = 0; i < 8; i++) {
             const r = H.find(screen, "marks-row-" + i);
             compare(r.height, 150);
-            verify(r.y >= bottom, "row " + i);
+            // Neighbouring rows overlap by 3 px: their borders share one line.
+            verify(r.y >= bottom - 3, "row " + i);
             bottom = r.y + r.height;
             const t = H.find(screen, "marks-row-title-" + i);
             verify(!t.truncated, "the title of row " + i + " is cut off");
