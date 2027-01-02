@@ -17,6 +17,9 @@ Rectangle {
     readonly property bool modalOpen: promotionPicker.visible
     z: modalOpen ? 2 : 0
 
+    // The root is transparent above the header, so a full-screen dialog does not paint over it.
+    Rectangle { x: 0; y: 148; width: parent.width; height: parent.height - 148; color: "white" }
+
     property var backend: null
 
     readonly property var gameState: backend && backend.state ? backend.state : null
@@ -141,7 +144,7 @@ Rectangle {
     visible: open
     width: 1404
     height: 1872
-    color: "white"
+    color: "transparent"
 
     // The regions, as the game screen (menu-navigation, design decision 2): the header holds the
     // status and notice lines, then 96 + 1280 + 96 + 100 + 152 = 1724, to 1872.

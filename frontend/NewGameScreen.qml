@@ -14,6 +14,9 @@ Rectangle {
     readonly property bool modalOpen: confirmNewGame.visible || keepFailed.visible
     z: modalOpen ? 2 : 0
 
+    // The root is transparent above the header, so a full-screen dialog does not paint over it.
+    Rectangle { x: 0; y: 148; width: parent.width; height: parent.height - 148; color: "white" }
+
     property var backend: null
 
     readonly property var gameState: backend && backend.state ? backend.state : null
@@ -34,7 +37,7 @@ Rectangle {
     visible: open
     width: 1404
     height: 1872
-    color: "white"
+    color: "transparent"
 
     function seed(): void {
         if (seeded || gameState === null || gameState.screen !== "setup")

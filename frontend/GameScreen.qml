@@ -17,6 +17,9 @@ Rectangle {
         || confirmResign.visible || keepFailed.visible
     z: modalOpen ? 2 : 0
 
+    // The root is transparent above the header, so a full-screen dialog does not paint over it.
+    Rectangle { x: 0; y: 148; width: parent.width; height: parent.height - 148; color: "white" }
+
     property var backend: null
 
     // The last state message, or null: then the start position is shown.
@@ -148,7 +151,7 @@ Rectangle {
 
     width: 1404
     height: 1872
-    color: "white"
+    color: "transparent"
 
     // The areas marked for redraw by the last state message (design decisions 6 and 7): the squares
     // whose piece changed, whether the move list and the status line changed, the bars whose

@@ -83,6 +83,26 @@ TestCase {
         }), "no back command was sent");
     }
 
+    // A full-screen dialog covers Back, but not the header's own painting: the screen root is
+    // transparent above the header, so the status line stays visible under a picker.
+    function test_the_status_stays_visible_under_a_picker() {
+        const st = H.state({
+            "screen": "offline",
+            "back": "active",
+            "status": "Promotion: pick a piece",
+            "moves": ["e4", "e5"]
+        });
+        const main = makeMain(st);
+        H.find(main, "promotionPicker").visible = true;
+        wait(50);
+        const img = grabImage(main);
+        let dark = 0;
+        for (let x = 248; x < 900; x += 2)
+            for (let y = 20; y < 80; y += 2)
+                if (img.red(x, y) < 128) dark++;
+        verify(dark > 0, "the status line is still drawn");
+    }
+
     // Spec scenario "Every screen has one header with one Back button": the header is 1404 × 148
     // with a 3 px line, Back at x 24, y 4, 200 × 140, on every screen but Home.
     function test_the_header_and_back_are_at_the_same_place_on_every_screen() {
