@@ -210,6 +210,15 @@ Both sizes of the pictures (the board pieces at 140 px and the captured pieces o
 36 px) come from those files. The same pictures are drawn as vector paths (`backend/src/export/pieces.rs`, converted from those
 SVG files, and a test compares them) in the PDFs the app exports, under the same licence.
 
+## Icons
+
+The button icons, the avatars and `icon.png` are from Tabler Icons v3.65.0
+(<https://github.com/tabler/tabler-icons>, npm package `@tabler/icons` 3.65.0,
+<https://registry.npmjs.org/@tabler/icons/-/icons-3.65.0.tgz>), licensed MIT (see
+`assets/icons/LICENSE` in the repository): Copyright (c) 2020-2026 Paweł Kuna. Only the used SVG
+files are kept in `assets/icons/` of the repository named in `SOURCE`, and
+`scripts/make-icons.sh` renders them to the PNGs the app ships.
+
 ## Opening catalogue
 
 The names, ECO codes and move lines of the opening catalogue (`backend/data/openings.json`, inside
