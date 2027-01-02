@@ -2446,16 +2446,3 @@ fn flip_turns_the_board_of_the_game_and_back() {
     send(&mut c, json!({"cmd":"flip"}));
     assert_eq!(c.state()["orientation"], "white");
 }
-
-/// Like [`until`], with the engine's messages read too (the offline game needs them).
-fn until_engine(c: &mut Controller, what: &str, done: impl Fn(&Controller) -> bool) {
-    let end = Instant::now() + Duration::from_secs(10);
-    loop {
-        c.poll_engine();
-        if done(c) {
-            return;
-        }
-        assert!(Instant::now() < end, "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
