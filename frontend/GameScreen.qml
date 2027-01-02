@@ -8,6 +8,7 @@ import QtQuick
 import "Texts.js" as Texts
 import "Board.js" as Board
 import "State.js" as State
+import "GameGeometry.js" as Geo
 
 Rectangle {
     id: screen
@@ -130,16 +131,16 @@ Rectangle {
 
     // The regions, top to bottom (menu-navigation, design decision 2): the header holds the status
     // and notice lines, so the screen is 148 + 96 + 1280 + 96 + 100 + 152 = 1872.
-    readonly property int headerHeight: 148
-    readonly property int playerBarHeight: 96
-    readonly property int boardX: 62
+    readonly property int headerHeight: Geo.HEADER
+    readonly property int playerBarHeight: Geo.BAR
+    readonly property int boardX: Geo.BOARD_X
     readonly property int boardTop: headerHeight + playerBarHeight
-    readonly property int boardSize: 1280
+    readonly property int boardSize: Geo.BOARD
     readonly property int bottomBarTop: boardTop + boardSize
     readonly property int moveListTop: bottomBarTop + playerBarHeight
-    readonly property int moveListHeight: 100
+    readonly property int moveListHeight: Geo.STRIP
     readonly property int buttonRowTop: moveListTop + moveListHeight
-    readonly property int buttonRowHeight: 152
+    readonly property int buttonRowHeight: Geo.ROW
     // The colours at the top and at the bottom of the board, and their bars' content.
     readonly property string topColour: gameState !== null && gameState.orientation === "black" ? "white" : "black"
     readonly property string bottomColour: topColour === "white" ? "black" : "white"
@@ -173,12 +174,16 @@ Rectangle {
     // Read from the state itself (not from the children, whose bindings may not have caught up).
     function snapshotNow(): var {
         const s = gameState;
-        return Board.snapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", s && s.moves ? s.moves : [], s && s.status ? s.status : "", s && s.players ? s.players : null, s && s.notice ? s.notice : "", Board.marks(s ? s.lastMove : null, s ? s.check : null), s && s.view ? s.view.ply : -1, buttonsKeyOf(s), arrowsKeyOf(s), s && s.view && s.view.mode === "mistakes" && s.analysis && s.analysis.evaluation ? s.analysis.evaluation.percent + " " + s.analysis.evaluation.text : "");
+        const snap = Board.snapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", s && s.moves ? s.moves : [], s && s.status ? s.status : "", s && s.players ? s.players : null, s && s.notice ? s.notice : "", Board.marks(s ? s.lastMove : null, s ? s.check : null), s && s.view ? s.view.ply : -1, buttonsKeyOf(s), arrowsKeyOf(s), s && s.view && s.view.mode === "mistakes" && s.analysis && s.analysis.evaluation ? s.analysis.evaluation.percent + " " + s.analysis.evaluation.text : "");
+        snap.back = s && s.back ? s.back : "none";
+        return snap;
     }
 
     function markDirty(): void {
         const now = snapshotNow();
         dirty = Board.dirtySet(shown, now);
+        // Back's own rectangle is redrawn when its state changes (menu-navigation, task 6.1).
+        dirty.back = shown === null || shown.back !== now.back;
         shown = now;
     }
 

@@ -99,10 +99,10 @@ TestCase {
         compare(H.find(H.find(screen, "barBottom"), "barClock").x, 1020);
         compare(box(screen, "infoStrip"), [24, 1620, 1356, 100]);
         // Four buttons of 330 px with gaps of 12 px.
-        compare(box(screen, "game-resign"), [24, 1722, 330, 150]);
-        compare(box(screen, "game-draw"), [366, 1722, 330, 150]);
-        compare(box(screen, "game-flip"), [708, 1722, 330, 150]);
-        compare(box(screen, "game-board"), [1050, 1722, 330, 150]);
+        compare(box(screen, "game-resign"), [24, 1720, 330, 152]);
+        compare(box(screen, "game-draw"), [366, 1720, 330, 152]);
+        compare(box(screen, "game-flip"), [708, 1720, 330, 152]);
+        compare(box(screen, "game-board"), [1050, 1720, 330, 152]);
         // The board has 162 px squares and no move list is drawn.
         const board = H.find(screen, "gameBoard");
         compare(board.size, 1280);
@@ -178,7 +178,7 @@ TestCase {
             });
         verify(H.find(screen, "game-abort").visible);
         verify(!H.find(screen, "game-resign").visible);
-        compare(box(screen, "game-abort"), [24, 1722, 330, 150]);
+        compare(box(screen, "game-abort"), [24, 1720, 330, 152]);
         compare(H.find(screen, "game-abort").label, "Abort");
     }
 
@@ -279,10 +279,12 @@ TestCase {
                 "bottom": false
             },
             "infoStrip": false,
-            "buttons": false
+            "buttons": false,
+            "back": false
         };
-        // The first state: everything.
+        // The first state: everything, Back's rectangle included.
         compare(screen.dirty.squares.length, 64);
+        compare(screen.dirty.back, true);
         compare(screen.dirty.clocks, {
                 "top": true,
                 "bottom": true
@@ -332,6 +334,20 @@ TestCase {
                 "status": "Waiting for Bob…"
             });
         compare(screen.dirty.squares.length, 64);
+    }
+
+    // menu-navigation 6.1 / review N12: when the game ends, Back's own rectangle is marked and
+    // no full-board redraw comes from it.
+    function test_backs_rectangle_is_marked_when_the_game_ends() {
+        const screen = make({}, { "back": "inactive" });
+        screen.backend.state = H.gameState({}, { "back": "inactive" });
+        compare(screen.dirty.back, false, "nothing while the game runs");
+        screen.backend.state = H.gameState({ "canDone": true }, {
+                "back": "active",
+                "status": "Checkmate — Bob wins."
+            });
+        verify(screen.dirty.back, "Back's rectangle is marked");
+        verify(screen.dirty.squares.length < 64, "no full redraw from Back");
     }
 
     // lichess-game: Only the changed box refreshes
@@ -384,8 +400,8 @@ TestCase {
         verify(H.find(screen, "game-no").visible);
         compare(H.find(screen, "game-yes").label, "Yes, resign");
         compare(H.find(screen, "game-no").label, "No");
-        compare(box(screen, "game-yes"), [24, 1722, 672, 150]);
-        compare(box(screen, "game-no"), [708, 1722, 672, 150]);
+        compare(box(screen, "game-yes"), [24, 1720, 672, 152]);
+        compare(box(screen, "game-no"), [708, 1720, 672, 152]);
         compare(H.find(screen, "infoStrip").text, "Resign this game?");
         compare(H.find(screen, "infoStrip").font.pixelSize, 44);
         // The row of four is gone; the board and the clocks stay.
@@ -490,8 +506,8 @@ TestCase {
             }, {
                 "notice": "Bob offers a draw."
             });
-        compare(box(screen, "game-draw-accept"), [24, 1622, 672, 100]);
-        compare(box(screen, "game-draw-decline"), [708, 1622, 672, 100]);
+        compare(box(screen, "game-draw-accept"), [24, 1620, 672, 100]);
+        compare(box(screen, "game-draw-decline"), [708, 1620, 672, 100]);
         compare(H.find(screen, "game-draw-accept").label, "Accept draw");
         compare(H.find(screen, "game-draw-decline").label, "Decline");
         compare(H.find(screen, "noticeLine").text, "Bob offers a draw.", "the offer is in the header notice");
@@ -600,7 +616,7 @@ TestCase {
             }, {
                 "status": "Your Lichess sign-in is no longer valid."
             });
-        compare(box(screen, "game-signin"), [708, 1622, 672, 100]);
+        compare(box(screen, "game-signin"), [708, 1620, 672, 100]);
         compare(H.find(screen, "game-signin").label, "Sign in again");
         checkLayout(screen);
         mouseClick(H.find(screen, "game-signin"));

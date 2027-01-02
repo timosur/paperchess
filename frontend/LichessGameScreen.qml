@@ -9,6 +9,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "Texts.js" as Texts
 import "Board.js" as Board
+import "GameGeometry.js" as Geo
 
 Rectangle {
     id: screen
@@ -103,12 +104,16 @@ Rectangle {
         const notice = offer ? l.info : (s && s.notice ? s.notice : "");
         const info = asked ? (confirm === "resign" ? Texts.gameResignQuestion : Texts.gameAbortQuestion) : (l ? l.info : "");
         const keys = l ? [l.canAbort, l.canResign, l.canOfferDraw, l.opponentOffersDraw, l.canDone, l.signInAgain, asked, s.board, s.boardAvailable] : [];
-        return Board.gameSnapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", Board.marks(s ? s.lastMove : null, s ? s.check : null), s && s.status ? s.status : "", notice, s && s.players ? s.players : null, info, keys.join(":"));
+        const snap = Board.gameSnapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", Board.marks(s ? s.lastMove : null, s ? s.check : null), s && s.status ? s.status : "", notice, s && s.players ? s.players : null, info, keys.join(":"));
+        snap.back = s && s.back ? s.back : "none";
+        return snap;
     }
 
     function markDirty(): void {
         const now = snapshotNow();
         dirty = Board.gameDirtySet(shown, now);
+        // Back's own rectangle is redrawn when its state changes (menu-navigation, task 6.1).
+        dirty.back = shown === null || shown.back !== now.back;
         shown = now;
     }
 
@@ -140,15 +145,15 @@ Rectangle {
 
     // The regions, as the game screen (menu-navigation, design decision 2): the header holds the
     // status and notice lines, then 96 + 1280 + 96 + 100 + 152 = 1724, to 1872.
-    readonly property int headerHeight: 148
-    readonly property int playerBarHeight: 96
-    readonly property int boardX: 62
+    readonly property int headerHeight: Geo.HEADER
+    readonly property int playerBarHeight: Geo.BAR
+    readonly property int boardX: Geo.BOARD_X
     readonly property int boardTop: headerHeight + playerBarHeight
-    readonly property int boardSize: 1280
+    readonly property int boardSize: Geo.BOARD
     readonly property int bottomBarTop: boardTop + boardSize
     readonly property int stripTop: bottomBarTop + playerBarHeight
-    readonly property int buttonRowTop: stripTop + 102
-    readonly property int buttonRowHeight: 150
+    readonly property int buttonRowTop: stripTop + Geo.STRIP
+    readonly property int buttonRowHeight: Geo.ROW
 
     // The status and notice lines sit in the header (Main.qml); nothing of this screen is drawn
     // in y 0–148.
@@ -219,7 +224,7 @@ Rectangle {
         objectName: "game-draw-accept"
         visible: screen.offerShown
         x: 24
-        y: screen.stripTop + 2
+        y: screen.stripTop
         width: 672
         height: 100
         label: Texts.gameAcceptDraw
@@ -232,7 +237,7 @@ Rectangle {
         objectName: "game-draw-decline"
         visible: screen.offerShown
         x: 708
-        y: screen.stripTop + 2
+        y: screen.stripTop
         width: 672
         height: 100
         label: Texts.gameDeclineDraw
@@ -245,7 +250,7 @@ Rectangle {
         objectName: "game-signin"
         visible: screen.signInAgain && !screen.asking
         x: 708
-        y: screen.stripTop + 2
+        y: screen.stripTop
         width: 672
         height: 100
         label: Texts.lichessSignInAgain
