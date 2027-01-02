@@ -184,4 +184,22 @@ TestCase {
         }));
         verify(H.find(setup, "choice-lichess").chosen);
     }
+
+    // Spec scenario "Preselected choices": the saved colour and strength are preselected;
+    // a fresh state gets the defaults White and 1800.
+    function test_the_saved_colour_and_strength_are_preselected() {
+        const saved = makeSetup(H.state({
+            "screen": "setup",
+            "back": "active",
+            "userColour": "black",
+            "strength": 2100
+        }));
+        verify(H.find(saved, "choice-black").chosen, "Black is preselected");
+        verify(!H.find(saved, "choice-white").chosen);
+        verify(H.find(saved, "level-2100").chosen, "2100 is preselected");
+        verify(!H.find(saved, "level-1800").chosen);
+        const fresh = makeSetup(lichessState("out"));
+        verify(H.find(fresh, "choice-white").chosen, "White is the default");
+        verify(H.find(fresh, "level-1800").chosen, "1800 is the default");
+    }
 }
