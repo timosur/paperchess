@@ -24,8 +24,8 @@ Rectangle {
 
     readonly property int rowCount: 8
     readonly property int rowHeight: 150
-    readonly property int rowsTop: 176
-    readonly property int navTop: rowsTop + rowCount * rowHeight + 24
+    readonly property int rowsTop: 216
+    readonly property int navTop: 1440
 
     // The areas marked for redraw by the last state message: the rows whose two lines changed
     // (by index), and whether the page line, the message, the notice, `Earlier` or `Later`
@@ -105,21 +105,9 @@ Rectangle {
     color: "white"
 
     Text {
-        objectName: "marksTitle"
-        x: 72
-        y: 20
-        width: 1260
-        height: 90
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 64
-        font.bold: true
-        text: Texts.marksTitle
-    }
-
-    Text {
         objectName: "marksPage"
         x: 72
-        y: 112
+        y: 156
         width: 1260
         height: 50
         verticalAlignment: Text.AlignVCenter
@@ -199,21 +187,8 @@ Rectangle {
     }
 
     ScreenButton {
-        objectName: "marks-game"
-        x: 72
-        y: screen.navTop
-        width: 400
-        height: 150
-        active: screen.gameState !== null
-        label: Texts.marksGame
-        onClicked: screen.send({
-                "cmd": "marksClose"
-            })
-    }
-
-    ScreenButton {
         objectName: "marks-earlier"
-        x: 502
+        x: 72
         y: screen.navTop
         width: 400
         height: 150
@@ -227,7 +202,7 @@ Rectangle {
 
     ScreenButton {
         objectName: "marks-later"
-        x: 932
+        x: 744
         y: screen.navTop
         width: 400
         height: 150
@@ -242,7 +217,7 @@ Rectangle {
     Text {
         objectName: "marksNotice"
         x: 72
-        y: screen.navTop + 170
+        y: 1610
         width: 1260
         height: 50
         elide: Text.ElideRight

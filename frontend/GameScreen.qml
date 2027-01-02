@@ -8,9 +8,17 @@ import QtQuick
 import "Texts.js" as Texts
 import "Board.js" as Board
 import "State.js" as State
+import "GameGeometry.js" as Geo
 
 Rectangle {
     id: screen
+    // A full-screen dialog covers the header and its Back button (menu-navigation N3).
+    readonly property bool modalOpen: promotionPicker.visible || correctionPicker.visible
+        || confirmResign.visible || keepFailed.visible
+    z: modalOpen ? 2 : 0
+
+    // The root is transparent above the header, so a full-screen dialog does not paint over it.
+    Rectangle { x: 0; y: 148; width: parent.width; height: parent.height - 148; color: "white" }
 
     property var backend: null
 
@@ -124,19 +132,18 @@ Rectangle {
             dismissedCorrection = "";
     }
 
-    // The regions, top to bottom (design decision 1): 130 + 96 + 1296 + 96 + 104 + 150 = 1872.
-    readonly property int statusHeight: 86
-    readonly property int noticeHeight: 44
-    readonly property int headerHeight: statusHeight + noticeHeight
-    readonly property int playerBarHeight: 96
-    readonly property int boardX: 54
+    // The regions, top to bottom (menu-navigation, design decision 2): the header holds the status
+    // and notice lines, so the screen is 148 + 96 + 1280 + 96 + 100 + 152 = 1872.
+    readonly property int headerHeight: Geo.HEADER
+    readonly property int playerBarHeight: Geo.BAR
+    readonly property int boardX: Geo.BOARD_X
     readonly property int boardTop: headerHeight + playerBarHeight
-    readonly property int boardSize: 1296
+    readonly property int boardSize: Geo.BOARD
     readonly property int bottomBarTop: boardTop + boardSize
     readonly property int moveListTop: bottomBarTop + playerBarHeight
-    readonly property int moveListHeight: 104
+    readonly property int moveListHeight: Geo.STRIP
     readonly property int buttonRowTop: moveListTop + moveListHeight
-    readonly property int buttonRowHeight: 150
+    readonly property int buttonRowHeight: Geo.ROW
     // The colours at the top and at the bottom of the board, and their bars' content.
     readonly property string topColour: gameState !== null && gameState.orientation === "black" ? "white" : "black"
     readonly property string bottomColour: topColour === "white" ? "black" : "white"
@@ -144,7 +151,7 @@ Rectangle {
 
     width: 1404
     height: 1872
-    color: "white"
+    color: "transparent"
 
     // The areas marked for redraw by the last state message (design decisions 6 and 7): the squares
     // whose piece changed, whether the move list and the status line changed, the bars whose
@@ -170,12 +177,16 @@ Rectangle {
     // Read from the state itself (not from the children, whose bindings may not have caught up).
     function snapshotNow(): var {
         const s = gameState;
-        return Board.snapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", s && s.moves ? s.moves : [], s && s.status ? s.status : "", s && s.players ? s.players : null, s && s.notice ? s.notice : "", Board.marks(s ? s.lastMove : null, s ? s.check : null), s && s.view ? s.view.ply : -1, buttonsKeyOf(s), arrowsKeyOf(s), s && s.view && s.view.mode === "mistakes" && s.analysis && s.analysis.evaluation ? s.analysis.evaluation.percent + " " + s.analysis.evaluation.text : "");
+        const snap = Board.snapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", s && s.moves ? s.moves : [], s && s.status ? s.status : "", s && s.players ? s.players : null, s && s.notice ? s.notice : "", Board.marks(s ? s.lastMove : null, s ? s.check : null), s && s.view ? s.view.ply : -1, buttonsKeyOf(s), arrowsKeyOf(s), s && s.view && s.view.mode === "mistakes" && s.analysis && s.analysis.evaluation ? s.analysis.evaluation.percent + " " + s.analysis.evaluation.text : "");
+        snap.back = s && s.back ? s.back : "none";
+        return snap;
     }
 
     function markDirty(): void {
         const now = snapshotNow();
         dirty = Board.dirtySet(shown, now);
+        // Back's own rectangle is redrawn when its state changes (menu-navigation, task 6.1).
+        dirty.back = shown === null || shown.back !== now.back;
         shown = now;
     }
 
@@ -195,47 +206,8 @@ Rectangle {
             backend.sendCommand(command);
     }
 
-    // What to do or know now: the largest text, two lines at most. Long texts shrink to 34 px.
-    Text {
-        id: statusLine
-
-        objectName: "statusLine"
-        x: 0
-        y: 0
-        width: screen.width
-        height: screen.statusHeight
-        leftPadding: 24
-        rightPadding: 24
-        wrapMode: Text.WordWrap
-        maximumLineCount: 2
-        elide: Text.ElideRight
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 48
-        minimumPixelSize: 34
-        fontSizeMode: Text.Fit
-        text: screen.gameState && screen.gameState.status ? screen.gameState.status : ""
-    }
-
-    // What does not stop play (a failed save, the board's state), at most two messages.
-    Text {
-        id: noticeLine
-
-        objectName: "noticeLine"
-        visible: screen.notice !== ""
-        x: 0
-        y: screen.statusHeight
-        width: screen.width
-        height: screen.noticeHeight
-        leftPadding: 24
-        rightPadding: 24
-        elide: Text.ElideRight
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 28
-        minimumPixelSize: 22
-        fontSizeMode: Text.Fit
-        font.italic: true
-        text: screen.notice
-    }
+    // The status and notice lines sit in the header (Main.qml); nothing of this screen is drawn
+    // in y 0–148.
 
     // The bar above the board: the colour at the top of it.
     PlayerBar {
@@ -290,21 +262,11 @@ Rectangle {
         visible: screen.view === null
         width: screen.width - 48
         height: screen.buttonRowHeight
-        // The visible buttons share the row: five always, Connect board where the tablet can
-        // switch the USB port, and Restart engine while the engine is stopped.
-        readonly property int shown: 5 + (screen.boardAvailable ? 1 : 0) + (screen.engineStopped ? 1 : 0)
+        // The visible buttons share the row: four always, Connect board where the tablet can
+        // switch the USB port, and Restart engine while the engine is stopped. The exit is the
+        // header's Back button.
+        readonly property int shown: 4 + (screen.boardAvailable ? 1 : 0) + (screen.engineStopped ? 1 : 0)
         readonly property real buttonWidth: (width - 12 * (shown - 1)) / shown
-
-        ScreenButton {
-            objectName: "button-menu"
-            width: buttons.buttonWidth
-            height: buttons.height
-            label: Texts.buttonMenu
-            icon: "menu.png"
-            onClicked: screen.send({
-                    "cmd": "menu"
-                })
-        }
 
         // Inactive until a move was played.
         ScreenButton {
@@ -378,34 +340,23 @@ Rectangle {
         }
     }
 
-    // While an earlier move or an archived game is shown: `Close` (or `Recent games`), the steps
-    // and `Flip board`. Inactive buttons are drawn inactive, not hidden, so nothing moves.
+    // While an earlier move or an archived game is shown: the steps and `Flip board`. Inactive
+    // buttons are drawn inactive, not hidden, so nothing moves.
     Row {
         id: stepButtons
 
         objectName: "stepButtons"
+        spacing: 12
         visible: screen.view !== null && !screen.mistakesMode
-        // An archived game has seven buttons of 200 px, centred (eight of 175 px when `Mistakes`
-        // and `Analyse` are both there); the look at the running game six that share the row.
-        readonly property int archiveButtons: 7 + (screen.marksToo ? 1 : 0) + (screen.exportOffered ? 1 : 0)
-        readonly property real buttonWidth: screen.mode === "archive" ? Math.floor(1400 / archiveButtons) : screen.width / 6
-        x: screen.mode === "archive" ? (screen.width - 1400) / 2 : 0
+        // An archived game has six to eight buttons that share the 1356 px row (eight when
+        // `Mistakes`, `Analyse` and `Export` are all there); the look at the running game has
+        // five. The exit is the header's Back button.
+        readonly property int archiveButtons: 6 + (screen.marksToo ? 1 : 0) + (screen.exportOffered ? 1 : 0)
+        readonly property real buttonWidth: (1356 - 12 * ((screen.mode === "archive" ? archiveButtons : 5) - 1)) / (screen.mode === "archive" ? archiveButtons : 5)
+        x: 24
         y: screen.buttonRowTop
-        width: screen.mode === "archive" ? 1400 : screen.width
+        width: 1356
         height: screen.buttonRowHeight
-
-        ScreenButton {
-            objectName: "step-leave"
-            width: stepButtons.buttonWidth
-            height: stepButtons.height
-            label: screen.mode === "archive" ? Texts.buttonRecentGames : Texts.buttonClose
-            onClicked: screen.send(screen.mode === "archive" ? {
-                    "cmd": "recent"
-                } : {
-                    "cmd": "look",
-                    "to": "close"
-                })
-        }
 
         ScreenButton {
             objectName: "step-start"
@@ -420,10 +371,11 @@ Rectangle {
         }
 
         ScreenButton {
-            objectName: "step-back"
+            objectName: "step-previous"
             width: stepButtons.buttonWidth
             height: stepButtons.height
             label: Texts.stepBack
+            icon: "previous.png"
             active: screen.viewPly > 0
             onClicked: screen.send({
                     "cmd": "look",
@@ -432,10 +384,11 @@ Rectangle {
         }
 
         ScreenButton {
-            objectName: "step-forward"
+            objectName: "step-next"
             width: stepButtons.buttonWidth
             height: stepButtons.height
             label: Texts.stepForward
+            icon: "next.png"
             active: screen.viewPly < screen.viewPlies
             onClicked: screen.send({
                     "cmd": "look",
@@ -504,31 +457,22 @@ Rectangle {
         }
     }
 
-    // The viewer at a marked move: close, the list, the marks before and after, the steps and
-    // `Flip board`.
+    // The viewer at a marked move: the list, the marks before and after, the steps and
+    // `Flip board` (the exit of the mode is the header's Back button).
     Row {
         id: marksButtons
 
         objectName: "marksButtons"
+        spacing: 12
         visible: screen.mistakesMode
-        x: (screen.width - 7 * 200) / 2
+        x: 24
         y: screen.buttonRowTop
-        width: 7 * 200
+        width: 1356
         height: screen.buttonRowHeight
 
         ScreenButton {
-            objectName: "marks-close"
-            width: 200
-            height: marksButtons.height
-            label: Texts.buttonClose
-            onClicked: screen.send({
-                    "cmd": "marksClose"
-                })
-        }
-
-        ScreenButton {
             objectName: "marks-list"
-            width: 200
+            width: (marksButtons.width - 60) / 6
             height: marksButtons.height
             label: Texts.marksList
             onClicked: screen.send({
@@ -538,7 +482,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "marks-previous"
-            width: 200
+            width: (marksButtons.width - 60) / 6
             height: marksButtons.height
             label: Texts.marksPrevious
             active: screen.markIndex > 0
@@ -550,7 +494,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "marks-next"
-            width: 200
+            width: (marksButtons.width - 60) / 6
             height: marksButtons.height
             label: Texts.marksNext
             active: screen.markIndex >= 0 && screen.markIndex < screen.markCount - 1
@@ -561,10 +505,11 @@ Rectangle {
         }
 
         ScreenButton {
-            objectName: "marks-back"
-            width: 200
+            objectName: "marks-previous-move"
+            width: (marksButtons.width - 60) / 6
             height: marksButtons.height
             label: Texts.stepBack
+            icon: "previous.png"
             active: screen.viewPly > 0
             onClicked: screen.send({
                     "cmd": "look",
@@ -573,10 +518,11 @@ Rectangle {
         }
 
         ScreenButton {
-            objectName: "marks-forward"
-            width: 200
+            objectName: "marks-next-move"
+            width: (marksButtons.width - 60) / 6
             height: marksButtons.height
             label: Texts.stepForward
+            icon: "next.png"
             active: screen.viewPly < screen.viewPlies
             onClicked: screen.send({
                     "cmd": "look",
@@ -586,7 +532,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "marks-flip"
-            width: 200
+            width: (marksButtons.width - 60) / 6
             height: marksButtons.height
             label: Texts.buttonFlip
             onClicked: screen.send({
@@ -734,12 +680,6 @@ Rectangle {
                 "cmd": "exportOpen"
             });
         }
-        onMenu: {
-            visible = false;
-            screen.send({
-                "cmd": "menu"
-            });
-        }
     }
 
     ConfirmDialog {
@@ -760,6 +700,7 @@ Rectangle {
 
     // The old game could not be added to Recent games: the backend waits for the answer.
     ConfirmDialog {
+        id: keepFailed
         objectName: "confirmKeepFailed"
         anchors.fill: parent
         visible: screen.gameState !== null && screen.gameState.keepFailed === true

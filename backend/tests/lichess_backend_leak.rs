@@ -148,8 +148,15 @@ fn run(tag: &str, fake: &FakeLichess, expect_expired: bool) -> String {
     };
     s.send(json!({"cmd": "state"}));
     s.until("the first state", |v| v["screen"] == "menu");
+    // Home → Play → New game → Sign in to Lichess.
+    s.send(json!({"cmd": "openPlay"}));
+    s.send(json!({"cmd": "setup"}));
+    s.until("New game", |v| v["screen"] == "setup");
+    // Choosing Lichess on New game makes the one name request; sign-out also lives there.
     s.send(json!({"cmd": "lichess"}));
-    s.until("the Lichess menu", |v| v["screen"] == "lichessMenu");
+    s.until("New game with Lichess chosen", |v| {
+        v["screen"] == "setup" && v["setupLichess"] == true
+    });
     // The name request has been answered (or has failed) once the net is gone or the account
     // changed; a short look at the fake tells.
     let end = Instant::now() + Duration::from_secs(10);
@@ -163,6 +170,7 @@ fn run(tag: &str, fake: &FakeLichess, expect_expired: bool) -> String {
         // Wait for the answer to the name request to be handled (any status text or a name).
         std::thread::sleep(Duration::from_millis(500));
         s.send(json!({"cmd": "signOut"}));
+        // `signOut` lives on New game; the sign-in screen is left first.
         s.until("signed out", |v| {
             v["lichess"]["account"] == "out"
                 && v["lichess"]["status"]

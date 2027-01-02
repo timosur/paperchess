@@ -294,6 +294,9 @@ fn moves(s: &Value) -> Vec<String> {
 }
 
 fn new_game(b: &mut Backend, colour: &str) -> Value {
+    // Home → Play → New game, then the game itself.
+    b.ask(json!({"cmd": "openPlay"}));
+    b.ask(json!({"cmd": "setup"}));
     b.ask(json!({"cmd": "newGame", "colour": colour, "strength": 1800}))
 }
 
@@ -499,8 +502,10 @@ fn start_menu_new_game_as_black_menu_restart_continue_resign_rematch() {
         play(&mut b, &from, &to);
         let s = b.until(|s| s["moves"].as_array().unwrap().len() == 3);
         let before = moves(&s);
-        // The menu leaves the game as it is.
-        let s = b.ask(json!({"cmd": "menu"}));
+        // Back leaves the game as it is: to Play, and Home with a second Back.
+        let s = b.ask(json!({"cmd": "back"}));
+        assert_eq!(s["screen"], "play");
+        let s = b.ask(json!({"cmd": "back"}));
         assert_eq!(s["screen"], "menu");
         assert_eq!(s["gameInProgress"], true);
         assert_eq!(moves(&s), before);
@@ -512,6 +517,7 @@ fn start_menu_new_game_as_black_menu_restart_continue_resign_rematch() {
         assert_eq!(s["gameInProgress"], true);
         assert_eq!(moves(&s), before);
         // Continue shows the game; resign ends it.
+        b.ask(json!({"cmd": "openPlay"}));
         let s = b.ask(json!({"cmd": "continueGame"}));
         assert_eq!(s["screen"], "offline");
         assert_eq!(s["orientation"], "black");
@@ -628,6 +634,7 @@ fn the_port_is_gadget_at_start_even_when_the_last_run_left_host() {
 fn connecting_writes_host_shows_the_text_and_falls_back_to_gadget_when_no_board_comes() {
     let dir = Dir::new("role-connect");
     let mut b = Backend::start(&dir, Kind::Fake, 100, None);
+    b.ask(json!({"cmd": "openPlay"}));
     let s = b.ask(json!({"cmd": "connectBoard"}));
     assert_eq!(s["board"], "connecting");
     assert_eq!(s["notice"], "Connecting to the board…");
@@ -824,18 +831,15 @@ fn when_the_wrapper_is_killed_the_backend_gets_sigterm_and_leaves_gadget() {
     let fd = accept(&listener, Duration::from_secs(10)).expect("the backend connects");
     let mut ep = Endpoint::from_fd(fd);
     let backend_pid = pid_in(&pidfile);
-    ep.send(
-        1,
-        &json!({"cmd": "newGame", "colour": "white", "strength": 1800}).to_string(),
-    )
-    .unwrap();
-    ep.send(
-        1,
-        &json!({"cmd": "move", "from": "e2", "to": "e4"}).to_string(),
-    )
-    .unwrap();
-    ep.send(1, &json!({"cmd": "connectBoard"}).to_string())
-        .unwrap();
+    for command in [
+        json!({"cmd": "openPlay"}),
+        json!({"cmd": "setup"}),
+        json!({"cmd": "newGame", "colour": "white", "strength": 1800}),
+        json!({"cmd": "move", "from": "e2", "to": "e4"}),
+        json!({"cmd": "connectBoard"}),
+    ] {
+        ep.send(1, &command.to_string()).unwrap();
+    }
     wait_role(&dir, "host");
     let engine = pid_in(&dir.0.join("engine.pid"));
     wrapper.sh.kill().unwrap();

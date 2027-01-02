@@ -24,19 +24,19 @@ TestCase {
     Component {
         id: choicesComponent
 
-        PuzzlesScreen {}
+        PuzzlesScreenWithHeader {}
     }
 
     Component {
         id: puzzleComponent
 
-        PuzzleScreen {}
+        PuzzleScreenWithHeader {}
     }
 
     Component {
-        id: menuComponent
+        id: practiceComponent
 
-        MenuScreen {}
+        PracticeScreen {}
     }
 
     Component {
@@ -94,7 +94,7 @@ TestCase {
     }
 
     readonly property var choiceNames: {
-        const n = ["puzzlesTitle", "puzzlesHeadingSource", "source-bundled", "source-mine", "puzzlesHeadingDifficulty", "puzzlesHeadingTheme", "puzzlesCount", "puzzles-start", "puzzlesNotice", "puzzles-back"];
+        const n = ["headerTitle", "puzzlesHeadingSource", "source-bundled", "source-mine", "puzzlesHeadingDifficulty", "puzzlesHeadingTheme", "puzzlesCount", "puzzles-start", "puzzlesNotice", "backButton"];
         for (const d of ["easy", "medium", "hard", "expert"])
             n.push("difficulty-" + d, "band-" + d);
         for (const t of ["any", "mateIn1", "mateIn2", "fork", "pin", "backRankMate", "discoveredAttack", "endgame", "hangingPiece"])
@@ -140,7 +140,7 @@ TestCase {
         // Every button is at least 120 wide and 100 tall, and the text parts are not cut off.
         for (let i = 0; i < choiceNames.length; i++) {
             const n = choiceNames[i];
-            if (n.startsWith("source-") || n.startsWith("difficulty-") || n.startsWith("theme-") || n === "puzzles-start" || n === "puzzles-back") {
+            if (n.startsWith("source-") || n.startsWith("difficulty-") || n.startsWith("theme-") || n === "puzzles-start" || n === "backButton") {
                 verify(rects[i].width >= 120 && rects[i].height >= 100, n + " is too small");
             }
         }
@@ -201,9 +201,9 @@ TestCase {
         compare(last(s), {
                 "cmd": "puzzleStart"
             });
-        tap(s, "puzzles-back");
+        tap(s, "backButton");
         compare(last(s), {
-                "cmd": "menu"
+                "cmd": "back"
             });
     }
 
@@ -313,11 +313,11 @@ TestCase {
     function test_a_puzzle_shows_its_status_rating_and_no_theme() {
         const s = make(puzzleComponent, H.puzzleState({}, {}));
         verify(s.visible);
-        compare(H.find(s, "puzzleStatus").text, "White played Nf3. Find the best move for Black.");
+        compare(H.find(s, "statusLine").text, "White played Nf3. Find the best move for Black.");
         compare(H.find(s, "puzzleInfo").text, "Puzzle rating 600");
         compare(H.find(s, "puzzleCounts").text, "Solved 41 · Failed 7");
         compare(H.find(s, "puzzleBoard").orientation, "black");
-        compare(H.find(s, "puzzleBoard").width, 1404);
+        compare(H.find(s, "puzzleBoard").width, 1384);
         verify(H.find(s, "square-f3").children.length > 0);
         verify(String(H.find(s, "puzzleInfo").text).indexOf("Fork") < 0);
     }
@@ -332,17 +332,17 @@ TestCase {
                 "themes": ["Mate in 1", "Mate in 2", "Fork", "Pin", "Back rank", "Discovered attack", "Endgame", "Hanging piece"],
                 "info": themes
             }));
-        const names = ["puzzleStatus", "puzzleBoard", "puzzle-hint", "puzzle-retry", "puzzle-next", "puzzle-flip", "puzzleInfo", "puzzleCounts", "puzzle-back"];
+        const names = ["statusLine", "puzzleBoard", "puzzle-hint", "puzzle-retry", "puzzle-next", "puzzle-flip", "puzzleInfo", "puzzleCounts", "backButton"];
         const rects = checkLayout(s, names);
-        verify(rects[1].width === 1404 && rects[1].height === 1404);
+        verify(rects[1].width === 1384 && rects[1].height === 1384);
         for (const i of [2, 3, 4, 5]) {
             verify(rects[i].width >= 120 && rects[i].height >= 100);
-            compare(rects[i].y, 1534, names[i]);
+            compare(rects[i].y, 1532, names[i]);
             compare(rects[i].width, 351, names[i]);
         }
         verify(rects[8].width >= 120 && rects[8].height >= 100);
         compare(H.find(s, "puzzleInfo").truncated, false, "the themes are cut off");
-        compare(H.find(s, "puzzleStatus").truncated, false, "the status is cut off");
+        compare(H.find(s, "statusLine").truncated, false, "the status is cut off");
     }
 
     // Spec scenario "Solving by touch" and "Castling and promotion": taps become `move`
@@ -379,7 +379,7 @@ TestCase {
     // Spec scenario "Try again and next"
     function test_the_buttons_send_their_commands() {
         const s = make(puzzleComponent, H.puzzleState({}, {}));
-        for (const [name, command] of [["puzzle-hint", {
+        const pairs = [["puzzle-hint", {
                         "cmd": "puzzleHint"
                     }], ["puzzle-retry", {
                         "cmd": "puzzleRetry"
@@ -387,9 +387,12 @@ TestCase {
                         "cmd": "puzzleNext"
                     }], ["puzzle-flip", {
                         "cmd": "flip"
-                    }], ["puzzle-back", {
-                        "cmd": "puzzleBack"
-                    }]]) {
+                    }], ["backButton", {
+                        "cmd": "back"
+                    }]];
+        for (const pair of pairs) {
+            const name = pair[0];
+            const command = pair[1];
             tap(s, name);
             compare(last(s), command, name);
         }
@@ -507,15 +510,16 @@ TestCase {
     // ---- the menu and the routing ----
 
     // Spec scenario "The user chooses..." and the start menu's `Puzzles`
-    function test_the_menu_has_a_puzzles_button_with_its_counts_that_opens_puzzles() {
-        const m = make(menuComponent, H.state({
+    function test_the_practice_screen_has_a_puzzles_button_with_its_counts_that_opens_puzzles() {
+        const m = make(practiceComponent, H.state({
+                "screen": "practice",
                 "puzzleMenu": {
                     "available": true,
                     "notice": "",
                     "progress": "Solved 41 · Failed 7"
                 }
             }));
-        const b = H.find(m, "menu-puzzles");
+        const b = H.find(m, "practice-puzzles");
         verify(b.visible && b.active);
         compare(b.label, "Puzzles\nSolved 41 · Failed 7");
         verify(b.width >= 120 && b.height >= 100);
@@ -523,15 +527,17 @@ TestCase {
         compare(last(m), {
                 "cmd": "puzzles"
             });
-        const fresh = make(menuComponent, H.state({}));
-        compare(H.find(fresh, "menu-puzzles").label, "Puzzles\nNot tried yet");
+        const fresh = make(practiceComponent, H.state({
+                "screen": "practice"
+            }));
+        compare(H.find(fresh, "practice-puzzles").label, "Puzzles\nNot tried yet");
     }
 
     // Before the first state the button does nothing
-    function test_the_menu_puzzles_button_does_nothing_before_the_first_state() {
-        const m = make(menuComponent, null);
-        const b = H.find(m, "menu-puzzles");
-        verify(b.visible);
+    function test_the_puzzles_button_does_nothing_before_the_first_state() {
+        const m = make(practiceComponent, null);
+        const b = H.find(m, "practice-puzzles");
+        verify(!m.visible, "the screen is hidden before the first state");
         compare(b.active, false);
         compare(b.label, "Puzzles\nNot tried yet");
         mouseClick(b);
@@ -539,15 +545,16 @@ TestCase {
     }
 
     // Spec scenario "Lichess game open"
-    function test_the_menu_button_is_inactive_with_the_reason_while_a_lichess_game_is_open() {
-        const m = make(menuComponent, H.state({
+    function test_the_puzzles_button_is_inactive_with_the_reason_while_a_lichess_game_is_open() {
+        const m = make(practiceComponent, H.state({
+                "screen": "practice",
                 "puzzleMenu": {
                     "available": false,
                     "notice": "Puzzles are not available while a Lichess game is open.",
                     "progress": "Solved 41 · Failed 7"
                 }
             }));
-        const b = H.find(m, "menu-puzzles");
+        const b = H.find(m, "practice-puzzles");
         compare(b.active, false);
         compare(b.label, "Puzzles\nPuzzles are not available while a Lichess game is open.");
         mouseClick(b);
@@ -555,19 +562,22 @@ TestCase {
     }
 
     // The menu with `Recent games`, the board button and a game in progress still fits.
-    function test_the_menu_with_recent_games_and_puzzles_fits_1404x1872() {
-        const m = make(menuComponent, H.state({
+    function test_the_practice_screen_with_both_buttons_fits_1404x1872() {
+        const m = make(practiceComponent, H.state({
+                "screen": "practice",
                 "gameInProgress": true,
                 "moves": ["e4", "e5"],
-                "opponent": "Stockfish · 1800 · You play White",
-                "recentCount": 12,
-                "boardAvailable": true
+                "puzzleMenu": {
+                    "available": true,
+                    "notice": "",
+                    "progress": "Solved 41 · Failed 7"
+                }
             }));
-        const names = ["menuTitle", "menu-continue", "menu-recent", "menuHeadingPlayOn", "menu-screen", "menu-board", "menuNotice", "menuHeadingNewGame", "choice-white", "choice-black", "choice-random", "level-1320", "level-Max", "strengthNote", "menu-start", "menu-openings", "menu-puzzles"];
+        const names = ["practice-puzzles", "practice-openings"];
         checkLayout(m, names);
-        const p = rect(m, "menu-puzzles");
+        const p = rect(m, "practice-puzzles");
         verify(p.y + p.height <= 1872 && p.height >= 100);
-        verify(H.find(m, "menu-puzzles").visible);
+        verify(H.find(m, "practice-puzzles").visible);
     }
 
     function test_main_routes_the_two_puzzle_screens() {
@@ -576,13 +586,13 @@ TestCase {
         loader.messageReceived(2, JSON.stringify(H.puzzlesState({}, {})));
         verify(H.find(main, "puzzles-start").visible);
         verify(!H.find(main, "puzzle-hint").visible);
-        verify(!H.find(main, "menu-start").visible);
+        verify(!H.find(main, "home-play").visible);
         loader.messageReceived(2, JSON.stringify(H.puzzleState({}, {})));
         verify(H.find(main, "puzzle-hint").visible);
         verify(!H.find(main, "puzzles-start").visible);
-        verify(!H.find(main, "menu-start").visible);
+        verify(!H.find(main, "home-play").visible);
         loader.messageReceived(2, JSON.stringify(H.state({})));
-        verify(H.find(main, "menu-start").visible);
+        verify(H.find(main, "home-play").visible);
         verify(!H.find(main, "puzzle-hint").visible);
     }
 

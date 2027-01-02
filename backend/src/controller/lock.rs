@@ -57,7 +57,7 @@ pub(super) struct Lock {
     /// A listed game is looked at again then.
     pub recheck: Option<Instant>,
     /// Restored from the marker at start: it ends only by the rules of design 9 and by
-    /// `account/playing`, never by `seekBack`.
+    /// `account/playing`, never by `back`.
     pub resumed: bool,
     pub resume: Resume,
 }
@@ -502,11 +502,11 @@ impl Controller {
         Some(check.map_or(tick, |c| c.min(tick)))
     }
 
-    /// `play`: the seek screen. The offline engine ends and the offline reply stays pending, so the
-    /// engine is off from here on; a placeholder `seeking` marker is written (the choice replaces
-    /// it). `seekBack` takes both away again.
+    /// `play` on `New game`: the seek screen. The offline engine ends and the offline reply stays
+    /// pending, so the engine is off from here on; a placeholder `seeking` marker is written (the
+    /// choice replaces it). `Back` takes both away again.
     pub(super) fn enter_seek(&mut self) {
-        if self.screen != Screen::LichessMenu || !self.flow.is_signed_in() || self.lock.is_some() {
+        if self.screen != Screen::Setup || !self.flow.is_signed_in() || self.lock.is_some() {
             return;
         }
         if self.begin_seek_mode() {

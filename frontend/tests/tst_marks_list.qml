@@ -23,7 +23,7 @@ TestCase {
     Component {
         id: listComponent
 
-        MarksScreen {}
+        MarksScreenWithHeader {}
     }
 
     Component {
@@ -88,7 +88,7 @@ TestCase {
     function test_eleven_marks_are_eight_rows_and_three_on_the_second_page() {
         const screen = makeList(page(0, 8, 11, 1, 2));
         compare(visibleRows(screen), [0, 1, 2, 3, 4, 5, 6, 7]);
-        compare(H.find(screen, "marksTitle").text, "Mistakes");
+        compare(H.find(screen, "headerTitle").text, "Mistakes");
         compare(H.find(screen, "marksPage").text, "Page 1 of 2");
         compare(H.find(screen, "marks-row-title-0").text, "2. Qxf7??  Blunder");
         compare(H.find(screen, "marks-row-detail-0").text, "You had +0.8, now −4.1 · better Nc3");
@@ -114,7 +114,7 @@ TestCase {
         });
     }
 
-    function test_no_marks_says_so_and_has_the_game_button() {
+    function test_no_marks_says_so_and_has_back() {
         const state = page(0, 0, 0, 1, 1);
         state.marksView.empty = "No mistakes found.";
         const screen = makeList(state);
@@ -122,11 +122,11 @@ TestCase {
         compare(H.find(screen, "marksMessage").text, "No mistakes found.");
         verify(H.find(screen, "marksMessage").visible);
         compare(H.find(screen, "marksPage").text, "");
-        verify(H.find(screen, "marks-game").active);
+        verify(H.find(screen, "backButton").active);
         verify(!H.find(screen, "marks-earlier").active && !H.find(screen, "marks-later").active);
-        mouseClick(H.find(screen, "marks-game"));
+        mouseClick(H.find(screen, "backButton"));
         compare(screen.backend.commands, [{
-                    "cmd": "marksClose"
+                    "cmd": "back"
                 }]);
         // The text is there even when the backend sent none.
         state.marksView.empty = "";
@@ -182,7 +182,7 @@ TestCase {
             verify(!t.truncated, "the title of row " + i + " is cut off");
         }
         let right = 0;
-        for (const name of ["marks-game", "marks-earlier", "marks-later"]) {
+        for (const name of ["marks-earlier", "marks-later"]) {
             const b = H.find(screen, name);
             compare(b.height, 150);
             verify(b.y >= bottom);
@@ -208,20 +208,20 @@ TestCase {
         const main = createTemporaryObject(mainComponent, testCase);
         const loader = main.children[0].children[0];
         loader.messageReceived(2, JSON.stringify(page(0, 3, 3, 1, 1)));
-        verify(H.find(main, "marksTitle").visible);
+        verify(H.find(main, "marksPage").visible);
         verify(!H.find(main, "board").visible);
-        verify(!H.find(main, "recentTitle").visible);
         const viewer = page(0, 3, 3, 1, 1);
         viewer.screen = "review";
         viewer.marksView = null;
         loader.messageReceived(2, JSON.stringify(viewer));
-        verify(!H.find(main, "marksTitle").visible);
+        verify(!H.find(main, "marksPage").visible);
         verify(H.find(main, "board").visible);
-        // A list screen without a list falls back to the menu: neither is shown.
+        // A list screen without a list falls back to Home: neither is shown.
         const broken = page(0, 3, 3, 1, 1);
         broken.marksView = null;
         loader.messageReceived(2, JSON.stringify(broken));
-        verify(!H.find(main, "marksTitle").visible);
+        verify(!H.find(main, "marksPage").visible);
         verify(!H.find(main, "board").visible);
+        verify(H.find(main, "home-play").visible);
     }
 }

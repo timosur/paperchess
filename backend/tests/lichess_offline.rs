@@ -54,7 +54,7 @@ fn nothing_for_the_network_exists_until_sign_in() {
     // The menu (and any other offline command) opens nothing either.
     for cmd in [
         r#"{"cmd":"state"}"#,
-        r#"{"cmd":"menu"}"#,
+        r#"{"cmd": "back"}"#,
         r#"{"cmd":"state"}"#,
     ] {
         c.handle_command(cmd);

@@ -7,7 +7,7 @@ The home screen SHALL show three buttons, `Play`, `Practice` and `Games`, each 1
 #### Scenario: Three groups
 
 - **WHEN** the app starts with no saved game
-- **THEN** the home screen shows `Play` with `New game`, `Practice` with `Not tried yet` and `Games` with `0 games`, nothing else, and no Back button
+- **THEN** the home screen shows `Play` with `New game`, `Practice` with `Not tried yet` and `Games` with `No games yet`, nothing else, and no Back button
 
 #### Scenario: A game in progress
 
@@ -175,3 +175,74 @@ The game screen SHALL have the Back button, which shows `Play` without a questio
 
 - **WHEN** the engine crashes while Play is open
 - **THEN** Play keeps working, and `Continue` shows the game with `Stockfish stopped.` and `Restart engine`
+### Requirement: The menu leads to the opening catalogue
+
+The menu SHALL show the button `Openings` (1260×140 px) below the new game against Stockfish, and below `Play on Lichess` where that button exists. It SHALL open the list of the opening catalogue without a question, also while a game is in progress, and that game SHALL stay saved as it is.
+
+#### Scenario: The Openings button
+
+- **WHEN** the menu is rendered at 1404×1872 and the user taps `Openings`
+- **THEN** the button overlaps nothing, no other part of the menu has moved, and the opening list is shown
+
+#### Scenario: A game in progress
+
+- **WHEN** a game is in progress and the user taps `Openings`
+- **THEN** no dialog is shown, the list is shown, and the saved game is unchanged
+
+#### Scenario: Before the first state
+
+- **WHEN** the frontend is loaded and no state has arrived
+- **THEN** `Openings` is inactive, and tapping it sends nothing
+
+### Requirement: The menu opens the list of recent games
+
+The menu SHALL have a `Recent games` button, shown with and without a saved game, that names the number of archived games (`12 games`, `1 game`, `No games yet`) and opens the list of `game-archive`. It SHALL be at least 120 px wide and 100 px tall, and the menu SHALL still fit 1404×1872 without scrolling or overlap. Before the first state it SHALL do nothing.
+
+#### Scenario: Button with games
+
+- **WHEN** 12 games are archived and the menu is shown
+- **THEN** `Recent games` and `12 games` are shown, and tapping it opens the list
+
+#### Scenario: No games
+
+- **WHEN** nothing is archived
+- **THEN** the button reads `Recent games` and `No games yet`, and tapping it shows `No games yet.`
+
+#### Scenario: Before the first state
+
+- **WHEN** the frontend is loaded and no state has arrived
+- **THEN** tapping `Recent games` sends nothing
+
+#### Scenario: Layout with the new button
+
+- **WHEN** the menu is rendered at 1404×1872 with a game in progress and with none
+- **THEN** all its parts are visible, nothing overlaps, no text is cut off, and no part moves between the two
+
+### Requirement: The menu opens the puzzles
+
+The menu SHALL have a `Puzzles` button that opens the `Puzzles` screen of `local-puzzles` and shows the counts of solved and failed puzzles (`Solved 41 · Failed 7`, or `Not tried yet`). It SHALL be at least 120×100 px, SHALL do nothing before the first state, and SHALL be inactive while a Lichess seek, game or puzzle is open.
+
+#### Scenario: Button with counts
+
+- **WHEN** 41 puzzles are marked solved and 7 failed and the menu is shown
+- **THEN** `Puzzles` and `Solved 41 · Failed 7` are shown, and tapping it opens `Puzzles`
+
+#### Scenario: Not tried
+
+- **WHEN** no puzzle is marked
+- **THEN** the button reads `Puzzles` and `Not tried yet`
+
+#### Scenario: Before the first state
+
+- **WHEN** the frontend is loaded and no state has arrived
+- **THEN** tapping `Puzzles` sends nothing
+
+#### Scenario: A Lichess game is open
+
+- **WHEN** a Lichess game is open
+- **THEN** the button is inactive and the notice reads `Puzzles are not available while a Lichess game is open.`
+
+#### Scenario: Layout with the new button
+
+- **WHEN** the menu is rendered at 1404×1872 with a game in progress and with none: `Puzzles` and `Openings` on Practice, with a game in progress and with none
+- **THEN** all its parts are visible, nothing overlaps, no text is cut off, and no part moves between the two

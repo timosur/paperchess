@@ -71,3 +71,16 @@ Tapping a row SHALL show the detail screen: name, ECO code and side, a board wit
 
 - **WHEN** the user taps `Back` on the detail screen
 - **THEN** the list screen is shown with the same side chosen
+### Requirement: The screens fit 1404×1872 and the finger
+
+The list and the detail screens SHALL fit 1404×1872 without scrolling or overlap. Every button SHALL be at least 120 px wide and 100 px tall, and every list row at least 100 px tall. The idea text SHALL be shown whole, in at most five lines, with no part cut off.
+
+#### Scenario: List layout
+
+- **WHEN** the list is rendered at 1404×1872 with 14 entries
+- **THEN** all rows and buttons are visible, nothing overlaps, and the longest name is not cut off
+
+#### Scenario: Detail layout
+
+- **WHEN** the detail is rendered at 1404×1872 for the opening with the longest line and the longest text
+- **THEN** header, board, line text, buttons, idea text and `Back` are visible and do not overlap, and no text is cut off

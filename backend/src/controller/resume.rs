@@ -134,7 +134,7 @@ impl Controller {
     pub(super) fn resume_signed_in(&mut self) -> Screen {
         self.sign_in_from_game = false;
         let Some(lock) = self.lock.as_mut() else {
-            return Screen::LichessMenu;
+            return Screen::Setup;
         };
         lock.resume = Resume::Idle;
         let screen = match lock.marker.phase {
@@ -151,7 +151,7 @@ impl Controller {
         match self.lock.as_ref().map(|l| l.marker.phase) {
             Some(Phase::Seeking) => Screen::Seek,
             Some(Phase::Game) => Screen::Game,
-            None => Screen::LichessMenu,
+            None => Screen::Setup,
         }
     }
 

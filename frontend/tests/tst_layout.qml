@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
-import ".."
 import "Helpers.js" as H
 
 TestCase {
@@ -22,7 +21,7 @@ TestCase {
     Component {
         id: screenComponent
 
-        GameScreen {}
+        GameScreenWithHeader {}
     }
 
     function makeScreen(state) {
@@ -37,7 +36,9 @@ TestCase {
 
     // Spec scenario "Full layout on the tablet resolution" (of "The layout fits 1404×1872 portrait")
     function test_layout_fits_1404x1872_portrait() {
-        const screen = makeScreen(H.state({}));
+        const screen = makeScreen(H.state({
+                "status": "Your move"
+            }));
         compare(screen.width, 1404);
         compare(screen.height, 1872);
         const status = H.find(screen, "statusLine");
@@ -47,24 +48,26 @@ TestCase {
         const bottom = H.find(screen, "barBottom");
         const list = H.find(screen, "moveList");
         const buttons = H.find(screen, "buttons");
-        // The six regions start at y 0, 130, 226, 1522, 1618 and 1722, one under the other.
-        compare(status.y, 0);
+        // The header holds the status and notice lines (x 248, 1132 px wide); the regions start
+        // at y 148, 244, 1524, 1620 and 1720, one under the other.
+        compare(status.x, 248);
+        compare(status.y, 6);
         compare(status.height, 86);
-        compare(status.width, 1404);
-        compare(notice.y, 86);
+        compare(status.width, 1132);
+        compare(notice.y, 96);
         compare(notice.height, 44);
-        compare(top.y, 130);
+        compare(top.y, 148);
         compare(top.height, 96);
-        compare(board.y, 226);
-        compare(board.x, 54);
-        compare(board.width, 1296);
-        compare(board.height, 1296);
-        compare(bottom.y, 1522);
+        compare(board.y, 244);
+        compare(board.x, 62);
+        compare(board.width, 1280);
+        compare(board.height, 1280);
+        compare(bottom.y, 1524);
         compare(bottom.height, 96);
-        compare(list.y, 1618);
-        compare(list.height, 104);
-        compare(buttons.y, 1722);
-        compare(buttons.height, 150);
+        compare(list.y, 1620);
+        compare(list.height, 100);
+        compare(buttons.y, 1720);
+        compare(buttons.height, 152);
         compare(buttons.y + buttons.height, 1872);
         // Nothing overlaps and everything is visible and inside the screen.
         const regions = [status, top, board, bottom, list, buttons];
@@ -78,14 +81,14 @@ TestCase {
         }
         // There is no opponent line any more.
         compare(H.find(screen, "opponentLine"), null);
-        // The board has 64 whole-pixel squares of 162 px, and they add up to 1296.
+        // The board has 64 whole-pixel squares of 160 px, and they add up to 1280.
         let squares = 0;
         for (const file of "abcdefgh") {
             for (let rank = 1; rank <= 8; rank++) {
                 const sq = H.find(board, "square-" + file + rank);
                 verify(sq !== null, file + rank);
-                compare(sq.width, 162);
-                compare(sq.height, 162);
+                compare(sq.width, 160);
+                compare(sq.height, 160);
                 squares++;
             }
         }
@@ -93,11 +96,11 @@ TestCase {
         // a1 is bottom-left for White and top-right when the board is flipped.
         const a1 = H.find(board, "square-a1");
         compare(a1.x, 0);
-        compare(a1.y, 7 * 162);
+        compare(a1.y, 7 * 160);
         screen.backend.state = H.state({
                 "orientation": "black"
             });
-        compare(H.find(board, "square-a1").x, 7 * 162);
+        compare(H.find(board, "square-a1").x, 7 * 160);
         compare(H.find(board, "square-a1").y, 0);
     }
 
@@ -116,13 +119,13 @@ TestCase {
         list.contentY = 0;
         compare(list.contentY, 0);
         compare(screen.y, 0);
-        compare(H.find(screen, "board").y, 226);
+        compare(H.find(screen, "board").y, 244);
         compare(H.find(screen, "move-1").text, "1. Nf3 Nf6");
     }
 
     // Spec scenarios "A tablet without the role file" and "A reMarkable 2"
     function test_button_row_shares_its_width_by_the_visible_buttons() {
-        const cases = [[true, "idle", 6, 216], [false, "idle", 5, 1308 / 5], [false, "stopped", 6, 216], [true, "stopped", 7, 1284 / 7]];
+        const cases = [[true, "idle", 5, 261.6], [false, "idle", 4, 330], [false, "stopped", 5, 261.6], [true, "stopped", 6, 216]];
         for (const [available, engine, count, width] of cases) {
             const screen = makeScreen(H.state({
                     "boardAvailable": available,
@@ -130,7 +133,7 @@ TestCase {
                 }));
             compare(H.find(screen, "button-board").visible, available);
             let shown = 0;
-            for (const name of ["menu", "moves", "takeBack", "resign", "flip", "board", "restartEngine"]) {
+            for (const name of ["moves", "takeBack", "resign", "flip", "board", "restartEngine"]) {
                 const b = H.find(screen, "button-" + name);
                 if (!b.visible)
                     continue;
@@ -148,15 +151,15 @@ TestCase {
                 "engine": "stopped",
                 "gameInProgress": true
             }));
-        for (const name of ["button-menu", "button-moves", "button-takeBack", "button-resign", "button-flip", "button-board", "button-restartEngine"]) {
+        for (const name of ["button-moves", "button-takeBack", "button-resign", "button-flip", "button-board", "button-restartEngine"]) {
             const b = H.find(screen, name);
             verify(b !== null, name);
             verify(b.visible, name);
             verify(b.width >= 120, name + " width " + b.width);
             verify(b.height >= 100, name + " height " + b.height);
         }
-        // Squares are 162 px.
-        compare(H.find(screen, "square-e4").width, 162);
+        // Squares are 160 px.
+        compare(H.find(screen, "square-e4").width, 160);
         // Together the buttons fit the row.
         const row = H.find(screen, "buttons");
         let total = 0;
@@ -225,18 +228,19 @@ TestCase {
                 "boardAvailable": false
             }));
         const row = H.find(screen, "buttons");
+        const shown = () => row.children.filter(b => b.visible && b.width > 0);
         let total = 0;
-        for (const b of row.children)
+        for (const b of shown())
             total += b.width;
-        verify(Math.abs(total + 4 * 12 - row.width) < 0.5, "the five buttons fill the row: " + total);
+        verify(Math.abs(total + (shown().length - 1) * 12 - row.width) < 0.5, "the four buttons fill the row: " + total);
         screen.backend.state = H.state({
                 "engine": "stopped",
                 "boardAvailable": false
             });
         total = 0;
-        for (const b of row.children)
+        for (const b of shown())
             total += b.width;
-        verify(Math.abs(total + 5 * 12 - row.width) < 0.5, "the six buttons fill the row: " + total);
+        verify(Math.abs(total + (shown().length - 1) * 12 - row.width) < 0.5, "the five buttons fill the row: " + total);
     }
 
     function test_the_move_list_does_not_coast_after_a_flick() {

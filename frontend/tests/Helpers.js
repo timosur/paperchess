@@ -6,6 +6,7 @@ var START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 function state(overrides) {
     var s = {
         "screen": "menu",
+        "setupLichess": false,
         "fen": START_FEN,
         "orientation": "white",
         "turn": "white",
@@ -48,6 +49,9 @@ function state(overrides) {
     };
     for (var k in overrides)
         s[k] = overrides[k];
+    // The Back button is active on every screen but Home unless the test says otherwise.
+    if (!("back" in overrides))
+        s.back = s.screen === "menu" ? "none" : "active";
     return s;
 }
 
@@ -150,6 +154,47 @@ function puzzlesState(overrides, puzzles) {
     for (var j in overrides)
         o[j] = overrides[j];
     return state(o);
+}
+
+// A valid state for every screen of the inventory, so a test renders the screen itself and not
+// the fallback Home (menu-navigation N5).
+function stateFor(screen) {
+    var base = { "screen": screen };
+    switch (screen) {
+    case "recent":
+        base.recent = {
+            "count": 1,
+            "page": 1,
+            "pages": 1,
+            "unreadable": false,
+            "rows": [{ "id": "0000000000000001", "title": "You won — checkmate", "detail": "Stockfish · 1800 · 4 moves" }]
+        };
+        break;
+    case "review":
+        base.view = { "kind": "archive", "ply": 0, "plies": 2, "mode": "viewer" };
+        break;
+    case "marks":
+        base.view = { "kind": "archive", "ply": 0, "plies": 2, "mode": "viewer" };
+        base.marksView = {
+            "page": 1,
+            "pages": 1,
+            "count": 1,
+            "rows": [{ "index": 0, "title": "2. Nf3", "detail": "??" }],
+            "empty": ""
+        };
+        break;
+    case "export":
+        base.export = { "subject": "game", "line": "This game", "kind": "", "ok": false, "path": "", "text": "", "hint": "" };
+        break;
+    case "opening":
+        base.opening = { "id": "italian-game", "name": "Italian Game", "eco": "C50", "side": "white", "san": ["e4", "e5"], "ply": 0, "fen": START_FEN };
+        break;
+    case "puzzles":
+        return puzzlesState({});
+    case "localPuzzle":
+        return puzzleState({});
+    }
+    return state(base);
 }
 
 // The state of a puzzle on the screen: Black to find the move after White's Nf3.

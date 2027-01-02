@@ -53,3 +53,36 @@ Tapping a row SHALL open the game in a viewer at its last move, with the board, 
 
 - **WHEN** an archived game is open
 - **THEN** no engine process is started by it and no board is read as a move
+### Requirement: Recent games are listed
+
+The list SHALL show the archived games, newest first, eight to a page, with `Newer`, `Older`, `Back` and the text `Page 2 of 5`. Each row SHALL show the result for the user (`You won — checkmate`, `Draw — stalemate`, `You resigned`, `Not finished`) and, below it, the game (`Stockfish · 1800 · You played White · 31 moves · 30 Dec`). The year is added for another year; a date before 2024-01-01 is left out. The draw texts are those of the game screen.
+
+#### Scenario: A page of games
+
+- **WHEN** 11 games are archived and the user opens `Recent games`
+- **THEN** page 1 shows the eight newest, `Page 1 of 2` is shown, `Newer` is inactive and `Older` works, and `Older` shows the other three
+
+#### Scenario: Row texts
+
+- **WHEN** a game as Black at `2100` was lost by checkmate on 28 Dec of this year with 31 plies
+- **THEN** the row reads `You lost — checkmate` and `Stockfish · 2100 · You played Black · 16 moves · 28 Dec`
+
+#### Scenario: Unfinished game
+
+- **WHEN** the list shows a game left behind by a new game
+- **THEN** its first line reads `Not finished`
+
+#### Scenario: No games
+
+- **WHEN** nothing is archived and the user opens `Recent games`
+- **THEN** `No games yet.` and `Back` are shown, and no error
+
+#### Scenario: Directory unreadable
+
+- **WHEN** `games/` cannot be read
+- **THEN** the list reads `Recent games could not be read.` and `Back` works
+
+#### Scenario: Layout
+
+- **WHEN** the list is rendered at 1404×1872 with a full page
+- **THEN** all eight rows, the page text and the buttons are visible, nothing overlaps or scrolls, every row and button is at least 120 px wide and 100 px tall, and paging marks only the rows and the buttons that change for redraw

@@ -458,7 +458,7 @@ function sanitize(value) {
     var shownOpening = opening(value.opening);
     var shownMarks = marksView(value.marksView);
     var shownExport = exportView(value.export);
-    var screen = oneOf(value.screen, ["menu", "offline", "recent", "review", "marks", "openings", "opening", "puzzles", "localPuzzle", "lichessMenu", "signIn", "seek", "game", "export"], "menu");
+    var screen = oneOf(value.screen, ["menu", "play", "setup", "practice", "games", "offline", "recent", "review", "marks", "openings", "opening", "puzzles", "localPuzzle", "signIn", "seek", "game", "export"], "menu");
     // A screen that has nothing to show falls back to the menu.
     if (screen === "recent" && shownList === null)
         screen = "menu";
@@ -474,8 +474,14 @@ function sanitize(value) {
         screen = "menu";
     if (screen === "marks" && (shownMarks === null || shownView === null || shownView.kind !== "archive"))
         screen = "menu";
+    // The Back button's state (menu-navigation): computed after the fallbacks, so a damaged
+    // state that falls back to Home draws no Back; `none` on Home, else `active` unless the
+    // message says otherwise, so a damaged value never traps the user.
+    var back = screen === "menu" ? "none" : oneOf(value.back, ["none", "active", "inactive"], "active");
     return {
         "screen": screen,
+        "back": back,
+        "setupLichess": value.setupLichess === true,
         "fen": typeof value.fen === "string" && FEN.test(value.fen) ? value.fen : START_FEN,
         "orientation": oneOf(value.orientation, sides, "white"),
         "turn": oneOf(value.turn, sides, "white"),

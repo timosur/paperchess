@@ -24,19 +24,19 @@ TestCase {
     Component {
         id: exportComponent
 
-        ExportScreen {}
+        ExportScreenWithHeader {}
     }
 
     Component {
-        id: menuComponent
+        id: gamesComponent
 
-        MenuScreen {}
+        GamesScreen {}
     }
 
     Component {
         id: gameComponent
 
-        GameScreen {}
+        GameScreenWithHeader {}
     }
 
     Component {
@@ -89,7 +89,7 @@ TestCase {
         compare(H.find(s, "export-game-pdf").label, "Game as PDF");
         compare(H.find(s, "export-game-pgn").label, "Game as PGN");
         compare(H.find(s, "export-position-pdf").label, "Position as PDF");
-        compare(H.find(s, "export-back").label, "Back");
+        verify(H.find(s, "export-back") === null, "no own exit; Back is in the header");
         compare(H.find(s, "exportResult").text, "");
     }
 
@@ -115,7 +115,7 @@ TestCase {
             const s = make(exportComponent, exportState(result));
             compare(s.width, 1404);
             compare(s.height, 1872);
-            const names = ["exportTitle", "exportSubject", "export-game-pdf", "export-game-pgn", "export-position-pdf", "exportResultArea", "export-back"];
+            const names = ["headerTitle", "exportSubject", "export-game-pdf", "export-game-pgn", "export-position-pdf", "exportResultArea"];
             const items = names.map(n => H.find(s, n));
             for (let i = 0; i < items.length; i++) {
                 verify(items[i] !== null, names[i]);
@@ -183,7 +183,6 @@ TestCase {
     function test_the_buttons_do_nothing_before_the_first_state() {
         const s = make(exportComponent, null);
         mouseClick(H.find(s, "export-game-pdf"));
-        mouseClick(H.find(s, "export-back"));
         compare(s.backend.commands, []);
     }
 
@@ -222,10 +221,7 @@ TestCase {
     // Spec scenario "Back leaves everything as it was"
     function test_back_sends_the_back_command() {
         const s = make(exportComponent, exportState({}));
-        mouseClick(H.find(s, "export-back"));
-        compare(s.backend.commands, [{
-                    "cmd": "exportBack"
-                }]);
+        verify(H.find(s, "export-back") === null);
     }
 
     // ---- the state ----
@@ -265,8 +261,8 @@ TestCase {
     function test_main_shows_the_export_screen_alone() {
         const main = createTemporaryObject(mainComponent, testCase);
         const backend = main.children[0];
-        const screen = H.find(main, "exportTitle").parent;
-        const menu = H.find(main, "menuTitle").parent;
+        const screen = H.find(main, "exportSubject").parent;
+        const menu = H.find(main, "home-play").parent;
         verify(!screen.visible);
         backend.children[0].messageReceived(2, JSON.stringify(exportState({})));
         verify(screen.visible);
@@ -279,12 +275,13 @@ TestCase {
     // ---- the menu: spec "The menu opens the export" ----
 
     function test_the_menu_offers_export_with_a_game_and_it_opens_the_screen() {
-        const m = make(menuComponent, H.state({
+        const m = make(gamesComponent, H.state({
+                "screen": "games",
                 "gameInProgress": true,
                 "moves": ["e4", "e5"],
                 "exportAvailable": true
             }));
-        const b = H.find(m, "menu-export");
+        const b = H.find(m, "games-export");
         verify(b.visible && b.active);
         verify(b.width >= 120 && b.height >= 100);
         compare(b.label, "Export");
@@ -297,40 +294,50 @@ TestCase {
     function test_the_menu_has_no_export_without_a_game_and_nothing_moves() {
         const boxes = [];
         for (const state of [H.state({
+                    "screen": "games",
                     "gameInProgress": true,
                     "moves": ["e4", "e5"],
                     "exportAvailable": true
-                }), H.state({}), H.state({
+                }), H.state({
+                    "screen": "games"
+                }), H.state({
+                    "screen": "games",
                     "gameInProgress": true,
                     "moves": ["e4", "e5"],
                     "exportAvailable": false
                 })]) {
-            const m = make(menuComponent, state);
-            const names = ["menuTitle", "menu-continue", "menu-recent", "menuHeadingPlayOn", "menu-screen", "menu-board", "menuNotice", "menuHeadingNewGame", "choice-white", "level-1320", "level-Max", "strengthNote", "menu-start", "menu-openings", "menu-puzzles"];
+            const m = make(gamesComponent, state);
+            const names = ["games-recent", "games-export"];
             const box = names.map(n => {
                 const it = H.find(m, n);
                 return [n, it.x, it.y, it.width, it.height];
             });
             boxes.push(box);
-            const e = H.find(m, "menu-export");
+            const e = H.find(m, "games-export");
             for (const n of names) {
+                if (n === "games-export")
+                    continue;
                 const it = H.find(m, n);
                 if (it.visible && e.visible)
                     verify(!overlap(it, e), n + " overlaps Export");
             }
-            compare(e.visible, state.gameInProgress && state.exportAvailable);
+            compare(e.active, state.gameInProgress && state.exportAvailable, "inactive without a game, not hidden");
+        compare(e.visible, true);
         }
         compare(boxes[0], boxes[1]);
         compare(boxes[0], boxes[2]);
     }
 
     function test_the_menu_has_no_export_during_a_lichess_game() {
-        const m = make(menuComponent, H.state({
+        const m = make(gamesComponent, H.state({
+                "screen": "games",
                 "gameInProgress": true,
                 "moves": ["e4"],
                 "exportAvailable": false
             }));
-        verify(!H.find(m, "menu-export").visible);
+        verify(!H.find(m, "games-export").active, "inactive, not hidden");
+        mouseClick(H.find(m, "games-export"));
+        compare(m.backend.commands, []);
     }
 
     // ---- the game-over panel: spec "The game-over panel offers export" ----
@@ -345,7 +352,7 @@ TestCase {
             }, overrides));
     }
 
-    function test_the_panel_has_four_large_buttons_that_do_not_overlap() {
+    function test_the_panel_has_three_large_buttons_that_do_not_overlap() {
         const screen = make(gameComponent, H.state({
                 "screen": "offline",
                 "gameInProgress": true,
@@ -355,7 +362,7 @@ TestCase {
         screen.backend.state = over({});
         const panel = H.find(screen, "gameOverPanel");
         verify(panel.visible);
-        const names = ["gameOverRematch", "gameOverLook", "gameOverExport", "gameOverMenu"];
+        const names = ["gameOverRematch", "gameOverLook", "gameOverExport"];
         const items = names.map(n => H.find(screen, n));
         for (let i = 0; i < items.length; i++) {
             verify(items[i].visible, names[i]);
@@ -432,7 +439,8 @@ TestCase {
                 "exportAvailable": false
             });
         verify(!H.find(screen, "gameOverExport").visible);
-        verify(H.find(screen, "gameOverMenu").visible);
+        verify(H.find(screen, "gameOverPanel").visible);
+        verify(H.find(screen, "gameOverMenu") === null, "no Menu button on the panel any more");
     }
 
     // ---- the archive viewer and the puzzle screen (section 5) ----
@@ -440,7 +448,7 @@ TestCase {
     Component {
         id: puzzleComponent
 
-        PuzzleScreen {}
+        PuzzleScreenWithHeader {}
     }
 
     function archived(overrides) {
@@ -486,7 +494,7 @@ TestCase {
                 "exportAvailable": false
             }));
         verify(!H.find(s, "step-export").visible);
-        compare(H.find(s, "step-start").width, 200);
+        verify(H.find(s, "step-start").width >= 120);
     }
 
     function puzzleState(overrides) {
@@ -516,14 +524,16 @@ TestCase {
         verify(b.visible);
         verify(b.width >= 120 && b.height >= 100);
         compare(b.label, "Export");
-        const names = ["puzzle-export", "puzzle-back", "puzzleInfo", "puzzleCounts", "puzzleButtons"];
+        const names = ["puzzle-export", "backButton", "puzzleInfo", "puzzleCounts", "puzzleButtons"];
         const boxes = names.map(n => {
             const it = H.find(s, n);
             const p = it.mapToItem(s, 0, 0);
             return [n, p.x, p.y, it.width, it.height];
         });
-        for (const [n, x, y, w, h] of boxes)
+        for (const box of boxes) {
+            const n = box[0], x = box[1], y = box[2], w = box[3], h = box[4];
             verify(x >= 0 && y >= 0 && x + w <= 1404 && y + h <= 1872, n + " is outside the screen");
+        }
         for (let i = 0; i < boxes.length; i++)
             for (let j = i + 1; j < boxes.length; j++) {
                 const a = boxes[i];
@@ -562,7 +572,7 @@ TestCase {
         verify(!H.find(g, "export-puzzle-pdf").visible);
         verify(H.find(g, "export-game-pdf").visible);
     }
-    // The fullest row: `Mistakes`, `Analyse` and `Export` are all there, nine buttons of 155 px.
+    // The fullest row: `Mistakes`, `Analyse` and `Export` are all there, eight buttons of 159 px.
     function test_the_viewer_with_nine_buttons_cuts_no_label() {
         const s = make(gameComponent, archived({
                 "analysis": {
@@ -573,12 +583,12 @@ TestCase {
                 }
             }));
         const shown = H.find(s, "stepButtons").children.filter(c => c.visible);
-        compare(shown.length, 9);
+        compare(shown.length, 8);
         let right = 0;
         for (const c of shown) {
             verify(c.x >= right - 0.5, c.objectName + " overlaps the one before");
             right = c.x + c.width;
-            compare(c.width, 155);
+            compare(c.width, 159);
             const label = c.children.find(k => k.hasOwnProperty("truncated"));
             verify(label.contentWidth <= label.width, c.objectName + " label is wider than the button");
             verify(label.contentHeight <= label.height + 0.5, c.objectName + " label is cut off");

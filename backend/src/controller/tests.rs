@@ -61,6 +61,10 @@ fn cmd(c: &mut Controller, command: Value) {
 }
 
 fn new_game(c: &mut Controller, colour: &str, strength: u16) {
+    // `newGame` lives on the New game screen (and on the game screen for a rematch).
+    if screen(c) != "offline" && screen(c) != "setup" {
+        open_setup(c);
+    }
     cmd(
         c,
         json!({"cmd": "newGame", "colour": colour, "strength": strength}),
@@ -313,6 +317,7 @@ fn a_damaged_save_shows_its_text_until_the_game_changes() {
     assert_eq!(c.state()["status"], texts::YOUR_MOVE);
     assert_eq!(c.state()["notice"], texts::SAVE_DAMAGED_NEW);
     assert!(dir.0.join("save.damaged").exists());
+    continue_saved(&mut c);
     mv(&mut c, "e2", "e4");
     assert_eq!(c.state()["notice"], "");
 }
@@ -346,6 +351,7 @@ fn a_missing_engine_shows_stopped_and_the_game_can_still_be_played() {
     s.engine_path = PathBuf::from("/nonexistent/stockfish");
     s.engine_args = Vec::new();
     let mut c = Controller::new(s);
+    new_game(&mut c, "white", 1800);
     assert_eq!(c.state()["status"], texts::ENGINE_STOPPED);
     assert_eq!(c.state()["engine"], "stopped");
     mv(&mut c, "e2", "e4");
@@ -363,6 +369,7 @@ fn restart_engine_plays_the_move_for_the_current_position() {
     let args = std::mem::take(&mut s.engine_args);
     s.engine_args = vec![OsString::from("/nonexistent/engine.sh")];
     let mut c = Controller::new(s);
+    new_game(&mut c, "white", 1800);
     // bash cannot run the script: the engine dies at once.
     mv(&mut c, "e2", "e4");
     wait_until(&mut c, |c| c.state()["engine"] == "stopped");
@@ -403,6 +410,7 @@ fn the_promotion_can_be_changed_while_the_engine_thinks() {
     let mut s = settings(&dir);
     s.engine_args.push(log.clone().into_os_string());
     let mut c = Controller::new(s);
+    in_game(&mut c);
     c.game = Game::from_fen(Color::White, 1800, "8/4P2k/8/8/8/8/P7/K7 w - - 0 1").unwrap();
     // The engine finishes its handshake first, so that the first search really starts.
     wait_until(&mut c, |c| c.engine.as_ref().is_some_and(|e| e.ready()));
@@ -515,10 +523,11 @@ fn the_state_has_every_field_of_the_schema() {
         "lichess",
         "export",
         "exportAvailable",
+        "back",
     ] {
         assert!(keys.contains(&k), "missing {k}");
     }
-    assert_eq!(keys.len(), 40);
+    assert_eq!(keys.len(), 41);
     assert!(!keys.contains(&"dirty"));
 }
 
@@ -538,6 +547,7 @@ fn a_failed_save_of_the_last_move_shows_the_game_over_text_and_the_notice() {
     let mut s = settings(&dir);
     s.data_dir = blocker.join("data");
     let mut c = Controller::new(s);
+    in_game(&mut c);
     // White to move mates with Ra8.
     c.game = Game::from_fen(Color::White, 1800, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
     mv(&mut c, "a1", "a8");
@@ -579,6 +589,7 @@ fn the_notice_goes_away_with_the_next_successful_save() {
     let mut s = settings(&dir);
     s.data_dir = blocker.join("data");
     let mut c = Controller::new(s);
+    new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
     c.settings.data_dir = dir.0.join("fine");
@@ -654,6 +665,7 @@ fn correcting_the_queen_replaces_the_move_and_restarts_the_search() {
     let mut s = settings(&dir);
     s.engine_args.push(log.clone().into_os_string());
     let mut c = Controller::new(s);
+    in_game(&mut c);
     c.game = Game::from_fen(Color::White, 1800, PROMOTION_FEN).unwrap();
     wait_until(&mut c, |c| c.engine.as_ref().is_some_and(|e| e.ready()));
     assert!(c.board_move(&board_move("a7a8q", true)));
@@ -715,6 +727,7 @@ fn a_move_the_game_refuses_changes_nothing() {
 fn a_board_move_while_the_engine_is_thinking_is_refused() {
     let dir = Dir::new();
     let mut c = start(&dir);
+    new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     assert_eq!(c.state()["engine"], "thinking");
     let before = c.state();
@@ -771,6 +784,7 @@ fn only_two_of_three_notices_are_shown() {
     s.data_dir = dir.0.join("not-a-dir");
     fs::write(&s.data_dir, "x").unwrap();
     let mut c = Controller::with_opener(s, Box::new(crate::board::device::FakeOpener::new()));
+    new_game(&mut c, "white", 1800);
     c.board_notice = Some(texts::BOARD_DISCONNECTED);
     mv(&mut c, "e2", "e4");
     // The move on the screen clears the board's text; put it back as the unplugged board's.
@@ -838,7 +852,7 @@ mod board_link {
         let dir = Dir::new();
         let (opener, state) = opener_with_board();
         let mut c = started(&dir, opener);
-        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        connect_board(&mut c);
         assert_eq!(role(&dir), "host");
         assert_eq!(c.state()["board"], "connecting");
         assert_eq!(c.state()["notice"], texts::BOARD_CONNECTING);
@@ -856,7 +870,7 @@ mod board_link {
         let dir = Dir::new();
         let (opener, state) = opener_with_board();
         let mut c = started(&dir, opener);
-        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        connect_board(&mut c);
         c.poll_board();
         cmd(&mut c, json!({"cmd": "disconnectBoard"}));
         assert_eq!(role(&dir), "gadget");
@@ -872,7 +886,7 @@ mod board_link {
         let (opener, state) = opener_with_board();
         let mut c = started(&dir, opener);
         new_game(&mut c, "white", 1800);
-        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        connect_board(&mut c);
         state.lock().unwrap().reports.push_back(a_report());
         c.poll_board();
         mv(&mut c, "e2", "e4");
@@ -896,7 +910,7 @@ mod board_link {
         let mut s = settings(&dir);
         s.board_wait = Duration::from_millis(50);
         let mut c = Controller::with_opener(s, Box::new(FakeOpener::new()));
-        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        connect_board(&mut c);
         assert_eq!(role(&dir), "host");
         std::thread::sleep(Duration::from_millis(80));
         assert!(c.poll_board());
@@ -913,7 +927,8 @@ mod board_link {
         fs::remove_file(dir.0.join("role")).unwrap();
         fs::create_dir(dir.0.join("role")).unwrap();
         let mut c = Controller::with_opener(s, Box::new(FakeOpener::new()));
-        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        new_game(&mut c, "white", 1800);
+        connect_board(&mut c);
         assert_eq!(c.status_text(), texts::YOUR_MOVE);
         assert_eq!(
             c.state()["notice"],
@@ -936,6 +951,7 @@ mod board_link {
         s.data_dir = dir.0.join("role-is-not-a-dir");
         fs::write(&s.data_dir, "x").unwrap();
         let mut c = Controller::with_opener(s, Box::new(FakeOpener::new()));
+        new_game(&mut c, "white", 1800);
         mv(&mut c, "e2", "e4");
         assert_eq!(
             c.state()["notice"],
@@ -948,7 +964,7 @@ mod board_link {
         let dir = Dir::new();
         let mut c = started(&dir, FakeOpener::new());
         new_game(&mut c, "white", 1800);
-        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        connect_board(&mut c);
         mv(&mut c, "e2", "e4");
         assert_eq!(c.status_text(), texts::THINKING);
     }
@@ -960,7 +976,7 @@ mod board_link {
         let (opener, state) = opener_with_board();
         let mut c = started(&dir, opener);
         new_game(&mut c, "white", 1800);
-        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        connect_board(&mut c);
         c.poll_board();
         mv(&mut c, "e2", "e4");
         c.shutdown();
@@ -1007,7 +1023,7 @@ mod board_play {
             fs::create_dir_all(&dir.0).unwrap();
             let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
             new_game(&mut c, "white", 1800);
-            cmd(&mut c, json!({"cmd": "connectBoard"}));
+            connect_board(&mut c);
             let mut p = Play {
                 c,
                 device: state,
@@ -1148,7 +1164,7 @@ mod board_play {
         mv(&mut c, "e2", "e4");
         wait_until(&mut c, |c| c.game().moves().len() >= 2);
         let fen = c.game().fen();
-        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        connect_board(&mut c);
         // The board shows the start position, which a legal move of the game does not explain
         // from here... and which would explain "e4" if it were read: it must not be.
         let report = encode_report(&board_from_placement(START).unwrap()).to_vec();
@@ -1280,7 +1296,7 @@ mod board_play {
         fs::create_dir_all(&dir.0).unwrap();
         let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
         c.game = Game::from_fen(Color::White, 1800, "1n2k3/P6p/8/8/8/8/8/4K3 w - - 0 1").unwrap();
-        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        connect_board(&mut c);
         cmd(&mut c, json!({"cmd": "continueGame"}));
         let report = |p: &str| encode_report(&board_from_placement(p).unwrap()).to_vec();
         for _ in 0..3 {
@@ -1333,7 +1349,7 @@ mod board_play {
         fs::create_dir_all(&dir.0).unwrap();
         let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
         c.game = Game::from_fen(Color::White, 1800, "7k/8/6K1/8/8/8/8/R7 w - - 0 1").unwrap();
-        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        connect_board(&mut c);
         cmd(&mut c, json!({"cmd": "continueGame"}));
         let report = |p: &str| encode_report(&board_from_placement(p).unwrap()).to_vec();
         for p in ["7k/8/6K1/8/8/8/8/R7", "R6k/8/6K1/8/8/8/8/8"] {
@@ -1383,7 +1399,7 @@ mod board_play {
         fs::create_dir_all(&dir.0).unwrap();
         let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
         new_game(&mut c, "white", 1800);
-        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        connect_board(&mut c);
         let mut p = Play {
             c,
             device: state,
@@ -1436,7 +1452,7 @@ mod board_play {
         opener.devices.push_back(device);
         let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
         new_game(&mut c, "white", 1800);
-        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        connect_board(&mut c);
         assert_eq!(c.state()["status"], texts::YOUR_MOVE);
         let report = encode_report(&board_from_placement(START).unwrap()).to_vec();
         state.lock().unwrap().reports.push_back(report);
@@ -1513,8 +1529,8 @@ mod board_play {
         p.show(AFTER_E4, 3);
         p.engine_replied();
         p.show(AFTER_E5, 3);
-        cmd(&mut p.c, json!({"cmd": "menu"}));
-        assert_eq!(p.state()["screen"], "menu");
+        cmd(&mut p.c, json!({"cmd": "back"}));
+        assert_eq!(p.state()["screen"], "play");
         p
     }
 
@@ -1552,7 +1568,7 @@ mod board_play {
     #[test]
     fn board_moves_are_ignored_while_the_catalogue_is_open() {
         let mut p = in_the_menu();
-        cmd(&mut p.c, json!({"cmd": "openings"}));
+        open_openings(&mut p.c);
         p.show(AFTER_NF3, 50);
         assert_eq!(p.c.game().moves(), ["e4", "e5"]);
         cmd(
@@ -1563,8 +1579,7 @@ mod board_play {
         assert_eq!(p.c.game().moves(), ["e4", "e5"]);
         assert_eq!(p.state()["screen"], "opening");
         assert_eq!(p.state()["board"], "connected", "the board stays connected");
-        cmd(&mut p.c, json!({"cmd": "menu"}));
-        cmd(&mut p.c, json!({"cmd": "continueGame"}));
+        continue_saved(&mut p.c);
         p.show(AFTER_NF3, 12);
         assert_eq!(p.c.game().moves(), ["e4", "e5"], "the usual mismatch rules");
         assert!(p.state()["status"]
@@ -1591,7 +1606,7 @@ mod board_play {
     fn stockfish_replying_in_the_menu_is_lit_and_made_on_the_board_after_continue() {
         let mut p = Play::new();
         p.show(AFTER_E4, 3);
-        cmd(&mut p.c, json!({"cmd": "menu"}));
+        cmd(&mut p.c, json!({"cmd": "back"}));
         p.engine_replied();
         assert_eq!(p.last_written(), leds(&["e7", "e5"]));
         cmd(&mut p.c, json!({"cmd": "continueGame"}));
@@ -1610,7 +1625,7 @@ mod board_play {
         cmd(&mut p.c, json!({"cmd": "disconnectBoard"}));
         assert_eq!(p.state()["board"], "disconnected");
         assert_eq!(fs::read_to_string(p.dir.0.join("role")).unwrap(), "gadget");
-        assert_eq!(p.state()["screen"], "menu");
+        assert_eq!(p.state()["screen"], "play");
     }
 
     // Spec scenario "Start does not touch the USB port"
@@ -1635,18 +1650,18 @@ mod board_play {
         let mut s = settings(&dir);
         s.board_wait = Duration::from_millis(50);
         let mut c = Controller::with_opener(s, Box::new(FakeOpener::new()));
-        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        connect_board(&mut c);
         assert_eq!(c.state()["board"], "connecting");
         std::thread::sleep(Duration::from_millis(80));
         c.poll_board();
         let s = c.state();
         assert_eq!(s["board"], "disconnected");
         assert_eq!(s["notice"], texts::BOARD_NOT_FOUND);
-        assert_eq!(s["screen"], "menu");
+        assert_eq!(s["screen"], "play");
         assert_eq!(fs::read_to_string(dir.0.join("role")).unwrap(), "gadget");
         cmd(&mut c, json!({"cmd": "continueGame"}));
         assert_eq!(c.state()["screen"], "offline");
-        cmd(&mut c, json!({"cmd": "menu"}));
+        cmd(&mut c, json!({"cmd": "back"}));
         new_game(&mut c, "black", 1500);
         assert_eq!(c.state()["screen"], "offline");
     }
@@ -1674,7 +1689,7 @@ mod board_play {
             Loaded::Restored { game, .. } if game.moves() == vec!["e4", "e5"]
         ));
         assert_eq!(p.state()["board"], "connected");
-        cmd(&mut p.c, json!({"cmd": "look", "to": "close"}));
+        cmd(&mut p.c, json!({"cmd": "back"}));
         p.show(AFTER_NF3, 12);
         assert_eq!(p.c.game().moves(), ["e4", "e5"], "the move is not played");
         assert_eq!(p.state()["boardWait"], "mismatch");
@@ -1755,6 +1770,95 @@ fn screen(c: &Controller) -> Value {
     c.state()["screen"].clone()
 }
 
+// menu-navigation: the groups sit under Home, so the tests walk back to Home first.
+fn go_home(c: &mut Controller) {
+    for _ in 0..8 {
+        if screen(c) == "menu" {
+            return;
+        }
+        cmd(c, json!({"cmd": "back"}));
+    }
+    assert_eq!(screen(c), "menu", "back did not reach Home");
+}
+
+fn on_play(c: &mut Controller) {
+    if screen(c) != "play" && screen(c) != "offline" {
+        go_home(c);
+        cmd(c, json!({"cmd": "openPlay"}));
+    }
+    assert!(
+        screen(c) == "play" || screen(c) == "offline",
+        "not on Play: {}",
+        screen(c)
+    );
+}
+
+fn connect_board(c: &mut Controller) {
+    on_play(c);
+    cmd(c, json!({"cmd": "connectBoard"}));
+}
+
+/// On the game screen with a fresh game, for tests that set `c.game` by hand afterwards.
+fn in_game(c: &mut Controller) {
+    if screen(c) != "offline" && screen(c) != "game" {
+        new_game(c, "white", 1800);
+    }
+}
+
+/// Continue the saved game from Home: Play, then `continueGame`.
+fn continue_saved(c: &mut Controller) {
+    on_play(c);
+    cmd(c, json!({"cmd": "continueGame"}));
+    assert!(
+        screen(c) == "offline" || screen(c) == "game",
+        "not in the game: {}",
+        screen(c)
+    );
+}
+
+fn open_games(c: &mut Controller) {
+    go_home(c);
+    cmd(c, json!({"cmd": "openGames"}));
+    assert_eq!(screen(c), "games");
+}
+
+fn open_practice(c: &mut Controller) {
+    go_home(c);
+    cmd(c, json!({"cmd": "openPractice"}));
+    assert_eq!(screen(c), "practice");
+}
+
+fn open_setup(c: &mut Controller) {
+    go_home(c);
+    cmd(c, json!({"cmd": "openPlay"}));
+    cmd(c, json!({"cmd": "setup"}));
+    assert_eq!(screen(c), "setup");
+}
+
+fn open_openings(c: &mut Controller) {
+    open_practice(c);
+    cmd(c, json!({"cmd": "openings"}));
+    assert_eq!(screen(c), "openings");
+}
+
+fn open_puzzles(c: &mut Controller) {
+    open_practice(c);
+    cmd(c, json!({"cmd": "puzzles"}));
+    assert_eq!(screen(c), "puzzles");
+}
+
+fn open_export(c: &mut Controller) {
+    // `exportOpen` also lives on the game, viewer and puzzle screens; open it where we are.
+    if !matches!(
+        screen(c).as_str(),
+        Some("games" | "offline" | "review" | "localPuzzle")
+    ) {
+        open_games(c);
+    }
+    cmd(c, json!({"cmd": "exportOpen"}));
+    assert_eq!(screen(c), "export");
+}
+
 fn saved_moves(dir: &Dir) -> Vec<String> {
     match save::load(&dir.0) {
         Loaded::Restored { game, .. } => game.moves().iter().map(|m| m.to_string()).collect(),
@@ -1798,11 +1902,15 @@ fn a_new_game_from_the_menu_opens_the_game_screen() {
 }
 
 #[test]
-fn an_invalid_new_game_changes_nothing_and_stays_on_the_menu() {
+fn an_invalid_new_game_changes_nothing_and_stays_on_home() {
     let dir = Dir::new();
     let mut c = start(&dir);
     let before = c.state();
-    new_game(&mut c, "green", 1800);
+    cmd(
+        &mut c,
+        json!({"cmd": "newGame", "colour": "green", "strength": 1800}),
+    );
+    cmd(&mut c, json!({"cmd": "newGame", "colour": "white"}));
     cmd(
         &mut c,
         json!({"cmd": "newGame", "colour": "white", "strength": 12}),
@@ -1822,8 +1930,8 @@ fn the_menu_and_back_keep_position_moves_turn_and_orientation() {
     wait_until(&mut c, |c| c.game().moves().len() == 2);
     cmd(&mut c, json!({"cmd": "flip"}));
     let mut before = c.state();
-    cmd(&mut c, json!({"cmd": "menu"}));
-    assert_eq!(screen(&c), "menu");
+    cmd(&mut c, json!({"cmd": "back"}));
+    assert_eq!(screen(&c), "play");
     cmd(&mut c, json!({"cmd": "continueGame"}));
     let after = c.state();
     assert_eq!(after["screen"], "offline");
@@ -1840,9 +1948,9 @@ fn stockfish_replies_while_the_menu_is_open_and_the_reply_is_saved() {
     new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     assert_eq!(c.state()["engine"], "thinking");
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     wait_until(&mut c, |c| c.game().moves().len() == 2);
-    assert_eq!(screen(&c), "menu");
+    assert_eq!(screen(&c), "play");
     assert_eq!(saved_moves(&dir), ["e4", "e5"]);
     cmd(&mut c, json!({"cmd": "continueGame"}));
     assert_eq!(c.state()["moves"], json!(["e4", "e5"]));
@@ -1856,7 +1964,7 @@ fn closing_the_app_in_the_menu_leaves_the_save_and_puts_the_port_in_gadget() {
     new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     wait_until(&mut c, |c| c.game().moves().len() == 2);
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     c.shutdown();
     assert_eq!(saved_moves(&dir), ["e4", "e5"]);
     assert_eq!(fs::read_to_string(dir.0.join("role")).unwrap(), "gadget");
@@ -1872,9 +1980,9 @@ fn the_engine_stopping_in_the_menu_shows_on_the_game_screen() {
     let mut c = Controller::new(s);
     new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     wait_until(&mut c, |c| c.state()["engine"] == "stopped");
-    assert_eq!(screen(&c), "menu");
+    assert_eq!(screen(&c), "play");
     cmd(&mut c, json!({"cmd": "continueGame"}));
     let s = c.state();
     assert_eq!(s["status"], texts::ENGINE_STOPPED);
@@ -1891,7 +1999,7 @@ fn a_game_restored_from_the_save_continues_exactly_where_it_stopped() {
         new_game(&mut c, "black", 1500);
         wait_until(&mut c, |c| c.game().moves().len() == 1);
         mv(&mut c, "e7", "e5");
-        cmd(&mut c, json!({"cmd": "menu"}));
+        cmd(&mut c, json!({"cmd": "back"}));
         cmd(&mut c, json!({"cmd": "continueGame"}));
         assert_eq!(saved_moves(&dir), moves(&c));
     }
@@ -2070,6 +2178,7 @@ fn mate_game(user: Color) -> Game {
 fn a_mate_by_the_user_is_archived_with_the_save_in_the_same_step() {
     let dir = Dir::new();
     let mut c = start(&dir);
+    in_game(&mut c);
     c.game = mate_game(Color::White);
     let id = c.game.id().to_string();
     mv(&mut c, "a1", "a8");
@@ -2191,6 +2300,7 @@ fn a_new_game_with_no_move_played_archives_nothing() {
 fn a_new_game_or_rematch_over_a_finished_game_writes_no_second_entry() {
     let dir = Dir::new();
     let mut c = start(&dir);
+    in_game(&mut c);
     c.game = mate_game(Color::White);
     mv(&mut c, "a1", "a8");
     let first = entries(&dir);
@@ -2211,6 +2321,7 @@ fn a_new_game_or_rematch_over_a_finished_game_writes_no_second_entry() {
 fn a_game_taken_back_after_its_end_and_ended_again_has_one_entry() {
     let dir = Dir::new();
     let mut c = start(&dir);
+    in_game(&mut c);
     c.game = mate_game(Color::White);
     let id = c.game.id().to_string();
     mv(&mut c, "a1", "a8");
@@ -2274,6 +2385,7 @@ fn when_the_entry_cannot_be_written_the_game_stays_saved_and_the_notice_says_so(
     let dir = Dir::new();
     let mut c = start(&dir);
     block_archive(&dir);
+    in_game(&mut c);
     c.game = mate_game(Color::White);
     mv(&mut c, "a1", "a8");
     let s = c.state();
@@ -2390,6 +2502,7 @@ fn a_finished_game_that_could_not_be_archived_asks_before_a_rematch() {
     let dir = Dir::new();
     let mut c = start(&dir);
     block_archive(&dir);
+    in_game(&mut c);
     c.game = mate_game(Color::White);
     mv(&mut c, "a1", "a8");
     let id = c.game.id().to_string();
@@ -2565,7 +2678,7 @@ fn stepping_back_five_times_and_returning_leaves_game_and_save_as_they_were() {
         look(&mut c, json!("back"));
     }
     assert_eq!(view(&c)["ply"], 0, "stops at the start");
-    look(&mut c, json!("close"));
+    cmd(&mut c, json!({"cmd": "back"}));
     assert_eq!(view(&c), Value::Null);
     let after = (
         c.game().fen(),
@@ -2673,8 +2786,6 @@ fn the_game_commands_do_nothing_while_looking_but_flip_works() {
         json!({"cmd": "resign"}),
         json!({"cmd": "newGame", "colour": "white", "strength": 1800}),
         json!({"cmd": "confirmNewGame"}),
-        json!({"cmd": "menu"}),
-        json!({"cmd": "continueGame"}),
         json!({"cmd": "restartEngine"}),
         json!({"cmd": "connectBoard"}),
         json!({"cmd": "disconnectBoard"}),
@@ -2824,11 +2935,17 @@ fn scholar(dir: &Dir) -> String {
 }
 
 fn open_list(c: &mut Controller) {
+    open_games(c);
     cmd(c, json!({"cmd": "recent"}));
+    assert_eq!(screen(c), "recent");
 }
 
 fn open_game(c: &mut Controller, id: &str) {
+    if screen(c) != "recent" {
+        open_list(c);
+    }
     cmd(c, json!({"cmd": "openGame", "id": id}));
+    assert_eq!(screen(c), "review");
 }
 
 fn recent_ids(c: &Controller) -> Vec<String> {
@@ -2958,7 +3075,7 @@ fn castling_and_en_passant_positions_are_shown_correctly() {
     );
     assert_eq!(s["moves"][6], "O-O");
     assert_eq!(s["lastMove"], json!({"from": "e1", "to": "g1"}));
-    cmd(&mut c, json!({"cmd": "recent"}));
+    open_list(&mut c);
     open_game(&mut c, &ep);
     let s = c.state();
     assert_eq!(
@@ -3004,15 +3121,15 @@ fn back_to_the_list_shows_the_page_the_game_was_on() {
     assert_eq!(rows[0], ids[2], "the oldest three are on page 2");
     open_game(&mut c, &rows[1]);
     assert_eq!(c.state()["screen"], "review");
-    cmd(&mut c, json!({"cmd": "recent"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     let s = c.state();
     assert_eq!(s["screen"], "recent");
     assert_eq!(s["recent"]["page"], 2);
     assert_eq!(s["view"], Value::Null);
     // `menu` from the viewer goes to the menu, and the list opens at page 1 again.
     open_game(&mut c, &rows[1]);
-    cmd(&mut c, json!({"cmd": "menu"}));
-    assert_eq!(c.state()["screen"], "menu");
+    cmd(&mut c, json!({"cmd": "back"}));
+    assert_eq!(c.state()["screen"], "recent");
     open_list(&mut c);
     assert_eq!(c.state()["recent"]["page"], 1);
 }
@@ -3028,7 +3145,7 @@ fn a_file_damaged_since_the_list_was_made_leaves_the_list_with_a_notice() {
     fs::write(&path, b"{ not json").unwrap();
     open_list(&mut c);
     assert_eq!(c.state()["recentCount"], 2);
-    open_game(&mut c, &bad);
+    cmd(&mut c, json!({"cmd": "openGame", "id": bad}));
     let s = c.state();
     assert_eq!(s["screen"], "recent");
     assert_eq!(s["notice"], texts::GAME_UNREADABLE);
@@ -3039,7 +3156,7 @@ fn a_file_damaged_since_the_list_was_made_leaves_the_list_with_a_notice() {
     cmd(&mut c, json!({"cmd": "state"}));
     assert_eq!(c.state()["notice"], texts::GAME_UNREADABLE);
     open_game(&mut c, &keep);
-    cmd(&mut c, json!({"cmd": "recent"}));
+    open_list(&mut c);
     assert_eq!(c.state()["notice"], "");
 }
 
@@ -3053,7 +3170,7 @@ fn hostile_commands_in_the_list_and_the_viewer_change_nothing() {
     open_game(&mut c, &id);
     look(&mut c, json!("back"));
     cmd(&mut c, json!({"cmd": "recentPage", "page": 1}));
-    assert_eq!(c.state()["screen"], "menu");
+    assert_eq!(c.state()["screen"], "review");
     open_list(&mut c);
     let list = c.state();
     for bad in [
@@ -3124,7 +3241,7 @@ fn the_viewer_starts_no_engine_and_reads_no_board() {
     open_game(&mut c, &id);
     look(&mut c, json!("start"));
     assert!(c.engine.is_none());
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     assert!(c.engine.is_none());
     assert_eq!(c.game().engine(), engine_before);
 }
@@ -3141,7 +3258,7 @@ fn the_viewer_does_not_read_a_move_from_the_board() {
     fs::create_dir_all(&dir.0).unwrap();
     let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
     new_game(&mut c, "white", 1800);
-    cmd(&mut c, json!({"cmd": "connectBoard"}));
+    connect_board(&mut c);
     let report =
         |placement: &str| encode_report(&board_from_placement(placement).unwrap()).to_vec();
     for _ in 0..3 {
@@ -3152,7 +3269,7 @@ fn the_viewer_does_not_read_a_move_from_the_board() {
             .push_back(report("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"));
         c.poll_board();
     }
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     open_list(&mut c);
     open_game(&mut c, &id);
     for _ in 0..30 {
@@ -3217,8 +3334,8 @@ fn an_empty_archive_gives_an_empty_page() {
         s["recent"],
         json!({"count": 0, "page": 1, "pages": 1, "unreadable": false, "rows": []})
     );
-    cmd(&mut c, json!({"cmd": "menu"}));
-    assert_eq!(c.state()["screen"], "menu");
+    cmd(&mut c, json!({"cmd": "back"}));
+    assert_eq!(c.state()["screen"], "games");
 }
 
 // Spec scenario "Directory unreadable"
@@ -3242,7 +3359,7 @@ fn an_unreadable_games_folder_gives_an_empty_list_that_says_so() {
     assert_eq!(s["recentCount"], 0);
     assert_eq!(s["recent"]["unreadable"], true);
     assert_eq!(s["recent"]["rows"], json!([]));
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     new_game(&mut c, "white", 1800);
     assert_eq!(c.state()["screen"], "offline", "games can still be played");
     fs::set_permissions(&games, fs::Permissions::from_mode(0o755)).unwrap();
@@ -3257,7 +3374,7 @@ fn a_game_that_ends_is_in_the_list_without_reading_the_folder_again() {
     mv(&mut c, "e2", "e4");
     cmd(&mut c, json!({"cmd": "resign"}));
     assert_eq!(c.state()["recentCount"], 1);
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     open_list(&mut c);
     assert_eq!(c.state()["recent"]["rows"][0]["title"], "You resigned");
 }
@@ -3269,6 +3386,7 @@ fn a_stale_entry_of_the_same_game_is_replaced_at_the_next_new_game_after_a_resta
     let id;
     {
         let mut c = start(&dir);
+        in_game(&mut c);
         c.game = mate_game(Color::White);
         id = c.game.id().to_string();
         mv(&mut c, "a1", "a8");
@@ -3323,7 +3441,7 @@ fn a_game_resigned_before_its_first_move_shows_the_result_in_the_viewer() {
 // ---- the opening catalogue: opening-library section 2 ----
 
 fn open_catalogue(c: &mut Controller) {
-    cmd(c, json!({"cmd": "openings"}));
+    open_openings(c);
     assert_eq!(screen(c), "openings");
 }
 
@@ -3397,10 +3515,10 @@ fn back_to_the_menu_leaves_the_saved_game_unchanged() {
     new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     wait_until(&mut c, |c| c.game().moves().len() == 2);
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     open_catalogue(&mut c);
-    cmd(&mut c, json!({"cmd": "menu"}));
-    assert_eq!(screen(&c), "menu");
+    cmd(&mut c, json!({"cmd": "back"}));
+    assert_eq!(screen(&c), "practice");
     assert_eq!(saved_moves(&dir), ["e4", "e5"]);
 }
 
@@ -3451,12 +3569,12 @@ fn an_opening_for_black_keeps_its_side_through_detail_and_back() {
     open_row(&mut c, "french-defense");
     let s = c.state();
     assert_eq!(s["opening"]["side"], "black");
-    cmd(&mut c, json!({"cmd": "openings"}));
+    open_openings(&mut c);
     let s = c.state();
     assert_eq!(s["screen"], "openings");
     assert_eq!(s["openingsSide"], "black");
     assert_eq!(s["opening"], Value::Null);
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     open_catalogue(&mut c);
     assert_eq!(
         c.state()["openingsSide"],
@@ -3470,11 +3588,12 @@ fn an_opening_for_black_keeps_its_side_through_detail_and_back() {
 fn bad_catalogue_commands_change_nothing() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    // Outside the list nothing of the catalogue works.
+    // Outside the catalogue nothing of it works.
+    open_catalogue(&mut c);
     open_row(&mut c, "italian-game");
     step_to(&mut c, 1);
     cmd(&mut c, json!({"cmd": "openingsSide", "side": "black"}));
-    assert_eq!(c.state()["screen"], "menu");
+    assert_eq!(c.state()["screen"], "opening");
     assert_eq!(c.state()["openingsSide"], "white");
     open_catalogue(&mut c);
     let before = c.state();
@@ -3518,13 +3637,13 @@ fn stockfish_replies_while_the_catalogue_is_open_and_continue_shows_the_reply() 
     new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     assert_eq!(c.state()["engine"], "thinking");
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     open_catalogue(&mut c);
     open_row(&mut c, "italian-game");
     wait_until(&mut c, |c| c.game().moves().len() == 2);
     assert_eq!(screen(&c), "opening", "the catalogue stays open");
     assert_eq!(saved_moves(&dir), ["e4", "e5"]);
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     cmd(&mut c, json!({"cmd": "continueGame"}));
     assert_eq!(c.state()["moves"], json!(["e4", "e5"]));
     assert_eq!(c.state()["orientation"], "white");
@@ -3538,7 +3657,7 @@ fn closing_the_app_in_the_catalogue_leaves_the_save_and_the_port_in_gadget() {
     new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     wait_until(&mut c, |c| c.game().moves().len() == 2);
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     open_catalogue(&mut c);
     open_row(&mut c, "italian-game");
     let before = files(&dir);
@@ -3597,7 +3716,7 @@ fn choose(c: &mut Controller, difficulty: &str, theme: &str) {
 }
 
 fn open_puzzle(c: &mut Controller, difficulty: &str, theme: &str) {
-    cmd(c, json!({"cmd": "puzzles"}));
+    open_puzzles(c);
     choose(c, difficulty, theme);
     cmd(c, json!({"cmd": "puzzleStart"}));
     assert_eq!(c.state()["screen"], "localPuzzle", "{}", c.state());
@@ -3635,7 +3754,7 @@ fn puzzles_opens_from_the_menu_and_reads_the_file_only_then() {
     assert_eq!(s["screen"], "menu");
     assert_eq!(s["puzzleMenu"]["available"], true);
     assert_eq!(s["puzzleMenu"]["progress"], "Not tried yet");
-    cmd(&mut c, json!({"cmd": "puzzles"}));
+    open_puzzles(&mut c);
     assert!(c.puzzles.is_loaded());
     let s = c.state();
     assert_eq!(s["screen"], "puzzles");
@@ -3650,7 +3769,7 @@ fn puzzles_opens_from_the_menu_and_reads_the_file_only_then() {
 fn choices_are_kept_in_memory_and_start_shows_a_matching_puzzle() {
     let dir = Dir::new();
     let mut c = start_with_puzzles(&dir);
-    cmd(&mut c, json!({"cmd": "puzzles"}));
+    open_puzzles(&mut c);
     choose(&mut c, "hard", "fork");
     assert_eq!(
         c.state()["puzzles"]["countLine"],
@@ -3663,7 +3782,7 @@ fn choices_are_kept_in_memory_and_start_shows_a_matching_puzzle() {
     assert_eq!(s["puzzle"]["themes"], json!([]));
     assert_eq!(s["puzzles"], Value::Null);
     // Back to the choices, which are kept.
-    cmd(&mut c, json!({"cmd": "puzzleBack"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     let s = c.state();
     assert_eq!(s["screen"], "puzzles");
     assert_eq!(s["puzzles"]["difficulty"], "hard");
@@ -3732,7 +3851,7 @@ fn a_saved_game_is_byte_identical_after_solving_puzzles() {
     wait_until(&mut c, |c| c.game().moves().len() == 2);
     let before = files_except_puzzles(&dir.0);
     let role_before = fs::read_to_string(dir.0.join("role")).unwrap();
-    cmd(&mut c, json!({"cmd": "menu"}));
+    go_home(&mut c);
     for (band, theme) in [("easy", "mateIn1"), ("medium", "endgame"), ("hard", "fork")] {
         open_puzzle(&mut c, band, theme);
         let sol = solution_of(&c);
@@ -3740,9 +3859,8 @@ fn a_saved_game_is_byte_identical_after_solving_puzzles() {
             &mut c,
             json!({"cmd": "move", "from": &sol[0][0..2], "to": &sol[0][2..4]}),
         );
-        cmd(&mut c, json!({"cmd": "puzzleBack"}));
     }
-    cmd(&mut c, json!({"cmd": "menu"}));
+    go_home(&mut c);
     let s = c.state();
     assert_eq!(s["screen"], "menu");
     assert_eq!(s["gameInProgress"], true);
@@ -3759,7 +3877,7 @@ fn stockfish_replies_during_a_puzzle_and_the_reply_is_saved() {
     new_game(&mut c, "white", 1800);
     mv(&mut c, "e2", "e4");
     assert_eq!(c.state()["engine"], "thinking");
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     open_puzzle(&mut c, "easy", "pin");
     let fen = c.state()["fen"].clone();
     wait_until(&mut c, |c| c.game().moves().len() == 2);
@@ -3771,8 +3889,8 @@ fn stockfish_replies_during_a_puzzle_and_the_reply_is_saved() {
         save::load(&dir.0),
         Loaded::Restored { game, .. } if game.moves() == vec!["e4", "e5"]
     ));
-    cmd(&mut c, json!({"cmd": "puzzleBack"}));
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     cmd(&mut c, json!({"cmd": "continueGame"}));
     assert_eq!(c.state()["moves"], json!(["e4", "e5"]));
 }
@@ -3783,10 +3901,10 @@ fn back_leaves_a_puzzle_then_the_choices_then_the_menu() {
     let mut c = start_with_puzzles(&dir);
     let before = files_except_puzzles(&dir.0);
     open_puzzle(&mut c, "easy", "any");
-    cmd(&mut c, json!({"cmd": "puzzleBack"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     assert_eq!(c.state()["screen"], "puzzles");
-    cmd(&mut c, json!({"cmd": "menu"}));
-    assert_eq!(c.state()["screen"], "menu");
+    cmd(&mut c, json!({"cmd": "back"}));
+    assert_eq!(c.state()["screen"], "practice");
     assert_eq!(files_except_puzzles(&dir.0), before);
 }
 
@@ -3832,8 +3950,9 @@ fn puzzles_are_not_available_while_a_lichess_game_is_open_and_no_file_is_read() 
     let s = c.state();
     assert_eq!(s["puzzleMenu"]["available"], false);
     assert_eq!(s["puzzleMenu"]["notice"], texts::PUZZLES_NOT_AVAILABLE);
+    open_practice(&mut c);
     cmd(&mut c, json!({"cmd": "puzzles"}));
-    assert_eq!(c.state()["screen"], "menu");
+    assert_eq!(c.state()["screen"], "practice");
     assert!(!c.puzzles.is_loaded());
     assert_eq!(
         c.engine.is_some(),
@@ -3853,13 +3972,13 @@ fn hostile_puzzle_commands_are_ignored() {
         json!({"cmd": "puzzleNext"}),
         json!({"cmd": "puzzleHint"}),
         json!({"cmd": "puzzleRetry"}),
-        json!({"cmd": "puzzleBack"}),
+        json!({"cmd": "back"}),
         json!({"cmd": "puzzleChoose", "difficulty": "hard"}),
     ] {
         cmd(&mut c, command);
         assert_eq!(c.state(), menu);
     }
-    cmd(&mut c, json!({"cmd": "puzzles"}));
+    open_puzzles(&mut c);
     let before = c.state();
     // Unknown source, difficulty 9, a theme that is no theme, a number where a name goes: nothing
     // changes, not even the valid part.
@@ -3899,14 +4018,14 @@ fn hostile_puzzle_commands_are_ignored() {
 fn a_missing_puzzle_file_shows_its_text_and_leaves_the_game_alone() {
     let dir = Dir::new();
     let mut c = start(&dir);
-    cmd(&mut c, json!({"cmd": "puzzles"}));
+    open_puzzles(&mut c);
     let s = c.state();
     assert_eq!(s["screen"], "puzzles");
     assert_eq!(s["puzzles"]["notice"], texts::PUZZLE_FILE_UNREADABLE);
     assert_eq!(s["puzzles"]["canStart"], false);
     cmd(&mut c, json!({"cmd": "puzzleStart"}));
     assert_eq!(c.state()["screen"], "puzzles");
-    cmd(&mut c, json!({"cmd": "menu"}));
+    cmd(&mut c, json!({"cmd": "back"}));
     new_game(&mut c, "white", 1800);
     assert_eq!(c.state()["screen"], "offline");
 }
@@ -3949,15 +4068,15 @@ mod puzzle_board {
             new_game(&mut c, "white", 1800);
             mv(&mut c, "e2", "e4");
             wait_until(&mut c, |c| c.game().moves().len() == 2);
-            cmd(&mut c, json!({"cmd": "menu"}));
-            cmd(&mut c, json!({"cmd": "connectBoard"}));
+            cmd(&mut c, json!({"cmd": "back"}));
+            connect_board(&mut c);
             let mut r = Rig {
                 c,
                 device: state,
                 dir,
             };
             r.show(START_ANY, 1);
-            cmd(&mut r.c, json!({"cmd": "puzzles"}));
+            open_puzzles(&mut r.c);
             choose(&mut r.c, "easy", "pin");
             cmd(&mut r.c, json!({"cmd": "puzzleStart"}));
             assert_eq!(r.c.state()["screen"], "localPuzzle");
@@ -4142,7 +4261,7 @@ mod puzzle_board {
         let mut r = Rig::new();
         r.play(P1);
         let files = saved_files(&r.dir);
-        cmd(&mut r.c, json!({"cmd": "puzzleBack"}));
+        cmd(&mut r.c, json!({"cmd": "back"}));
         let accepted = r.c.recognizer.as_ref().unwrap().accepted().clone();
         assert_eq!(&accepted, r.c.game().position().board());
         assert!(!r.c.recognizer.as_ref().unwrap().is_synced());
@@ -4150,8 +4269,8 @@ mod puzzle_board {
         r.show(P2, 12);
         assert_eq!(r.c.game().moves(), ["e4", "e5"]);
         assert_eq!(saved_files(&r.dir), files);
-        cmd(&mut r.c, json!({"cmd": "menu"}));
-        cmd(&mut r.c, json!({"cmd": "continueGame"}));
+        cmd(&mut r.c, json!({"cmd": "back"}));
+        continue_saved(&mut r.c);
         assert_eq!(r.c.game().moves(), ["e4", "e5"]);
     }
 
@@ -4164,27 +4283,27 @@ mod puzzle_board {
         r.play(P1);
         cmd(&mut r.c, json!({"cmd": "puzzleRetry"}));
         cmd(&mut r.c, json!({"cmd": "puzzleNext"}));
-        cmd(&mut r.c, json!({"cmd": "puzzleBack"}));
-        cmd(&mut r.c, json!({"cmd": "menu"}));
+        cmd(&mut r.c, json!({"cmd": "back"}));
+        cmd(&mut r.c, json!({"cmd": "back"}));
         assert_eq!(fs::read_to_string(r.dir.0.join("role")).unwrap(), role);
         // Without a board the file stays as the start left it.
         let dir = Dir::new();
         let mut c = start_with_puzzles(&dir);
         open_puzzle(&mut c, "easy", "any");
-        cmd(&mut c, json!({"cmd": "puzzleBack"}));
+        cmd(&mut c, json!({"cmd": "back"}));
         assert_eq!(fs::read_to_string(dir.0.join("role")).unwrap(), "gadget");
     }
 
     #[test]
     fn the_games_reply_does_not_disturb_the_puzzle_board() {
         let mut r = Rig::new();
-        cmd(&mut r.c, json!({"cmd": "puzzleBack"}));
-        cmd(&mut r.c, json!({"cmd": "menu"}));
-        cmd(&mut r.c, json!({"cmd": "continueGame"}));
+        cmd(&mut r.c, json!({"cmd": "back"}));
+        cmd(&mut r.c, json!({"cmd": "back"}));
+        continue_saved(&mut r.c);
         cmd(&mut r.c, json!({"cmd": "takeBack"}));
         mv(&mut r.c, "e2", "e4");
-        cmd(&mut r.c, json!({"cmd": "menu"}));
-        cmd(&mut r.c, json!({"cmd": "puzzles"}));
+        cmd(&mut r.c, json!({"cmd": "back"}));
+        open_puzzles(&mut r.c);
         choose(&mut r.c, "easy", "pin");
         cmd(&mut r.c, json!({"cmd": "puzzleStart"}));
         r.show(P0, 6);
@@ -4217,7 +4336,7 @@ mod puzzle_board {
     #[test]
     fn the_games_reply_does_not_reach_the_puzzles_board_while_the_export_is_open() {
         let mut r = Rig::new();
-        cmd(&mut r.c, json!({"cmd": "exportOpen"}));
+        open_export(&mut r.c); // opened from the puzzle, so Back returns to it
         assert_eq!(r.c.state()["screen"], "export");
         let written = r.device.lock().unwrap().written.len();
         let before = r.c.game.position().clone();
@@ -4227,7 +4346,7 @@ mod puzzle_board {
             written,
             "the game's move is not lit on the puzzle's board"
         );
-        cmd(&mut r.c, json!({"cmd": "exportBack"}));
+        cmd(&mut r.c, json!({"cmd": "back"}));
         r.show(P0, 6);
         r.play(P1);
         assert_eq!(r.status(), texts::CORRECT_KEEP_GOING);
@@ -4236,10 +4355,10 @@ mod puzzle_board {
     #[test]
     fn after_the_export_the_board_has_to_match_the_puzzle_before_a_move_is_read() {
         let mut r = Rig::new();
-        cmd(&mut r.c, json!({"cmd": "exportOpen"}));
-        // The pieces are moved while the export is open: not a move of the puzzle.
+        open_export(&mut r.c); // opened from the puzzle, so Back returns to it
+                               // The pieces are moved while the export is open: not a move of the puzzle.
         r.play(WRONG);
-        cmd(&mut r.c, json!({"cmd": "exportBack"}));
+        cmd(&mut r.c, json!({"cmd": "back"}));
         r.play(WRONG);
         assert_eq!(
             r.c.puzzles.progress_counts(),
@@ -4261,6 +4380,13 @@ mod export_screen {
     const AFTER_E4_NF3: &str = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R";
 
     fn open(c: &mut Controller) {
+        // `exportOpen` also lives on the game and viewer screens; open it where we are.
+        if !matches!(
+            screen(c).as_str(),
+            Some("games" | "offline" | "review" | "localPuzzle")
+        ) {
+            open_games(c);
+        }
         cmd(c, json!({"cmd": "exportOpen"}));
     }
 
@@ -4320,7 +4446,7 @@ mod export_screen {
         let mut c = start(&dir);
         assert_eq!(c.state()["exportAvailable"], false);
         open(&mut c);
-        assert_eq!(c.state()["screen"], "menu");
+        assert_eq!(c.state()["screen"], "games");
         c.game = long_game();
         assert_eq!(c.state()["exportAvailable"], true);
     }
@@ -4334,19 +4460,21 @@ mod export_screen {
             c.game = long_game();
             c.changed();
             if from_game_screen {
-                cmd(&mut c, json!({"cmd": "continueGame"}));
+                continue_saved(&mut c);
+            } else {
+                open_games(&mut c);
             }
             let save_before = save_bytes(&dir);
             let mut before = c.state();
             open(&mut c);
             export(&mut c, "gamePgn");
             assert_eq!(c.state()["export"]["ok"], true);
-            cmd(&mut c, json!({"cmd": "exportBack"}));
+            cmd(&mut c, json!({"cmd": "back"}));
             let mut after = c.state();
             // The screen and the export fields are the only differences: the game is the same.
             assert_eq!(
                 after["screen"],
-                if from_game_screen { "offline" } else { "menu" }
+                if from_game_screen { "offline" } else { "games" }
             );
             assert_eq!(after["export"], Value::Null);
             for s in [&mut before, &mut after] {
@@ -4367,7 +4495,7 @@ mod export_screen {
         fs::create_dir_all(&dir.0).unwrap();
         let mut c = Controller::with_opener(settings(&dir), Box::new(opener));
         new_game(&mut c, "white", 1800);
-        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        connect_board(&mut c);
         let show = |c: &mut Controller, placement: &str| {
             let report = encode_report(&board_from_placement(placement).unwrap()).to_vec();
             for _ in 0..3 {
@@ -4387,7 +4515,7 @@ mod export_screen {
         assert_eq!(c.game().moves(), ["e4", "e5"]);
         assert_eq!(c.state()["screen"], "export");
         // Back to the game: the board has to match before a move is read from it.
-        cmd(&mut c, json!({"cmd": "exportBack"}));
+        cmd(&mut c, json!({"cmd": "back"}));
         show(&mut c, AFTER_E4_NF3);
         assert_eq!(c.game().moves(), ["e4", "e5"], "needs to match once first");
         let _ = AFTER_E4;
@@ -4408,10 +4536,9 @@ mod export_screen {
         for screen in [Screen::Seek, Screen::Game] {
             c.screen = screen;
             for kind in ["gamePdf", "gamePgn", "positionPdf", "puzzlePdf"] {
-                cmd(&mut c, json!({"cmd": "exportOpen"}));
                 export(&mut c, kind);
+                assert_eq!(c.state()["export"], Value::Null, "{kind} on {screen:?}");
             }
-            cmd(&mut c, json!({"cmd": "exportBack"}));
             assert!(c.screen == screen);
             assert_eq!(c.state()["exportAvailable"], false);
         }
@@ -4433,7 +4560,7 @@ mod export_screen {
         .expect("a marker");
         assert_eq!(c.state()["exportAvailable"], false);
         open(&mut c);
-        assert_eq!(c.state()["screen"], "menu");
+        assert_eq!(c.state()["screen"], "games");
         // Even on the screen, the commands are refused once a Lichess game opens.
         c.release_lock();
         open(&mut c);
@@ -4582,8 +4709,8 @@ mod export_screen {
         assert_eq!(s["export"]["ok"], false);
         assert_eq!(fs::read(dir.0.join("export")).unwrap(), b"in the way");
         assert_eq!(c.game().moves().len(), 26);
-        cmd(&mut c, json!({"cmd": "exportBack"}));
-        assert_eq!(c.state()["screen"], "menu");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(c.state()["screen"], "games");
     }
 
     fn pgn_of(c: &mut Controller) -> String {
@@ -4601,10 +4728,11 @@ mod export_screen {
             c.game.resign().unwrap();
             c.changed();
             let id = c.game.id().to_string();
+            continue_saved(&mut c);
             open(&mut c);
             let live = pgn_of(&mut c);
-            cmd(&mut c, json!({"cmd": "exportBack"}));
-            cmd(&mut c, json!({"cmd": "recent"}));
+            cmd(&mut c, json!({"cmd": "back"}));
+            open_list(&mut c);
             cmd(&mut c, json!({"cmd": "openGame", "id": id}));
             open(&mut c);
             assert_eq!(c.state()["export"]["subject"], "archive");
@@ -4628,6 +4756,8 @@ mod export_screen {
         let mut c = start(&dir);
         let moves = ["e2e4".to_string(), "e7e5".to_string()];
         c.game = Game::from_uci_moves(Color::Black, 1800, Color::Black, &moves).unwrap();
+        c.changed();
+        continue_saved(&mut c);
         open(&mut c);
         for kind in ["gamePdf", "positionPdf"] {
             export(&mut c, kind);
@@ -4656,7 +4786,7 @@ mod export_screen {
         new_game(&mut c, "white", 1800);
         mv(&mut c, "e2", "e4");
         wait_until(&mut c, |c| c.game().moves().len() == 2);
-        cmd(&mut c, json!({"cmd": "connectBoard"}));
+        connect_board(&mut c);
         let show = |c: &mut Controller, placement: &str| {
             let report = encode_report(&board_from_placement(placement).unwrap()).to_vec();
             for _ in 0..6 {
@@ -4668,7 +4798,7 @@ mod export_screen {
         show(&mut c, NOW);
         open(&mut c);
         show(&mut c, AFTER_E4_NF3);
-        cmd(&mut c, json!({"cmd": "exportBack"}));
+        cmd(&mut c, json!({"cmd": "back"}));
         show(&mut c, AFTER_E4_NF3);
         assert_eq!(c.game().moves(), ["e4", "e5"], "not a move yet");
         show(&mut c, NOW);
@@ -4681,6 +4811,7 @@ mod export_screen {
     fn a_finished_game_is_dated_by_its_end() {
         let dir = Dir::new();
         let mut c = start(&dir);
+        in_game(&mut c);
         c.game = mate_game(Color::White);
         mv(&mut c, "a1", "a8");
         let id = c.game.id().to_string();
@@ -4697,9 +4828,9 @@ mod export_screen {
     fn a_game_that_ended_is_exported_with_its_result() {
         let dir = Dir::new();
         let mut c = start(&dir);
+        in_game(&mut c);
         c.game = mate_game(Color::White);
         mv(&mut c, "a1", "a8");
-        cmd(&mut c, json!({"cmd": "continueGame"}));
         open(&mut c);
         export(&mut c, "gamePgn");
         let path = c.state()["export"]["path"].as_str().unwrap().to_string();
@@ -4715,13 +4846,13 @@ mod export_screen {
     fn back_from_the_game_over_panel_returns_to_the_game_screen() {
         let dir = Dir::new();
         let mut c = start(&dir);
+        in_game(&mut c);
         c.game = mate_game(Color::White);
         mv(&mut c, "a1", "a8");
-        cmd(&mut c, json!({"cmd": "continueGame"}));
         assert_eq!(c.state()["gameOver"], true);
         open(&mut c);
         assert_eq!(c.state()["screen"], "export");
-        cmd(&mut c, json!({"cmd": "exportBack"}));
+        cmd(&mut c, json!({"cmd": "back"}));
         let s = c.state();
         assert_eq!(
             (s["screen"].as_str(), s["gameOver"].as_bool()),
@@ -4736,7 +4867,6 @@ mod export_screen {
         c.game = long_game();
         open(&mut c);
         for command in [
-            json!({"cmd": "menu"}),
             json!({"cmd": "newGame", "colour": "white", "strength": 1800}),
             json!({"cmd": "resign"}),
             json!({"cmd": "move", "from": "e2", "to": "e4"}),
@@ -4751,7 +4881,7 @@ mod export_screen {
         assert_eq!(c.game().moves().len(), 26);
         assert!(files_in(&dir).is_empty());
         // And the export commands do nothing off the screen.
-        cmd(&mut c, json!({"cmd": "exportBack"}));
+        cmd(&mut c, json!({"cmd": "back"}));
         export(&mut c, "gamePdf");
         assert!(files_in(&dir).is_empty());
     }
@@ -4849,7 +4979,7 @@ mod export_plugins {
         over.resign().unwrap();
         save::save(&dir.0, &over).unwrap();
         let mut c = start(dir);
-        cmd(&mut c, json!({"cmd": "recent"}));
+        open_list(&mut c);
         cmd(&mut c, json!({"cmd": "openGame", "id": entry.id}));
         assert_eq!(c.state()["screen"], "review", "{}", c.state());
         c
@@ -4886,7 +5016,7 @@ mod export_plugins {
         cmd(&mut c, json!({"cmd": "look", "to": 3}));
         let before = c.state();
         assert_eq!(before["exportAvailable"], true);
-        cmd(&mut c, json!({"cmd": "exportOpen"}));
+        open_export(&mut c);
         let s = c.state();
         assert_eq!(s["screen"], "export");
         assert_eq!(s["export"]["subject"], "archive");
@@ -4917,7 +5047,7 @@ mod export_plugins {
         assert!(pgn.contains("[Result \"*\"]"));
         assert!(pgn.contains("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"), "{pgn}");
         // Back: the viewer is where it was, the archive and the saved game are untouched.
-        cmd(&mut c, json!({"cmd": "exportBack"}));
+        cmd(&mut c, json!({"cmd": "back"}));
         let mut after = c.state();
         let mut before = before;
         for s in [&mut before, &mut after] {
@@ -4934,7 +5064,7 @@ mod export_plugins {
         let entry = archived(&dir);
         analysis_for(&dir, &entry);
         let mut c = viewer(&dir, &entry);
-        cmd(&mut c, json!({"cmd": "exportOpen"}));
+        open_export(&mut c);
         cmd(&mut c, json!({"cmd": "export", "kind": "gamePdf"}));
         let path = PathBuf::from(c.state()["export"]["path"].as_str().unwrap());
         let texts = page_strings(&path);
@@ -4965,7 +5095,7 @@ mod export_plugins {
         let dir = Dir::new();
         let entry = archived(&dir);
         let mut c = viewer(&dir, &entry);
-        cmd(&mut c, json!({"cmd": "exportOpen"}));
+        open_export(&mut c);
         cmd(&mut c, json!({"cmd": "export", "kind": "gamePdf"}));
         let path = PathBuf::from(c.state()["export"]["path"].as_str().unwrap());
         let pages = page_strings(&path);
@@ -4982,8 +5112,8 @@ mod export_plugins {
         let mut c = start(&dir);
         new_game(&mut c, "white", 1800);
         mv(&mut c, "e2", "e4");
-        cmd(&mut c, json!({"cmd": "menu"}));
-        cmd(&mut c, json!({"cmd": "exportOpen"}));
+        cmd(&mut c, json!({"cmd": "back"}));
+        open_export(&mut c);
         cmd(&mut c, json!({"cmd": "export", "kind": "puzzlePdf"}));
         assert!(export_files(&dir).is_empty());
         cmd(&mut c, json!({"cmd": "export", "kind": "gamePdf"}));
@@ -5016,7 +5146,7 @@ mod export_plugins {
         open_puzzle(&mut c, "easy", "pin");
         let before = c.state();
         assert_eq!(before["exportAvailable"], true);
-        cmd(&mut c, json!({"cmd": "exportOpen"}));
+        open_export(&mut c);
         let s = c.state();
         assert_eq!(s["screen"], "export");
         assert_eq!(s["export"]["subject"], "puzzle");
@@ -5046,7 +5176,7 @@ mod export_plugins {
         assert!(texts[1].contains(&solution.join(" ")), "{texts:?}");
         assert!(!texts[0].iter().any(|t| t.contains(&solution[0])));
         // Back: the same puzzle is on the screen.
-        cmd(&mut c, json!({"cmd": "exportBack"}));
+        cmd(&mut c, json!({"cmd": "back"}));
         let after = c.state();
         assert_eq!(after["screen"], "localPuzzle");
         assert_eq!(after["fen"], before["fen"]);
@@ -5115,12 +5245,13 @@ fn a_seek_screen_whose_marker_write_fails_after_the_rename_leaves_no_marker_file
     )
     .unwrap();
     let mut c = Controller::new(s);
+    open_setup(&mut c);
     cmd(&mut c, json!({"cmd": "lichess"}));
-    assert_eq!(c.state()["screen"], "lichessMenu");
+    assert_eq!(c.state()["screen"], "setup");
     crate::store::tests::FAIL_AFTER_RENAME.with(|f| f.set(true));
     cmd(&mut c, json!({"cmd": "play"}));
     crate::store::tests::FAIL_AFTER_RENAME.with(|f| f.set(false));
-    assert_eq!(c.state()["screen"], "lichessMenu");
+    assert_eq!(c.state()["screen"], "setup");
     assert!(!c.lichess_mode());
     assert!(
         !dir.0.join(crate::lichess::marker::FILE).exists(),
@@ -5197,6 +5328,7 @@ fn the_players_show_a_capture_and_the_lead() {
 fn the_players_lose_the_capture_with_take_back() {
     let dir = Dir::new();
     let mut c = game_with(&dir, Color::White, 1800, &["e4", "d5", "exd5", "Qxd5"]);
+    continue_saved(&mut c);
     assert_eq!(players(&c)["black"]["captured"], "P");
     cmd(&mut c, json!({"cmd": "takeBack"}));
     let p = players(&c);
@@ -5245,9 +5377,725 @@ fn looking_at_an_earlier_move_of_the_running_game_shows_the_pieces_taken_up_to_i
     let dir = Dir::new();
     let mut c = game_with(&dir, Color::White, 1800, &["e4", "d5", "exd5", "Qxd5"]);
     assert_eq!(players(&c)["black"]["captured"], "P");
-    cmd(&mut c, json!({"cmd": "continueGame"}));
+    continue_saved(&mut c);
     cmd(&mut c, json!({"cmd": "look", "to": "back"}));
     assert_eq!(c.state()["view"]["ply"], 3);
     assert_eq!(players(&c)["white"]["captured"], "p");
     assert_eq!(players(&c)["black"]["captured"], "");
+}
+
+// ---- menu-navigation, tasks 2.1–2.6: the tree, `back`, origins, Lichess, the save ----
+
+mod menu_navigation {
+    use super::*;
+    use crate::lichess::client::Reply;
+    use crate::lichess::net::NetEvent;
+
+    fn save_token(dir: &Dir) {
+        crate::lichess::token::save(
+            &dir.0,
+            &crate::lichess::client::Token::new("lip_abcdefghijklmnop").unwrap(),
+            4_000_000_000,
+        )
+        .unwrap();
+    }
+
+    /// Sign in with a stored name: answer the one name request by hand.
+    fn sign_in_with_name(dir: &Dir) -> Controller {
+        save_token(dir);
+        let mut c = start(dir);
+        let net = crate::lichess::net::Net::new(
+            "http://127.0.0.1:1",
+            crate::lichess::LichessTimings::default(),
+        )
+        .unwrap();
+        let token = c.flow.token().unwrap().clone();
+        c.flow.ask_name(&net, token);
+        let id = c.flow.name_request_id();
+        c.flow.on_event(
+            &net,
+            NetEvent::Response {
+                id,
+                result: Ok(Reply {
+                    status: 200,
+                    retry_after_secs: None,
+                    body: br#"{"username":"Alice"}"#.to_vec(),
+                }),
+            },
+        );
+        assert_eq!(c.flow.name(), Some("Alice"));
+        c
+    }
+
+    // ---- 2.1 ----
+
+    #[test]
+    fn group_screens_are_opened_from_home() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        assert_eq!(screen(&c), "menu");
+        cmd(&mut c, json!({"cmd": "openPlay"}));
+        assert_eq!(screen(&c), "play");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "menu");
+        cmd(&mut c, json!({"cmd": "openPractice"}));
+        assert_eq!(screen(&c), "practice");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "menu");
+        cmd(&mut c, json!({"cmd": "openGames"}));
+        assert_eq!(screen(&c), "games");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "menu");
+    }
+
+    #[test]
+    fn the_commands_of_each_group_work_only_there() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        // On Home only the open commands work.
+        let home = c.state();
+        for command in [
+            json!({"cmd": "continueGame"}),
+            json!({"cmd": "setup"}),
+            json!({"cmd": "recent"}),
+            json!({"cmd": "puzzles"}),
+            json!({"cmd": "openings"}),
+            json!({"cmd": "exportOpen"}),
+            json!({"cmd": "newGame", "colour": "white", "strength": 1800}),
+        ] {
+            cmd(&mut c, command.clone());
+            assert_eq!(c.state(), home, "{command} on Home");
+        }
+        // On Play: its own commands only.
+        cmd(&mut c, json!({"cmd": "openPlay"}));
+        let play = c.state();
+        for command in [
+            json!({"cmd": "openPractice"}),
+            json!({"cmd": "openGames"}),
+            json!({"cmd": "recent"}),
+            json!({"cmd": "puzzles"}),
+            json!({"cmd": "newGame", "colour": "white", "strength": 1800}),
+        ] {
+            cmd(&mut c, command.clone());
+            assert_eq!(screen(&c), "play", "{command} on Play");
+        }
+        cmd(&mut c, json!({"cmd": "setup"}));
+        assert_eq!(screen(&c), "setup");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "play");
+        cmd(&mut c, json!({"cmd": "back"}));
+        // On Practice: puzzles and openings work, the game's commands do not.
+        cmd(&mut c, json!({"cmd": "openPractice"}));
+        let before = c.state();
+        for command in [
+            json!({"cmd": "recent"}),
+            json!({"cmd": "continueGame"}),
+            json!({"cmd": "newGame", "colour": "white", "strength": 1800}),
+        ] {
+            cmd(&mut c, command.clone());
+            assert_eq!(c.state(), before, "{command} on Practice");
+        }
+        cmd(&mut c, json!({"cmd": "openings"}));
+        assert_eq!(screen(&c), "openings");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "practice");
+        // On Games: recent and exportOpen work, the others do not.
+        cmd(&mut c, json!({"cmd": "back"}));
+        cmd(&mut c, json!({"cmd": "openGames"}));
+        let before = c.state();
+        for command in [
+            json!({"cmd": "puzzles"}),
+            json!({"cmd": "openings"}),
+            json!({"cmd": "continueGame"}),
+        ] {
+            cmd(&mut c, command.clone());
+            assert_eq!(c.state(), before, "{command} on Games");
+        }
+        cmd(&mut c, json!({"cmd": "recent"}));
+        assert_eq!(screen(&c), "recent");
+        assert_eq!(play["screen"], "play");
+    }
+
+    #[test]
+    fn choosing_lichess_sends_nothing() {
+        // Signed out: no token, no network handle is even made.
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        open_setup(&mut c);
+        cmd(&mut c, json!({"cmd": "lichess"}));
+        assert_eq!(screen(&c), "setup");
+        assert!(c.net.is_none(), "no network handle while signed out");
+        assert_eq!(c.state()["lichess"]["account"], "out");
+        // Signed in with a stored name: the name is known, so choosing Lichess sends nothing.
+        let dir = Dir::new();
+        let mut c = sign_in_with_name(&dir);
+        open_setup(&mut c);
+        cmd(&mut c, json!({"cmd": "lichess"}));
+        assert_eq!(screen(&c), "setup");
+        assert!(c.net.is_none(), "no request while the name is stored");
+        assert_eq!(c.state()["lichess"]["account"], "in");
+        assert_eq!(c.state()["lichess"]["name"], "Alice");
+    }
+
+    #[test]
+    fn sign_out_on_new_game_keeps_the_saved_game() {
+        let dir = Dir::new();
+        save_token(&dir);
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 1800);
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+        let before = save_bytes(&dir);
+        go_home(&mut c);
+        open_setup(&mut c);
+        cmd(&mut c, json!({"cmd": "signOut"}));
+        assert_eq!(c.state()["lichess"]["account"], "out");
+        assert_eq!(screen(&c), "setup");
+        assert_eq!(save_bytes(&dir), before, "the saved game is untouched");
+        assert_eq!(moves(&c), ["e4", "e5"]);
+    }
+
+    #[test]
+    fn sign_out_is_refused_while_a_seek_is_open() {
+        let dir = Dir::new();
+        save_token(&dir);
+        let mut c = start(&dir);
+        c.begin_lock(crate::lichess::marker::Marker::seeking(
+            10,
+            5,
+            false,
+            1_800_000_000,
+        ))
+        .unwrap();
+        c.screen = Screen::Seek;
+        c.seek.enter();
+        c.seek.adopted();
+        let before = c.state();
+        cmd(&mut c, json!({"cmd": "signOut"}));
+        assert_eq!(c.state(), before, "signOut is not for the seek screen");
+        assert!(c.flow.is_signed_in());
+        assert!(c.lock.is_some(), "the seek keeps its lock");
+    }
+
+    // ---- 2.2 ----
+
+    /// The parent of every screen, as the `back` field says it: set the screen, go back, compare.
+    #[test]
+    fn back_leads_to_the_parent() {
+        let parents: [(Screen, &str); 16] = [
+            (Screen::Play, "menu"),
+            (Screen::Setup, "play"),
+            (Screen::Practice, "menu"),
+            (Screen::Games, "menu"),
+            (Screen::Offline, "play"),
+            (Screen::Recent, "games"),
+            (Screen::Review, "recent"),
+            (Screen::Marks, "review"),
+            (Screen::Openings, "practice"),
+            (Screen::Opening, "openings"),
+            (Screen::Puzzles, "practice"),
+            (Screen::LocalPuzzle, "puzzles"),
+            (Screen::SignIn, "setup"),
+            (Screen::Seek, "setup"),
+            (Screen::Export, "games"),
+            (Screen::Game, "setup"),
+        ];
+        assert_eq!(Screen::ALL.len(), 17);
+        for (scr, parent) in parents {
+            let dir = Dir::new();
+            let mut c = start(&dir);
+            c.screen = scr;
+            if scr == Screen::Game {
+                // A game that is over may be left; a running one is 2.5.
+                c.play_begin("0123456789abcdef", None);
+                c.play_released("Game over");
+            }
+            cmd(&mut c, json!({"cmd": "back"}));
+            assert_eq!(screen(&c), parent, "back from {scr:?}");
+        }
+    }
+
+    #[test]
+    fn every_screen_reaches_home_in_six_steps() {
+        for scr in Screen::ALL {
+            let dir = Dir::new();
+            let mut c = start(&dir);
+            c.screen = scr;
+            if scr == Screen::Game {
+                c.play_begin("0123456789abcdef", None);
+                c.play_released("Game over");
+            }
+            let mut steps = 0;
+            while screen(&c) != "menu" && steps < 6 {
+                cmd(&mut c, json!({"cmd": "back"}));
+                steps += 1;
+            }
+            assert_eq!(screen(&c), "menu", "{scr:?} reaches Home in {steps} steps");
+        }
+    }
+
+    #[test]
+    fn back_state_is_none_only_on_home() {
+        for scr in Screen::ALL {
+            let dir = Dir::new();
+            let mut c = start(&dir);
+            c.screen = scr;
+            let back = c.state()["back"].as_str().unwrap().to_string();
+            if scr == Screen::Menu {
+                assert_eq!(back, "none", "{scr:?}");
+            } else {
+                assert_eq!(back, "active", "{scr:?}");
+            }
+        }
+    }
+
+    // ---- 2.3 ----
+
+    #[test]
+    fn back_from_play_returns_home() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        cmd(&mut c, json!({"cmd": "openPlay"}));
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "menu");
+    }
+
+    #[test]
+    fn back_from_new_game_returns_to_play() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        open_setup(&mut c);
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "play");
+    }
+
+    #[test]
+    fn back_from_practice_returns_home() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        open_practice(&mut c);
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "menu");
+    }
+
+    #[test]
+    fn back_from_games_returns_home() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        open_games(&mut c);
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "menu");
+    }
+
+    #[test]
+    fn back_from_the_game_screen_returns_to_play_and_saves() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 1800);
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "play");
+        assert_eq!(saved_moves(&dir), ["e4", "e5"]);
+    }
+
+    #[test]
+    fn back_from_recent_returns_to_games() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        open_list(&mut c);
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "games");
+    }
+
+    #[test]
+    fn back_from_the_viewer_returns_to_recent() {
+        let dir = Dir::new();
+        let id = scholar(&dir);
+        let mut c = start(&dir);
+        open_game(&mut c, &id);
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "recent");
+    }
+
+    #[test]
+    fn back_from_the_openings_returns_to_practice() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        open_openings(&mut c);
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "practice");
+    }
+
+    #[test]
+    fn back_from_an_opening_returns_to_the_list() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        open_catalogue(&mut c);
+        open_row(&mut c, "italian-game");
+        assert_eq!(screen(&c), "opening");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "openings");
+    }
+
+    #[test]
+    fn back_from_the_puzzles_returns_to_practice() {
+        let dir = Dir::new();
+        let mut c = start_with_puzzles(&dir);
+        open_puzzles(&mut c);
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "practice");
+    }
+
+    #[test]
+    fn back_from_a_puzzle_returns_to_the_list() {
+        let dir = Dir::new();
+        let mut c = start_with_puzzles(&dir);
+        open_puzzle(&mut c, "easy", "any");
+        assert_eq!(screen(&c), "localPuzzle");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "puzzles");
+    }
+
+    #[test]
+    fn back_from_sign_in_returns_to_new_game() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        open_setup(&mut c);
+        cmd(&mut c, json!({"cmd": "signIn"}));
+        assert_eq!(screen(&c), "signIn");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "setup");
+    }
+
+    #[test]
+    fn back_from_the_seek_choices_returns_to_new_game() {
+        let dir = Dir::new();
+        save_token(&dir);
+        let mut c = start(&dir);
+        open_setup(&mut c);
+        cmd(&mut c, json!({"cmd": "lichess"}));
+        c.screen = Screen::Seek;
+        c.seek.enter();
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "setup");
+    }
+
+    #[test]
+    fn back_from_the_export_returns_to_games() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 1800);
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+        go_home(&mut c);
+        cmd(&mut c, json!({"cmd": "openGames"}));
+        cmd(&mut c, json!({"cmd": "exportOpen"}));
+        assert_eq!(screen(&c), "export");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "games");
+    }
+
+    #[test]
+    fn an_old_command_is_ignored_without_a_panic() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 1800);
+        let before = c.state();
+        for command in [
+            json!({"cmd": "menu"}),
+            json!({"cmd": "lichessBack"}),
+            json!({"cmd": "seekBack"}),
+            json!({"cmd": "signInCancel"}),
+            json!({"cmd": "exportBack"}),
+            json!({"cmd": "puzzleBack"}),
+            json!({"cmd": "marksClose"}),
+            json!({"cmd": "done"}),
+            json!({"cmd": "look", "to": "close"}),
+        ] {
+            cmd(&mut c, command.clone());
+            assert_eq!(c.state(), before, "{command}");
+        }
+    }
+
+    #[test]
+    fn hostile_back_commands_change_nothing() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        // On Home, `back` does nothing — twice, and with junk around it.
+        let home = c.state();
+        for command in [
+            json!({"cmd": "back"}),
+            json!({"cmd": "back", "extra": 1}),
+            json!("back"),
+            json!({"cmd": 7}),
+        ] {
+            cmd(&mut c, command.clone());
+            assert_eq!(c.state(), home, "{command}");
+        }
+        // Away from Home a wrong-typed `cmd` is ignored as well.
+        cmd(&mut c, json!({"cmd": "openPlay"}));
+        let before = c.state();
+        cmd(&mut c, json!({"cmd": null}));
+        cmd(&mut c, json!({"cmd": ["back"]}));
+        cmd(&mut c, json!({"cmd": {"back": true}}));
+        assert_eq!(c.state(), before);
+    }
+
+    // ---- 2.4 ----
+
+    #[test]
+    fn back_from_the_export_returns_to_where_it_was_opened() {
+        // Games, the game screen, the viewer and the puzzle.
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 1800);
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+        go_home(&mut c);
+        cmd(&mut c, json!({"cmd": "openGames"}));
+        cmd(&mut c, json!({"cmd": "exportOpen"}));
+        assert_eq!(screen(&c), "export");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "games");
+
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 1800);
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+        cmd(&mut c, json!({"cmd": "exportOpen"}));
+        assert_eq!(screen(&c), "export");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "offline");
+
+        let dir = Dir::new();
+        let id = scholar(&dir);
+        let mut c = start(&dir);
+        open_game(&mut c, &id);
+        cmd(&mut c, json!({"cmd": "exportOpen"}));
+        assert_eq!(screen(&c), "export");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "review");
+
+        let dir = Dir::new();
+        let mut c = start_with_puzzles(&dir);
+        open_puzzle(&mut c, "easy", "any");
+        cmd(&mut c, json!({"cmd": "exportOpen"}));
+        assert_eq!(screen(&c), "export");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "localPuzzle");
+    }
+
+    #[test]
+    fn back_from_sign_in_returns_to_its_origin() {
+        // From New game.
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        open_setup(&mut c);
+        cmd(&mut c, json!({"cmd": "signIn"}));
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "setup");
+        // From the seek screen.
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        c.sign_in_from_seek = true;
+        c.screen = Screen::SignIn;
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "seek");
+        // From a game.
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        c.sign_in_from_game = true;
+        c.begin_lock(crate::lichess::marker::Marker::game(
+            "0123456789abcdef",
+            10,
+            5,
+            false,
+            1_800_000_000,
+        ))
+        .unwrap();
+        c.screen = Screen::SignIn;
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "game");
+    }
+
+    // ---- 2.5 ----
+
+    fn running_lichess_game(dir: &Dir) -> Controller {
+        // A finished save, so the start runs no engine of its own; the marker is on disk before
+        // the start, so no engine is started for the Lichess game either.
+        let mut over = Game::new(Color::White, 1800);
+        over.resign().unwrap();
+        save::save(&dir.0, &over).unwrap();
+        let marker =
+            crate::lichess::marker::Marker::game("0123456789abcdef", 10, 5, false, 1_800_000_000);
+        crate::lichess::marker::save(&dir.0, &marker).unwrap();
+        let mut c = start(dir);
+        c.screen = Screen::Game;
+        c.play_begin("0123456789abcdef", None);
+        c.begin_lock(marker).unwrap();
+        c
+    }
+
+    #[test]
+    fn back_is_ignored_in_a_running_game() {
+        let dir = Dir::new();
+        let mut c = running_lichess_game(&dir);
+        assert_eq!(c.state()["back"], "inactive");
+        let before = c.state();
+        for _ in 0..3 {
+            cmd(&mut c, json!({"cmd": "back"}));
+        }
+        assert_eq!(c.state(), before, "nothing is sent or changed");
+        assert_eq!(screen(&c), "game");
+        assert!(c.lock.is_some());
+    }
+
+    #[test]
+    fn back_is_ignored_while_a_seek_request_is_open() {
+        let dir = Dir::new();
+        save_token(&dir);
+        let mut c = start(&dir);
+        c.begin_lock(crate::lichess::marker::Marker::seeking(
+            10,
+            5,
+            false,
+            1_800_000_000,
+        ))
+        .unwrap();
+        c.screen = Screen::Seek;
+        c.seek.resumed();
+        assert_eq!(c.state()["back"], "inactive");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "seek");
+        assert!(c.lock.is_some());
+    }
+
+    #[test]
+    fn back_after_the_end_leaves_and_drops_the_lock() {
+        let dir = Dir::new();
+        let mut c = running_lichess_game(&dir);
+        c.play_released("Game over");
+        assert_eq!(c.state()["back"], "active");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "setup");
+        assert!(c.lock.is_none(), "the lock is dropped");
+        assert!(!c.play_active());
+    }
+
+    #[test]
+    fn engine_stays_off_until_play_is_left() {
+        let dir = Dir::new();
+        let mut c = running_lichess_game(&dir);
+        assert!(!c.engine_running(), "no local engine in a Lichess game");
+        c.play_released("Game over");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "setup");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "play");
+    }
+
+    // ---- 2.6 ----
+
+    #[test]
+    fn back_from_the_game_keeps_the_save_byte_identical() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 1800);
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+        let before = save_bytes(&dir);
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "play");
+        assert_eq!(
+            save_bytes(&dir),
+            before,
+            "Back does not write the save again"
+        );
+    }
+
+    #[test]
+    fn back_keeps_a_connected_board() {
+        let dir = Dir::new();
+        fs::create_dir_all(&dir.0).unwrap();
+        fs::write(dir.0.join("role"), "host").unwrap();
+        let mut c = Controller::with_opener(
+            settings(&dir),
+            Box::new(crate::board::device::FakeOpener::new()),
+        );
+        new_game(&mut c, "white", 1800);
+        connect_board(&mut c);
+        assert_eq!(c.state()["board"], "connecting");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "play");
+        assert_eq!(
+            c.state()["board"],
+            "connecting",
+            "the board is not touched by Back"
+        );
+        assert_eq!(fs::read_to_string(dir.0.join("role")).unwrap(), "host");
+        cmd(&mut c, json!({"cmd": "continueGame"}));
+        assert_eq!(screen(&c), "offline");
+        assert_eq!(
+            c.state()["board"],
+            "connecting",
+            "still connected in the game"
+        );
+    }
+
+    #[test]
+    fn back_with_the_engine_busy_plays_the_reply() {
+        let dir = Dir::new();
+        let mut c = start(&dir);
+        new_game(&mut c, "white", 1800);
+        mv(&mut c, "e2", "e4");
+        assert_eq!(c.state()["engine"], "thinking");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "play");
+        wait_until(&mut c, |c| c.game().moves().len() == 2);
+        assert_eq!(
+            saved_moves(&dir),
+            ["e4", "e5"],
+            "the reply is played and saved"
+        );
+        continue_saved(&mut c);
+        assert_eq!(moves(&c), ["e4", "e5"]);
+    }
+
+    #[test]
+    fn back_after_a_failed_save_keeps_the_game() {
+        let dir = Dir::new();
+        fs::create_dir_all(&dir.0).unwrap();
+        let blocker = dir.0.join("file");
+        fs::write(&blocker, b"x").unwrap();
+        let mut s = settings(&dir);
+        s.data_dir = blocker.join("data");
+        let mut c = Controller::new(s);
+        new_game(&mut c, "white", 1800);
+        mv(&mut c, "e2", "e4");
+        assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
+        assert!(c.dirty, "the unsaved game is still due to be written");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "play");
+        assert!(c.dirty, "Back does not clear the pending save");
+        assert_eq!(c.game().moves(), ["e4"], "the game is kept in memory");
+        assert_eq!(c.state()["gameInProgress"], true);
+        assert_eq!(c.state()["notice"], texts::SAVE_FAILED);
+    }
+
+    #[test]
+    fn back_after_an_engine_crash() {
+        let dir = Dir::new();
+        let mut s = settings(&dir);
+        s.engine_args = vec![OsString::from("/nonexistent/engine.sh")];
+        let mut c = Controller::new(s);
+        new_game(&mut c, "white", 1800);
+        mv(&mut c, "e2", "e4");
+        wait_until(&mut c, |c| c.state()["engine"] == "stopped");
+        cmd(&mut c, json!({"cmd": "back"}));
+        assert_eq!(screen(&c), "play");
+        assert_eq!(c.game().moves(), ["e4"], "the move is not lost");
+        assert_eq!(c.state()["status"], texts::ENGINE_STOPPED);
+    }
 }

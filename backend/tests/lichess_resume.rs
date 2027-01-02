@@ -272,6 +272,8 @@ fn the_app_is_closed_mid_game_and_started_again() {
     rig.fake.on("POST", SEEK, Reply::lines(&[""]).hold_open());
     rig.game_stream(running_full());
     let mut first = rig.start();
+    send(&mut first, json!({"cmd":"openPlay"}));
+    send(&mut first, json!({"cmd":"setup"}));
     send(&mut first, json!({"cmd":"lichess"}));
     send(&mut first, json!({"cmd":"play"}));
     send(
@@ -431,8 +433,8 @@ fn the_game_ended_while_the_app_was_closed() {
     assert_eq!(c.state()["screen"], "game");
     assert_eq!(c.state()["lichess"]["canDone"], true);
     assert!(rig.marker().is_none(), "the marker is deleted");
-    send(&mut c, json!({"cmd":"done"}));
-    assert_eq!(c.state()["screen"], "lichessMenu");
+    send(&mut c, json!({"cmd": "back"}));
+    assert_eq!(c.state()["screen"], "setup");
     assert!(!c.lichess_mode());
     c.shutdown();
 }
@@ -627,7 +629,7 @@ fn a_locked_out_user_with_no_second_device() {
     until(&mut c, "the sign-in screen", |c| {
         c.state()["screen"] == "signIn"
     });
-    send(&mut c, json!({"cmd":"signInCancel"}));
+    send(&mut c, json!({"cmd": "back"}));
     assert_eq!(c.state()["screen"], "game", "the game screen stays");
     assert_eq!(status(&c), texts::SIGNIN_AGAIN_GAME);
     assert!(rig.marker().is_some());
@@ -758,8 +760,8 @@ fn the_deadline_with_no_network_and_the_stream_down() {
     assert_eq!(c.state()["screen"], "game");
     assert_eq!(status(&c), texts::GAME_MUST_HAVE_ENDED);
     assert_eq!(c.state()["lichess"]["canDone"], true);
-    send(&mut c, json!({"cmd":"done"}));
-    assert_eq!(c.state()["screen"], "lichessMenu");
+    send(&mut c, json!({"cmd": "back"}));
+    assert_eq!(c.state()["screen"], "setup");
     assert!(!c.lichess_mode());
     c.shutdown();
 }
@@ -821,9 +823,9 @@ fn leaving_is_refused() {
     until(&mut c, "the game", shows_the_game);
     let before = c.state();
     for command in [
-        json!({"cmd":"lichessBack"}),
-        json!({"cmd":"seekBack"}),
-        json!({"cmd":"menu"}),
+        json!({"cmd": "back"}),
+        json!({"cmd": "back"}),
+        json!({"cmd": "back"}),
         json!({"cmd":"newGame","colour":"white","strength":1800}),
         json!({"cmd":"takeBack"}),
         json!({"cmd":"continueGame"}),
@@ -1079,7 +1081,7 @@ fn after_cancel_on_the_sign_in_of_a_locked_game_sign_in_again_is_offered() {
     token::delete(&rig.dir).expect("token file gone");
     let mut c = rig.start();
     assert_eq!(c.state()["screen"], "signIn");
-    send(&mut c, json!({"cmd":"signInCancel"}));
+    send(&mut c, json!({"cmd": "back"}));
     let s = c.state();
     assert_eq!(s["screen"], "game");
     assert_eq!(s["lichess"]["signInAgain"], true);
@@ -1103,7 +1105,7 @@ fn after_cancel_on_the_sign_in_of_a_locked_seek_sign_in_again_is_offered() {
     token::delete(&rig.dir).expect("token file gone");
     let mut c = rig.start();
     assert_eq!(c.state()["screen"], "signIn");
-    send(&mut c, json!({"cmd":"signInCancel"}));
+    send(&mut c, json!({"cmd": "back"}));
     let s = c.state();
     assert_eq!(s["screen"], "seek");
     assert_eq!(s["lichess"]["signInAgain"], true);

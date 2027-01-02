@@ -231,6 +231,8 @@ fn lichess(c: &Controller) -> Value {
 
 /// A game on the screen with the stream open and silent (the user is White).
 fn enter_game(rig: &Rig, mut c: Controller) -> Controller {
+    send(&mut c, json!({"cmd":"openPlay"}));
+    send(&mut c, json!({"cmd":"setup"}));
     send(&mut c, json!({"cmd":"lichess"}));
     send(&mut c, json!({"cmd":"play"}));
     send(&mut c, json!({"cmd":"seek","control":"10+5","rated":false}));
@@ -883,6 +885,7 @@ fn a_board_connected_mid_game_that_shows_another_position_is_a_mismatch_and_the_
 fn a_board_connected_before_the_game_is_compared_with_the_live_position() {
     let rig = Rig::new("entering");
     let (mut c, dev) = rig.start();
+    send(&mut c, json!({"cmd":"openPlay"}));
     send(&mut c, json!({"cmd":"connectBoard"}));
     // The pieces are set up for something else in the menu.
     show_slowly(&mut c, &dev, pos(E4E5).board(), 10, 0);
@@ -909,8 +912,8 @@ fn after_the_game_the_board_is_compared_with_the_offline_game_with_the_offline_p
     over["status"] = json!("resign");
     over["winner"] = json!("black");
     inject_line(&mut c, over);
-    send(&mut c, json!({"cmd":"done"}));
-    send(&mut c, json!({"cmd":"lichessBack"}));
+    send(&mut c, json!({"cmd": "back"}));
+    send(&mut c, json!({"cmd": "back"}));
     send(&mut c, json!({"cmd":"continueGame"}));
     assert_eq!(c.state()["screen"], "offline");
     c.poll_board();

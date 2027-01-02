@@ -1,6 +1,6 @@
 // One opening of the catalogue on a board (opening-library design decision 5): the header, a board
-// of 1080 px that takes no moves, the line as text, `Back`, `Forward` and `Start`, the idea text
-// and `Back to list`, laid out at 1404×1872. The backend owns the ply and the position; this
+// of 1080 px that takes no moves, the line as text, `Start`, `Previous` and `Next`, the idea
+// text and the header's Back, laid out at 1404×1872. The backend owns the ply and the position; this
 // draws them and sends `openingPly`. `backend` is Backend.qml, or a stand-in in the tests.
 pragma ComponentBehavior: Bound
 import QtQuick
@@ -113,31 +113,6 @@ Rectangle {
     height: 1872
     color: "white"
 
-    Text {
-        objectName: "openingName"
-        x: 72
-        y: 10
-        width: 1260
-        height: 90
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 56
-        font.bold: true
-        minimumPixelSize: 30
-        fontSizeMode: Text.Fit
-        text: screen.current ? screen.current.name : ""
-    }
-
-    Text {
-        objectName: "openingSubtitle"
-        x: 72
-        y: 100
-        width: 1260
-        height: 50
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 34
-        text: screen.current ? Texts.openingSubtitle(screen.current.eco, screen.current.side) : ""
-    }
-
     // No legal moves are given, so a tap on a square does nothing.
     BoardView {
         id: board
@@ -189,10 +164,11 @@ Rectangle {
     }
 
     ScreenButton {
-        objectName: "opening-back"
+        objectName: "opening-previous"
         x: 72
         y: 1350
         width: 420
+        icon: "previous.png"
         height: 150
         active: screen.open && !screen.atStart
         label: Texts.openingStepBack
@@ -200,10 +176,11 @@ Rectangle {
     }
 
     ScreenButton {
-        objectName: "opening-forward"
+        objectName: "opening-next"
         x: 492
         y: 1350
         width: 420
+        icon: "next.png"
         height: 150
         active: screen.open && !screen.atEnd
         label: Texts.openingStepForward
@@ -233,16 +210,4 @@ Rectangle {
         text: screen.current ? screen.current.idea : ""
     }
 
-    ScreenButton {
-        objectName: "opening-list"
-        x: 24
-        y: 1722
-        width: 600
-        height: 150
-        active: screen.gameState !== null
-        label: Texts.openingBackToList
-        onClicked: screen.send({
-                "cmd": "openings"
-            })
-    }
 }

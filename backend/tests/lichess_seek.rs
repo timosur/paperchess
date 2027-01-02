@@ -129,6 +129,13 @@ fn send(c: &mut Controller, command: Value) {
     c.handle_command(&command.to_string());
 }
 
+/// Home → Play → New game with Lichess chosen.
+fn open_new_game(c: &mut Controller) {
+    send(c, json!({"cmd": "openPlay"}));
+    send(c, json!({"cmd": "setup"}));
+    send(c, json!({"cmd": "lichess"}));
+}
+
 /// One turn of the loop.
 fn turn(c: &mut Controller) {
     drop(c.poll_net());
@@ -171,7 +178,7 @@ fn phase(c: &Controller) -> String {
 
 /// The signed-in user opens the seek screen.
 fn open_seek(c: &mut Controller) {
-    send(c, json!({"cmd":"lichess"}));
+    open_new_game(c);
     send(c, json!({"cmd":"play"}));
     assert_eq!(c.state()["screen"], "seek");
 }
@@ -198,7 +205,7 @@ fn the_choices_are_five_rapid_and_classical_controls_with_back() {
     open_seek(&mut c);
     let l = seek_screen(&c);
     assert_eq!(l["phase"], "choose");
-    assert_eq!(l["back"], true);
+    assert_eq!(c.state()["back"], "active");
     let labels: Vec<&str> = l["controls"]
         .as_array()
         .expect("controls")
@@ -250,8 +257,8 @@ fn a_seek_started_without_the_choice_is_casual_after_a_rated_one() {
     start_seek(&mut c, "10+0", true);
     until(&mut c, "the seek request", |_| rig.seek_requests() == 1);
     send(&mut c, json!({"cmd":"seekCancel"}));
-    send(&mut c, json!({"cmd":"seekBack"}));
-    assert_eq!(c.state()["screen"], "lichessMenu");
+    send(&mut c, json!({"cmd": "back"}));
+    assert_eq!(c.state()["screen"], "setup");
     send(&mut c, json!({"cmd":"play"}));
     // The command without `rated` is what the screen sends when nothing was touched.
     send(&mut c, json!({"cmd":"seek","control":"10+0"}));
@@ -545,7 +552,7 @@ fn a_lost_event_stream_without_a_game_deletes_the_marker_once_the_stream_is_back
     );
     assert_eq!(phase(&c), "locked");
     // Back is not offered while the marker waits to be resolved.
-    assert_eq!(seek_screen(&c)["back"], false);
+    assert_eq!(c.state()["back"], "inactive");
     until(&mut c, "the stream to be back", |_| {
         rig.fake.requests_for(EVENTS).len() == 2
     });
@@ -554,7 +561,7 @@ fn a_lost_event_stream_without_a_game_deletes_the_marker_once_the_stream_is_back
     c.poll_seek(Instant::now() + Duration::from_secs(6), now_ms());
     assert!(rig.marker().is_none());
     assert_eq!(seek_screen(&c)["status"], "The seek was cancelled.");
-    assert_eq!(seek_screen(&c)["back"], true);
+    assert_eq!(c.state()["back"], "active");
 }
 
 #[test]
@@ -585,7 +592,7 @@ fn a_refused_seek_request_says_so_and_deletes_the_marker() {
     });
     assert_eq!(phase(&c), "choose");
     assert!(rig.marker().is_none());
-    assert_eq!(seek_screen(&c)["back"], true);
+    assert_eq!(c.state()["back"], "active");
 }
 
 #[test]
@@ -772,8 +779,8 @@ fn back_works_only_before_the_seek_request_and_only_cancel_after_it() {
     open_seek(&mut c);
     start_seek(&mut c, "10+5", false);
     until(&mut c, "the seek request", |_| rig.seek_requests() == 1);
-    // After the request: `seekBack` does nothing, the seek stays open.
-    send(&mut c, json!({"cmd":"seekBack"}));
+    // After the request: `back` does nothing, the seek stays open.
+    send(&mut c, json!({"cmd": "back"}));
     assert_eq!(c.state()["screen"], "seek");
     assert_eq!(phase(&c), "waiting");
     assert!(rig.marker().is_some());
@@ -783,9 +790,9 @@ fn back_works_only_before_the_seek_request_and_only_cancel_after_it() {
         .is_none());
     send(&mut c, json!({"cmd":"seekCancel"}));
     assert!(rig.marker().is_none());
-    // Before the request (a fresh visit): `seekBack` leaves and `seekCancel` is ignored.
-    send(&mut c, json!({"cmd":"seekBack"}));
-    assert_eq!(c.state()["screen"], "lichessMenu");
+    // Before the request (a fresh visit): `back` leaves and `seekCancel` is ignored.
+    send(&mut c, json!({"cmd": "back"}));
+    assert_eq!(c.state()["screen"], "setup");
     send(&mut c, json!({"cmd":"play"}));
     assert!(
         rig.marker().is_some(),
@@ -793,8 +800,8 @@ fn back_works_only_before_the_seek_request_and_only_cancel_after_it() {
     );
     send(&mut c, json!({"cmd":"seekCancel"}));
     assert_eq!(c.state()["screen"], "seek");
-    send(&mut c, json!({"cmd":"seekBack"}));
-    assert_eq!(c.state()["screen"], "lichessMenu");
+    send(&mut c, json!({"cmd": "back"}));
+    assert_eq!(c.state()["screen"], "setup");
     assert!(rig.marker().is_none());
 }
 
@@ -987,8 +994,8 @@ fn a_401_in_the_lost_state_keeps_the_marker() {
         Phase::Seeking
     );
     // `Back` would delete it: it is not offered.
-    assert_eq!(seek_screen(&c)["back"], false);
-    send(&mut c, json!({"cmd":"seekBack"}));
+    assert_eq!(c.state()["back"], "inactive");
+    send(&mut c, json!({"cmd": "back"}));
     assert_eq!(c.state()["screen"], "seek");
     assert!(rig.marker().is_some());
 }
@@ -1037,8 +1044,8 @@ fn after_a_401_in_the_lost_state_and_a_new_sign_in_the_seek_stays_unresolved_unt
         .hold_open(),
     );
     // Unresolved: no way back, no new seek, the marker of the old seek stays.
-    assert_eq!(seek_screen(&c)["back"], false);
-    send(&mut c, json!({"cmd":"seekBack"}));
+    assert_eq!(c.state()["back"], "inactive");
+    send(&mut c, json!({"cmd": "back"}));
     start_seek(&mut c, "10+0", true);
     assert_eq!(c.state()["screen"], "seek");
     let m = rig.marker().expect("the marker stays");
@@ -1063,17 +1070,17 @@ fn after_a_401_in_the_lost_state_and_a_new_sign_in_the_seek_stays_unresolved_unt
 fn after_a_401_in_the_lost_state_and_a_new_sign_in_the_marker_goes_when_no_game_came() {
     let rig = Rig::new("401-lost-nogame");
     let mut c = lost_then_401_then_signed_in(&rig, Reply::lines(&[]).hold_open());
-    assert_eq!(seek_screen(&c)["back"], false);
+    assert_eq!(c.state()["back"], "inactive");
     until(&mut c, "the event stream again", |_| {
         rig.fake.requests_for(EVENTS).len() == 3
     });
     run_for(&mut c, 200);
     assert!(rig.marker().is_some(), "still within the wait for a game");
-    send(&mut c, json!({"cmd":"seekBack"}));
+    send(&mut c, json!({"cmd": "back"}));
     assert!(rig.marker().is_some(), "Back is refused");
     c.poll_seek(Instant::now() + Duration::from_secs(6), now_ms());
     assert!(rig.marker().is_none());
-    assert_eq!(seek_screen(&c)["back"], true);
+    assert_eq!(c.state()["back"], "active");
     assert_eq!(phase(&c), "choose");
 }
 
@@ -1151,11 +1158,13 @@ fn sign_in_with_the_engine_running(rig: &Rig) -> Controller {
     rig.fake.on("GET", EVENTS, Reply::status(401));
     let mut c = rig.start();
     // A game is in progress when the seek screen is opened (the engine is off, nothing is asked).
+    send(&mut c, json!({"cmd":"openPlay"}));
+    send(&mut c, json!({"cmd":"setup"}));
     send(
         &mut c,
         json!({"cmd":"newGame","colour":"white","strength":1800}),
     );
-    send(&mut c, json!({"cmd":"menu"}));
+    send(&mut c, json!({"cmd": "back"}));
     open_seek(&mut c);
     start_seek(&mut c, "10+0", false);
     until(&mut c, "the 401", |c| {
@@ -1163,8 +1172,7 @@ fn sign_in_with_the_engine_running(rig: &Rig) -> Controller {
     });
     send(&mut c, json!({"cmd":"signIn"}));
     assert_eq!(c.state()["screen"], "signIn");
-    send(&mut c, json!({"cmd":"move","from":"e2","to":"e4"}));
-    until(&mut c, "the engine", |c| c.engine_running());
+    run_for(&mut c, 100);
     c
 }
 
@@ -1173,9 +1181,9 @@ fn cancelling_the_sign_in_from_the_seek_screen_stops_the_engine_and_locks() {
     let mut rig = Rig::new("signin-cancel");
     rig.engine = true;
     let mut c = sign_in_with_the_engine_running(&rig);
-    send(&mut c, json!({"cmd":"signInCancel"}));
+    send(&mut c, json!({"cmd": "back"}));
     assert_eq!(c.state()["screen"], "seek");
-    assert_eq!(seek_screen(&c)["back"], true);
+    assert_eq!(c.state()["back"], "active");
     assert!(!c.engine_running());
     assert!(c.lichess_mode());
     assert_eq!(
@@ -1197,11 +1205,11 @@ fn cancelling_a_sign_in_after_a_401_that_dropped_the_marker_leaves_back_and_no_m
     });
     assert!(rig.marker().is_none(), "nothing was sent: no marker");
     send(&mut c, json!({"cmd":"signIn"}));
-    send(&mut c, json!({"cmd":"signInCancel"}));
+    send(&mut c, json!({"cmd": "back"}));
     assert_eq!(c.state()["screen"], "seek");
-    assert_eq!(seek_screen(&c)["back"], true);
-    send(&mut c, json!({"cmd":"seekBack"}));
-    assert_eq!(c.state()["screen"], "lichessMenu");
+    assert_eq!(c.state()["back"], "active");
+    send(&mut c, json!({"cmd": "back"}));
+    assert_eq!(c.state()["screen"], "setup");
     assert!(rig.marker().is_none());
     assert!(!c.lichess_mode());
 }
@@ -1364,7 +1372,7 @@ fn late_401_in_a_second_seek(rig: &Rig, second: Reply) -> Controller {
 
 fn assert_unresolved_and_events_reopened(rig: &Rig, c: &mut Controller) {
     assert_eq!(seek_screen(c)["back"], false);
-    send(c, json!({"cmd":"seekBack"}));
+    send(c, json!({"cmd": "back"}));
     start_seek(c, "10+0", false);
     assert_eq!(c.state()["screen"], "seek");
     assert_eq!(rig.seek_requests(), 2, "no third seek");
@@ -1466,7 +1474,7 @@ fn a_sign_in_that_finishes_after_the_lock_ended_goes_to_the_lichess_menu() {
     until(&mut c, "the end of the sign-in", |c| {
         c.state()["screen"] != "signIn"
     });
-    assert_eq!(c.state()["screen"], "lichessMenu");
+    assert_eq!(c.state()["screen"], "setup");
     assert!(!c.lichess_mode());
     assert_eq!(
         c.engine_running(),

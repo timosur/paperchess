@@ -91,23 +91,11 @@ Rectangle {
     height: 1872
     color: "white"
 
-    Text {
-        objectName: "puzzlesTitle"
-        x: 48
-        y: 20
-        width: 1308
-        height: 100
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 64
-        font.bold: true
-        text: Texts.puzzlesTitle
-    }
-
     // ---- source ----
     Text {
         objectName: "puzzlesHeadingSource"
         x: 48
-        y: 140
+        y: 160
         width: 1308
         height: 40
         verticalAlignment: Text.AlignVCenter
@@ -135,7 +123,7 @@ Rectangle {
 
             objectName: "source-" + modelData.name
             x: 48 + index * 668
-            y: 185
+            y: 205
             width: 640
             height: 110
             active: screen.choices !== null && (modelData.name === "mine" || screen.choices.bundledAvailable)
@@ -149,7 +137,7 @@ Rectangle {
     Text {
         objectName: "puzzlesHeadingDifficulty"
         x: 48
-        y: 315
+        y: 335
         width: 500
         height: 40
         verticalAlignment: Text.AlignVCenter
@@ -161,7 +149,7 @@ Rectangle {
         objectName: "notUsedDifficulty"
         visible: screen.mine
         x: 548
-        y: 315
+        y: 335
         width: 808
         height: 40
         horizontalAlignment: Text.AlignRight
@@ -182,7 +170,7 @@ Rectangle {
 
             objectName: "difficulty-" + modelData.name
             x: 48 + index * 329
-            y: 360
+            y: 380
             width: 320
             height: 110
             active: screen.choices !== null && !screen.mine
@@ -204,7 +192,7 @@ Rectangle {
 
             objectName: "band-" + modelData.name
             x: 48 + index * 329
-            y: 472
+            y: 492
             width: 320
             height: 32
             horizontalAlignment: Text.AlignHCenter
@@ -219,7 +207,7 @@ Rectangle {
     Text {
         objectName: "puzzlesHeadingTheme"
         x: 48
-        y: 520
+        y: 540
         width: 500
         height: 40
         verticalAlignment: Text.AlignVCenter
@@ -231,7 +219,7 @@ Rectangle {
         objectName: "notUsedTheme"
         visible: screen.mine
         x: 548
-        y: 520
+        y: 540
         width: 808
         height: 40
         horizontalAlignment: Text.AlignRight
@@ -252,7 +240,7 @@ Rectangle {
 
             objectName: "theme-" + modelData.name
             x: 24 + (index % 3) * 454
-            y: 565 + Math.floor(index / 3) * 120
+            y: 585 + Math.floor(index / 3) * 120
             width: 440
             height: 110
             active: screen.choices !== null && !screen.mine
@@ -266,7 +254,7 @@ Rectangle {
     Text {
         objectName: "puzzlesCount"
         x: 48
-        y: 950
+        y: 970
         width: 1308
         height: 80
         horizontalAlignment: Text.AlignHCenter
@@ -280,7 +268,7 @@ Rectangle {
     ScreenButton {
         objectName: "puzzles-start"
         x: 202
-        y: 1060
+        y: 1080
         width: 1000
         height: 140
         active: screen.choices !== null && screen.choices.canStart
@@ -293,7 +281,7 @@ Rectangle {
     Text {
         objectName: "puzzlesNotice"
         x: 48
-        y: 1220
+        y: 1240
         width: 1308
         height: 100
         wrapMode: Text.WordWrap
@@ -308,15 +296,4 @@ Rectangle {
         text: screen.choices !== null ? screen.choices.notice : ""
     }
 
-    ScreenButton {
-        objectName: "puzzles-back"
-        x: 48
-        y: 1700
-        width: 500
-        height: 100
-        label: Texts.puzzlesBack
-        onClicked: screen.send({
-                "cmd": "menu"
-            })
-    }
 }

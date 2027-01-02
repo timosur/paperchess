@@ -1,7 +1,7 @@
 // The sign-in screen (lichess-auth, design decision 14), laid out at 1404×1872: the status, three
 // steps, the QR code, the two addresses, the hint and the buttons. Nothing is animated and the QR
 // code is drawn once: only the status line, the hint and the buttons change. It shows what the
-// backend's `lichess` object says and sends `signInCancel` and `signIn`.
+// backend's `lichess` object says and sends `signIn`; Back in the header cancels.
 pragma ComponentBehavior: Bound
 import QtQuick
 import "Texts.js" as Texts
@@ -28,22 +28,9 @@ Rectangle {
     }
 
     Text {
-        objectName: "signInStatus"
-        x: 24
-        y: 0
-        width: 1356
-        height: 130
-        verticalAlignment: Text.AlignVCenter
-        wrapMode: Text.WordWrap
-        font.pixelSize: 34
-        elide: Text.ElideRight
-        text: screen.info ? screen.info.status : ""
-    }
-
-    Text {
         objectName: "signInTitle"
         x: 24
-        y: 130
+        y: 148
         width: 1356
         height: 100
         verticalAlignment: Text.AlignVCenter
@@ -63,7 +50,7 @@ Rectangle {
 
             objectName: "signInStep" + (index + 1)
             x: 24
-            y: 230 + index * 46
+            y: 248 + index * 46
             width: 1356
             height: 46
             verticalAlignment: Text.AlignVCenter
@@ -75,7 +62,7 @@ Rectangle {
     Text {
         objectName: "signInNote"
         x: 24
-        y: 380
+        y: 398
         width: 1356
         height: 90
         verticalAlignment: Text.AlignVCenter
@@ -88,7 +75,7 @@ Rectangle {
     QrCode {
         objectName: "signInQr"
         x: 415
-        y: 520
+        y: 538
         visible: key !== ""
         rows: screen.info ? screen.info.qr : []
     }
@@ -97,7 +84,7 @@ Rectangle {
         objectName: "signInWifiLabel"
         visible: screen.info !== null && screen.info.wifi !== null
         x: 24
-        y: 1120
+        y: 1138
         width: 1356
         height: 44
         verticalAlignment: Text.AlignVCenter
@@ -109,7 +96,7 @@ Rectangle {
         objectName: "signInWifi"
         visible: screen.info !== null && screen.info.wifi !== null
         x: 24
-        y: 1164
+        y: 1182
         width: 1356
         height: 90
         wrapMode: Text.WrapAnywhere
@@ -121,7 +108,7 @@ Rectangle {
     Text {
         objectName: "signInHint"
         x: 24
-        y: 1440
+        y: 1458
         width: 1356
         height: 180
         wrapMode: Text.WordWrap
@@ -129,25 +116,13 @@ Rectangle {
         text: screen.info && screen.info.hint ? screen.info.hint : ""
     }
 
-    ScreenButton {
-        objectName: "signin-cancel"
-        x: 24
-        y: 1722
-        width: 600
-        height: 150
-        active: screen.gameState !== null && !screen.exchanging
-        label: Texts.cancel
-        onClicked: screen.send({
-                "cmd": "signInCancel"
-            })
-    }
-
+    // `Try again` alone in the bottom row; the exit is the header's Back button.
     ScreenButton {
         objectName: "signin-retry"
         visible: screen.failed
-        x: 648
+        x: 24
         y: 1722
-        width: 600
+        width: 1356
         height: 150
         active: screen.gameState !== null
         label: Texts.tryAgain

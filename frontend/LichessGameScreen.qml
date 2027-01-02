@@ -9,9 +9,16 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "Texts.js" as Texts
 import "Board.js" as Board
+import "GameGeometry.js" as Geo
 
 Rectangle {
     id: screen
+    // A full-screen dialog covers the header and its Back button (menu-navigation N3).
+    readonly property bool modalOpen: promotionPicker.visible
+    z: modalOpen ? 2 : 0
+
+    // The root is transparent above the header, so a full-screen dialog does not paint over it.
+    Rectangle { x: 0; y: 148; width: parent.width; height: parent.height - 148; color: "white" }
 
     property var backend: null
 
@@ -100,12 +107,16 @@ Rectangle {
         const notice = offer ? l.info : (s && s.notice ? s.notice : "");
         const info = asked ? (confirm === "resign" ? Texts.gameResignQuestion : Texts.gameAbortQuestion) : (l ? l.info : "");
         const keys = l ? [l.canAbort, l.canResign, l.canOfferDraw, l.opponentOffersDraw, l.canDone, l.signInAgain, asked, s.board, s.boardAvailable] : [];
-        return Board.gameSnapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", Board.marks(s ? s.lastMove : null, s ? s.check : null), s && s.status ? s.status : "", notice, s && s.players ? s.players : null, info, keys.join(":"));
+        const snap = Board.gameSnapshot(s && s.fen ? s.fen : Board.START_FEN, s && s.orientation === "black" ? "black" : "white", Board.marks(s ? s.lastMove : null, s ? s.check : null), s && s.status ? s.status : "", notice, s && s.players ? s.players : null, info, keys.join(":"));
+        snap.back = s && s.back ? s.back : "none";
+        return snap;
     }
 
     function markDirty(): void {
         const now = snapshotNow();
         dirty = Board.gameDirtySet(shown, now);
+        // Back's own rectangle is redrawn when its state changes (menu-navigation, task 6.1).
+        dirty.back = shown === null || shown.back !== now.back;
         shown = now;
     }
 
@@ -133,52 +144,29 @@ Rectangle {
     visible: open
     width: 1404
     height: 1872
-    color: "white"
+    color: "transparent"
 
-    // What to do or know now: two lines at most, shrinking to 34 px.
-    Text {
-        objectName: "gameStatus"
-        x: 0
-        y: 0
-        width: screen.width
-        height: 86
-        leftPadding: 24
-        rightPadding: 24
-        wrapMode: Text.WordWrap
-        maximumLineCount: 2
-        elide: Text.ElideRight
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 48
-        minimumPixelSize: 34
-        fontSizeMode: Text.Fit
-        text: screen.gameState && screen.gameState.status ? screen.gameState.status : ""
-    }
+    // The regions, as the game screen (menu-navigation, design decision 2): the header holds the
+    // status and notice lines, then 96 + 1280 + 96 + 100 + 152 = 1724, to 1872.
+    readonly property int headerHeight: Geo.HEADER
+    readonly property int playerBarHeight: Geo.BAR
+    readonly property int boardX: Geo.BOARD_X
+    readonly property int boardTop: headerHeight + playerBarHeight
+    readonly property int boardSize: Geo.BOARD
+    readonly property int bottomBarTop: boardTop + boardSize
+    readonly property int stripTop: bottomBarTop + playerBarHeight
+    readonly property int buttonRowTop: stripTop + Geo.STRIP
+    readonly property int buttonRowHeight: Geo.ROW
 
-    // What does not stop play: the lock notice (`Offline play will be available again in …`).
-    Text {
-        objectName: "gameNotice"
-        visible: text !== ""
-        x: 0
-        y: 86
-        width: screen.width
-        height: 44
-        leftPadding: 24
-        rightPadding: 24
-        elide: Text.ElideRight
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 28
-        minimumPixelSize: 22
-        fontSizeMode: Text.Fit
-        font.italic: true
-        text: screen.noticeText
-    }
+    // The status and notice lines sit in the header (Main.qml); nothing of this screen is drawn
+    // in y 0–148.
 
     // ---- the bar above the board: the colour at the top of it ----
 
     PlayerBar {
         objectName: "barTop"
         x: 0
-        y: 130
+        y: screen.headerHeight
         player: screen.players !== null ? screen.players[screen.topColour] : null
     }
 
@@ -186,9 +174,9 @@ Rectangle {
         id: board
 
         objectName: "gameBoard"
-        x: 54
-        y: 226
-        size: 1296
+        x: screen.boardX
+        y: screen.boardTop
+        size: screen.boardSize
         fen: screen.gameState && screen.gameState.fen ? screen.gameState.fen : Board.START_FEN
         orientation: screen.gameState && screen.gameState.orientation === "black" ? "black" : "white"
         marks: Board.marks(screen.gameState ? screen.gameState.lastMove : null, screen.gameState ? screen.gameState.check : null)
@@ -212,11 +200,11 @@ Rectangle {
     PlayerBar {
         objectName: "barBottom"
         x: 0
-        y: 1522
+        y: screen.bottomBarTop
         player: screen.players !== null ? screen.players[screen.bottomColour] : null
     }
 
-    // ---- the info strip (y 1618–1722) ----
+    // ---- the info strip ----
 
     // The kind of game and the last move; the opponent's draw offer; the question of a confirm;
     // or the end of a game. Narrower while a button shares the strip.
@@ -224,9 +212,9 @@ Rectangle {
         objectName: "infoStrip"
         visible: !screen.offerShown
         x: 24
-        y: 1618
+        y: screen.stripTop
         width: screen.signInAgain && !screen.asking ? 660 : 1356
-        height: 104
+        height: 100
         verticalAlignment: Text.AlignVCenter
         wrapMode: Text.WordWrap
         maximumLineCount: 2
@@ -239,7 +227,7 @@ Rectangle {
         objectName: "game-draw-accept"
         visible: screen.offerShown
         x: 24
-        y: 1620
+        y: screen.stripTop
         width: 672
         height: 100
         label: Texts.gameAcceptDraw
@@ -252,7 +240,7 @@ Rectangle {
         objectName: "game-draw-decline"
         visible: screen.offerShown
         x: 708
-        y: 1620
+        y: screen.stripTop
         width: 672
         height: 100
         label: Texts.gameDeclineDraw
@@ -265,7 +253,7 @@ Rectangle {
         objectName: "game-signin"
         visible: screen.signInAgain && !screen.asking
         x: 708
-        y: 1620
+        y: screen.stripTop
         width: 672
         height: 100
         label: Texts.lichessSignInAgain
@@ -274,15 +262,20 @@ Rectangle {
             })
     }
 
-    // ---- the buttons (y 1722–1872): 4 × 330 px, gaps of 12 px ----
+    // ---- the buttons (y 1720–1872), sharing the 1356 px row ----
+
+    // How many of the row's buttons are shown, and their width: Resign or Abort, Offer draw,
+    // Flip board, and Connect board where the tablet can switch the USB port.
+    readonly property int rowCount: screen.asking ? 2 : (screen.canDone ? 0 : 3 + (screen.boardAvailable ? 1 : 0))
+    readonly property real rowWidth: (1356 - 12 * (Math.max(rowCount, 1) - 1)) / Math.max(rowCount, 1)
 
     ScreenButton {
         objectName: "game-resign"
         visible: !screen.canDone && !screen.asking && !screen.canAbort
         x: 24
-        y: 1722
-        width: 330
-        height: 150
+        y: screen.buttonRowTop
+        width: screen.rowWidth
+        height: screen.buttonRowHeight
         label: Texts.gameResign
         icon: "resign.png"
         active: screen.canResign
@@ -293,9 +286,9 @@ Rectangle {
         objectName: "game-abort"
         visible: !screen.canDone && !screen.asking && screen.canAbort
         x: 24
-        y: 1722
-        width: 330
-        height: 150
+        y: screen.buttonRowTop
+        width: screen.rowWidth
+        height: screen.buttonRowHeight
         label: Texts.gameAbort
         icon: "abort.png"
         onClicked: screen.ask("abort")
@@ -304,10 +297,10 @@ Rectangle {
     ScreenButton {
         objectName: "game-draw"
         visible: !screen.canDone && !screen.asking
-        x: 366
-        y: 1722
-        width: 330
-        height: 150
+        x: 24 + (screen.rowWidth + 12)
+        y: screen.buttonRowTop
+        width: screen.rowWidth
+        height: screen.buttonRowHeight
         label: Texts.gameOfferDraw
         icon: "draw.png"
         active: screen.canOfferDraw
@@ -319,10 +312,10 @@ Rectangle {
     ScreenButton {
         objectName: "game-flip"
         visible: !screen.canDone && !screen.asking
-        x: 708
-        y: 1722
-        width: 330
-        height: 150
+        x: 24 + 2 * (screen.rowWidth + 12)
+        y: screen.buttonRowTop
+        width: screen.rowWidth
+        height: screen.buttonRowHeight
         label: Texts.buttonFlip
         icon: "flip.png"
         onClicked: screen.send({
@@ -333,10 +326,10 @@ Rectangle {
     ScreenButton {
         objectName: "game-board"
         visible: !screen.canDone && !screen.asking && screen.boardAvailable
-        x: 1050
-        y: 1722
-        width: 330
-        height: 150
+        x: 24 + 3 * (screen.rowWidth + 12)
+        y: screen.buttonRowTop
+        width: screen.rowWidth
+        height: screen.buttonRowHeight
         label: screen.boardState === "disconnected" ? Texts.buttonConnectBoard : Texts.buttonDisconnectBoard
         icon: screen.boardState === "disconnected" ? "board.png" : "board-off.png"
         onClicked: screen.send({
@@ -349,9 +342,9 @@ Rectangle {
         objectName: "game-yes"
         visible: screen.asking
         x: 24
-        y: 1722
+        y: screen.buttonRowTop
         width: 672
-        height: 150
+        height: screen.buttonRowHeight
         label: screen.confirm === "abort" ? Texts.gameYesAbort : Texts.gameYesResign
         onClicked: {
             const cmd = screen.confirm;
@@ -366,27 +359,15 @@ Rectangle {
         objectName: "game-no"
         visible: screen.asking
         x: 708
-        y: 1722
+        y: screen.buttonRowTop
         width: 672
-        height: 150
+        height: screen.buttonRowHeight
         label: Texts.gameNo
         onClicked: screen.ask("")
     }
 
-    // After the end (or a game the app cannot play): `Done` leaves for the Lichess menu.
-    ScreenButton {
-        objectName: "game-done"
-        visible: screen.canDone
-        x: 24
-        y: 1722
-        width: 1356
-        height: 150
-        label: Texts.gameDone
-        icon: "done.png"
-        onClicked: screen.send({
-                "cmd": "done"
-            })
-    }
+    // After the end (or a game the app cannot play) the header's Back button leaves for
+    // `New game` with Lichess chosen; there is no `Done` here any more.
 
     PromotionPicker {
         id: promotionPicker

@@ -78,6 +78,13 @@ fn send(c: &mut Controller, command: Value) {
     c.handle_command(&command.to_string());
 }
 
+/// Home → Play → New game with Lichess chosen.
+fn open_new_game(c: &mut Controller) {
+    send(c, json!({"cmd": "openPlay"}));
+    send(c, json!({"cmd": "setup"}));
+    send(c, json!({"cmd": "lichess"}));
+}
+
 /// Run the loop's network step until `done` holds for the state.
 fn until(c: &mut Controller, what: &str, done: impl Fn(&Value) -> bool) -> Value {
     let end = Instant::now() + Duration::from_secs(10);
@@ -134,9 +141,9 @@ fn sign_out_with_a_connection() {
     );
     rig.fake.on("DELETE", "/api/token", Reply::status(204));
     let mut c = rig.start();
-    send(&mut c, json!({"cmd": "lichess"}));
+    open_new_game(&mut c);
     let state = until(&mut c, "the name", |s| lichess(s)["name"] == "Alice");
-    assert_eq!(state["screen"], "lichessMenu");
+    assert_eq!(state["screen"], "setup");
     assert_eq!(lichess(&state)["text"], "Signed in as Alice");
 
     send(&mut c, json!({"cmd": "signOut"}));
@@ -178,8 +185,8 @@ fn sign_out_without_a_connection() {
             settings.lichess_url = format!("http://127.0.0.1:{port}");
         }
         let mut c = Controller::new(settings);
-        send(&mut c, json!({"cmd": "lichess"}));
-        until(&mut c, "the menu", |s| s["screen"] == "lichessMenu");
+        open_new_game(&mut c);
+        until(&mut c, "the menu", |s| s["screen"] == "setup");
         if !dead_server {
             until(&mut c, "the name", |s| lichess(s)["name"] == "Alice");
         } else {
@@ -208,7 +215,7 @@ fn sign_out_with_an_undeletable_token_file_changes_nothing() {
     );
     rig.fake.on("DELETE", "/api/token", Reply::status(204));
     let mut c = rig.start();
-    send(&mut c, json!({"cmd": "lichess"}));
+    open_new_game(&mut c);
     until(&mut c, "the name", |s| lichess(s)["name"] == "Alice");
     // A directory where the file was: removing it as a file fails.
     fs::remove_file(rig.file()).expect("remove");
@@ -231,9 +238,9 @@ fn the_token_expired() {
     let rig = Rig::new("expired");
     rig.sign_in_file("lip_OLD", 1);
     let mut c = rig.start();
-    send(&mut c, json!({"cmd": "lichess"}));
+    open_new_game(&mut c);
     let state = c.state();
-    assert_eq!(state["screen"], "lichessMenu");
+    assert_eq!(state["screen"], "setup");
     assert_eq!(lichess(&state)["account"], "expired");
     assert_eq!(
         lichess(&state)["text"],
@@ -245,7 +252,7 @@ fn the_token_expired() {
     // `Sign in again` is the sign-in; the file is only replaced by a new one.
     send(&mut c, json!({"cmd": "signIn"}));
     assert_eq!(c.state()["screen"], "signIn");
-    send(&mut c, json!({"cmd": "signInCancel"}));
+    send(&mut c, json!({"cmd": "back"}));
     assert!(rig.file().exists());
     c.shutdown();
 }
@@ -257,7 +264,7 @@ fn a_401_expires_the_sign_in_and_keeps_the_file() {
     rig.sign_in_file("lip_OLD", far_future());
     rig.fake.on("GET", "/api/account", Reply::status(401));
     let mut c = rig.start();
-    send(&mut c, json!({"cmd": "lichess"}));
+    open_new_game(&mut c);
     let state = until(&mut c, "expiry", |s| lichess(s)["account"] == "expired");
     assert_eq!(
         lichess(&state)["text"],
@@ -272,9 +279,9 @@ fn a_401_expires_the_sign_in_and_keeps_the_file() {
 fn the_signed_out_menu_opens_nothing() {
     let rig = Rig::new("menu");
     let mut c = rig.start();
-    send(&mut c, json!({"cmd": "lichess"}));
+    open_new_game(&mut c);
     let state = c.state();
-    assert_eq!(state["screen"], "lichessMenu");
+    assert_eq!(state["screen"], "setup");
     assert_eq!(lichess(&state)["account"], "out");
     assert_eq!(
         lichess(&state)["text"],
@@ -282,10 +289,10 @@ fn the_signed_out_menu_opens_nothing() {
     );
     assert_eq!(c.net_created(), 0);
     assert!(rig.fake.requests().is_empty());
-    // `lichessBack` leads to the start menu, whose state carries no `lichess` object.
-    send(&mut c, json!({"cmd": "lichessBack"}));
+    // Back leads to Play, whose state carries no `lichess` object.
+    send(&mut c, json!({"cmd": "back"}));
     let state = c.state();
-    assert_eq!(state["screen"], "menu");
+    assert_eq!(state["screen"], "play");
     assert!(state["lichess"].is_null());
     c.shutdown();
 }
@@ -300,7 +307,7 @@ fn the_sign_in_screen_and_the_whole_sign_in() {
         Reply::json("{\"username\":\"Alice\"}"),
     );
     let mut c = rig.start();
-    send(&mut c, json!({"cmd": "lichess"}));
+    open_new_game(&mut c);
     assert_eq!(c.net_created(), 0);
     send(&mut c, json!({"cmd": "signIn"}));
     let state = c.state();
@@ -329,8 +336,8 @@ fn the_sign_in_screen_and_the_whole_sign_in() {
     );
 
     // Cancel: the listener closes, the menu is shown, no file.
-    send(&mut c, json!({"cmd": "signInCancel"}));
-    assert_eq!(c.state()["screen"], "lichessMenu");
+    send(&mut c, json!({"cmd": "back"}));
+    assert_eq!(c.state()["screen"], "setup");
     assert!(!rig.file().exists());
     assert!(c.net().is_none());
     std::thread::sleep(Duration::from_millis(100));
@@ -377,7 +384,7 @@ fn the_sign_in_screen_and_the_whole_sign_in() {
         page["state"].as_str().expect("state")
     );
     assert_eq!(http_get(port, &callback).0, 200);
-    let state = until(&mut c, "signed in", |s| s["screen"] == "lichessMenu");
+    let state = until(&mut c, "signed in", |s| s["screen"] == "setup");
     assert_eq!(lichess(&state)["account"], "in");
     assert_eq!(lichess(&state)["text"], "Signed in as Alice");
     let mode = fs::metadata(rig.file()).expect("file").permissions();
@@ -395,7 +402,7 @@ fn a_refused_exchange_can_be_tried_again() {
     let rig = Rig::new("refused");
     rig.fake.on("POST", "/api/token", Reply::status(400));
     let mut c = rig.start();
-    send(&mut c, json!({"cmd": "lichess"}));
+    open_new_game(&mut c);
     send(&mut c, json!({"cmd": "signIn"}));
     let wifi = c.state()["lichess"]["wifi"]
         .as_str()
@@ -449,7 +456,7 @@ fn an_unreadable_token_file_means_signed_out_and_is_kept() {
     let body = "{\"version\":2,\"token\":\"lip_NEW\",\"expires\":99999999999}";
     fs::write(rig.file(), body).expect("write");
     let mut c = rig.start();
-    send(&mut c, json!({"cmd": "lichess"}));
+    open_new_game(&mut c);
     assert_eq!(c.state()["lichess"]["account"], "out");
     assert_eq!(fs::read_to_string(rig.file()).expect("kept"), body);
     c.shutdown();

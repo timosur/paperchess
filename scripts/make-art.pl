@@ -4,8 +4,8 @@
 # shapes are tested per pixel on a grid four times finer than the picture and averaged.
 #   perl scripts/make-art.pl frontend
 # Avatars (72×72, black on white): avatar-engine, avatar-person.
-# Icons (56×56, black on transparent, strokes of at least 4 px): menu, takeback, resign, flip,
-# board, board-off, restart, abort, draw, done, moves.
+# Icons (56×56, black on transparent, strokes of at least 4 px): takeback, resign, flip,
+# board, board-off, restart, abort, draw, moves.
 use strict;
 use warnings;
 use Compress::Zlib;
@@ -125,13 +125,6 @@ avatar('avatar-person', sub {
 
 # ---- icons ----
 
-icon('menu', sub {
-    my $cv = shift;
-    rect($cv, 8, 10, 48, 17);
-    rect($cv, 8, 24.5, 48, 31.5);
-    rect($cv, 8, 39, 48, 46);
-});
-
 icon('takeback', sub {
     my $cv = shift;
     ring($cv, 30, 32, 12, 18, -180, 150);        # an arc over the top, from the left to the lower right
@@ -187,16 +180,49 @@ icon('draw', sub {
     rect($cv, 8, 34, 48, 41);
 });
 
-icon('done', sub {
-    my $cv = shift;
-    seg($cv, 9, 30, 22, 43, 7);
-    seg($cv, 22, 43, 48, 12, 7);
-});
-
 icon('moves', sub {
     my $cv = shift;                              # a list: a dot and a line, three times
     for my $y (10, 25, 40) {
         rect($cv, 6, $y, 13, $y + 7);
         rect($cv, 19, $y, 50, $y + 7);
     }
+});
+
+# The icons of menu-navigation: back (an arrow to the left), previous and next (the step
+# buttons), and the three group buttons of the home screen.
+
+icon('back', sub {
+    my $cv = shift;
+    seg($cv, 14, 28, 46, 28, 6);                # the shaft
+    poly($cv, [ [ 6, 28 ], [ 30, 12 ], [ 30, 44 ] ]);
+});
+
+icon('previous', sub {
+    my $cv = shift;                              # a bar and a triangle to the left
+    rect($cv, 8, 10, 15, 46);
+    poly($cv, [ [ 48, 10 ], [ 48, 46 ], [ 24, 28 ] ]);
+});
+
+icon('next', sub {
+    my $cv = shift;
+    poly($cv, [ [ 8, 10 ], [ 8, 46 ], [ 32, 28 ] ]);
+    rect($cv, 41, 10, 48, 46);
+});
+
+icon('play', sub {
+    my $cv = shift;                              # a triangle to the right
+    poly($cv, [ [ 18, 10 ], [ 18, 46 ], [ 46, 28 ] ]);
+});
+
+icon('practice', sub {
+    my $cv = shift;                              # a target
+    ring($cv, 28, 28, 12, 18);
+    disc($cv, 28, 28, 5);
+});
+
+icon('games', sub {
+    my $cv = shift;                              # a pawn
+    disc($cv, 28, 15, 8);
+    seg($cv, 28, 23, 28, 40, 12);
+    rect($cv, 14, 40, 42, 48);
 });

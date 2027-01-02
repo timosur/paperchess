@@ -35,6 +35,7 @@ use crate::engine::{
 use crate::game::{EngineState, Game, Status};
 use crate::lichess::client::NetError;
 use crate::lichess::flow::{Flow, SignInSettings};
+use crate::lichess::marker::Phase as MarkerPhase;
 use crate::lichess::net::{Net, NetEvent, EVENTS_PER_TURN};
 use crate::lichess::LichessTimings;
 use crate::puzzle::check::Step;
@@ -168,9 +169,18 @@ fn packaged_engine(backend_dir: &std::path::Path) -> Option<PathBuf> {
 
 /// Which screen the frontend shows (start-menu design decision 1). The game, the engine and the
 /// save work the same in both.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Screen {
+    /// The home screen: the three groups (menu-navigation).
     Menu,
+    /// The `Play` group: the saved game, New game, the board choice.
+    Play,
+    /// `New game`: the choice Stockfish | Lichess and its panel.
+    Setup,
+    /// The `Practice` group: Puzzles, Openings.
+    Practice,
+    /// The `Games` group: Recent games, Export.
+    Games,
     Offline,
     /// The list of archived games.
     Recent,
@@ -185,8 +195,6 @@ enum Screen {
     Puzzles,
     /// A puzzle being solved.
     LocalPuzzle,
-    /// The Lichess menu: sign in, sign out (sections 3 and later of `lichess-play`).
-    LichessMenu,
     /// The sign-in screen with the QR code.
     SignIn,
     /// The seek screen (a `seeking` marker is open).
@@ -195,6 +203,53 @@ enum Screen {
     Game,
     /// The export of the game or its position (`pdf-export`).
     Export,
+}
+
+impl Screen {
+    /// Every screen of the inventory (menu-navigation), for the parent table's tests.
+    #[cfg(test)]
+    const ALL: [Screen; 17] = [
+        Screen::Menu,
+        Screen::Play,
+        Screen::Setup,
+        Screen::Practice,
+        Screen::Games,
+        Screen::Offline,
+        Screen::Recent,
+        Screen::Review,
+        Screen::Marks,
+        Screen::Openings,
+        Screen::Opening,
+        Screen::Puzzles,
+        Screen::LocalPuzzle,
+        Screen::SignIn,
+        Screen::Seek,
+        Screen::Game,
+        Screen::Export,
+    ];
+
+    /// The wire name of the screen in the state message.
+    fn name(self) -> &'static str {
+        match self {
+            Screen::Menu => "menu",
+            Screen::Play => "play",
+            Screen::Setup => "setup",
+            Screen::Practice => "practice",
+            Screen::Games => "games",
+            Screen::Offline => "offline",
+            Screen::Recent => "recent",
+            Screen::Review => "review",
+            Screen::Marks => "marks",
+            Screen::Openings => "openings",
+            Screen::Opening => "opening",
+            Screen::Puzzles => "puzzles",
+            Screen::LocalPuzzle => "localPuzzle",
+            Screen::SignIn => "signIn",
+            Screen::Seek => "seek",
+            Screen::Game => "game",
+            Screen::Export => "export",
+        }
+    }
 }
 
 pub struct Controller {
@@ -273,6 +328,9 @@ pub struct Controller {
     sign_in_from_seek: bool,
     /// The sign-in screen was opened for a locked game that waits for a new token.
     sign_in_from_game: bool,
+    /// `New game` was opened with Lichess chosen (after a Lichess game ended); the frontend
+    /// seeds its opponent choice from the state while this is set.
+    setup_lichess: bool,
     /// The offline game changed or its last save failed: the next save has to write it.
     dirty: bool,
     /// The Lichess game of the game screen (`controller/play.rs`).
@@ -385,6 +443,7 @@ impl Controller {
             seek: seek::Seek::new(),
             sign_in_from_seek: false,
             sign_in_from_game: false,
+            setup_lichess: false,
             dirty,
             play: play::Play::new(),
             export: Default::default(),
@@ -574,82 +633,109 @@ impl Controller {
             eprintln!("paperchess: ignored a command without `cmd`");
             return;
         };
-        // While the user looks at an earlier move, only stepping and flipping do anything: the
-        // taps, `takeBack`, `resign`, `newGame` and `menu` are not reachable on that screen.
-        if self.look.is_some() && !matches!(cmd, "state" | "look" | "flip") {
+        // While the user looks at an earlier move, only stepping, flipping and leaving do
+        // anything: the taps, `takeBack`, `resign` and `newGame` are not reachable on that screen.
+        if self.look.is_some() && !matches!(cmd, "state" | "look" | "flip" | "back") {
             eprintln!("paperchess: ignored {:?} while looking back", short(cmd));
             self.watch_board();
             return;
         }
-        // The list, the viewer and the list of marks take their own commands, and `menu`; nothing
-        // of the game.
-        if matches!(self.screen, Screen::Recent | Screen::Review | Screen::Marks)
-            && !matches!(
+        // Every screen takes `state` and `back`, and only its own commands besides (menu-
+        // navigation): a command of another screen is ignored, never a panic.
+        let allowed = match self.screen {
+            Screen::Menu => matches!(
+                cmd,
+                "state" | "back" | "openPlay" | "openPractice" | "openGames"
+            ),
+            Screen::Play => matches!(
+                cmd,
+                "state" | "back" | "continueGame" | "setup" | "connectBoard" | "disconnectBoard"
+            ),
+            Screen::Setup => matches!(
                 cmd,
                 "state"
-                    | "menu"
-                    | "recent"
-                    | "recentPage"
-                    | "openGame"
+                    | "back"
+                    | "newGame"
+                    | "confirmNewGame"
+                    | "cancelNewGame"
+                    | "lichess"
+                    | "signIn"
+                    | "signOut"
+                    | "play"
+            ),
+            Screen::Practice => matches!(cmd, "state" | "back" | "puzzles" | "openings"),
+            Screen::Games => matches!(cmd, "state" | "back" | "recent" | "exportOpen"),
+            Screen::Offline => matches!(
+                cmd,
+                "state"
+                    | "back"
+                    | "move"
+                    | "promote"
+                    | "newGame"
+                    | "takeBack"
+                    | "resign"
+                    | "restartEngine"
+                    | "look"
+                    | "flip"
+                    | "exportOpen"
+                    | "connectBoard"
+                    | "disconnectBoard"
+                    | "confirmNewGame"
+                    | "cancelNewGame"
+            ),
+            Screen::Recent => matches!(cmd, "state" | "back" | "recentPage" | "openGame"),
+            Screen::Review => matches!(
+                cmd,
+                "state"
+                    | "back"
                     | "look"
                     | "flip"
                     | "analyse"
                     | "analysisStop"
                     | "marksList"
-                    | "marksPage"
                     | "marksOpen"
                     | "marksStep"
-                    | "marksClose"
                     | "exportOpen"
-            )
-        {
-            eprintln!("paperchess: ignored {:?} outside the game", short(cmd));
-            return;
-        }
-        // The export screen takes its own commands and nothing of the game.
-        if self.screen == Screen::Export && !matches!(cmd, "state" | "export" | "exportBack") {
-            eprintln!("paperchess: ignored {:?} on the export screen", short(cmd));
-            return;
-        }
-        // The puzzle screens take their own commands; the puzzle commands work nowhere else.
-        let puzzle_cmd = matches!(
-            cmd,
-            "puzzles"
-                | "puzzleChoose"
-                | "puzzleStart"
-                | "puzzleNext"
-                | "puzzleRetry"
-                | "puzzleHint"
-                | "puzzleBack"
-        );
-        let allowed = match self.screen {
-            Screen::Puzzles => matches!(cmd, "state" | "menu" | "puzzleChoose" | "puzzleStart"),
+            ),
+            Screen::Marks => matches!(
+                cmd,
+                "state" | "back" | "marksPage" | "marksOpen" | "marksStep"
+            ),
+            Screen::Openings => matches!(cmd, "state" | "back" | "openingsSide" | "openOpening"),
+            Screen::Opening => matches!(cmd, "state" | "back" | "openingPly" | "flip"),
+            Screen::Puzzles => matches!(cmd, "state" | "back" | "puzzleChoose" | "puzzleStart"),
             Screen::LocalPuzzle => matches!(
                 cmd,
                 "state"
+                    | "back"
                     | "move"
                     | "puzzleNext"
                     | "puzzleRetry"
                     | "puzzleHint"
-                    | "puzzleBack"
                     | "flip"
                     | "exportOpen"
             ),
-            Screen::Menu => !puzzle_cmd || cmd == "puzzles",
-            _ => !puzzle_cmd,
+            Screen::SignIn => matches!(cmd, "state" | "back" | "signIn"),
+            Screen::Seek => matches!(cmd, "state" | "back" | "seek" | "seekCancel" | "signIn"),
+            Screen::Game => matches!(
+                cmd,
+                "state"
+                    | "back"
+                    | "move"
+                    | "resign"
+                    | "abort"
+                    | "drawOffer"
+                    | "drawAccept"
+                    | "drawDecline"
+                    | "flip"
+                    | "signIn"
+                    | "connectBoard"
+                    | "disconnectBoard"
+            ),
+            Screen::Export => matches!(cmd, "state" | "back" | "export"),
         };
         if !allowed {
             eprintln!("paperchess: ignored {:?} on this screen", short(cmd));
-            return;
-        }
-        // The catalogue takes its own commands, and `menu`; nothing of the game.
-        if matches!(self.screen, Screen::Openings | Screen::Opening)
-            && !matches!(
-                cmd,
-                "state" | "menu" | "openings" | "openingsSide" | "openOpening" | "openingPly"
-            )
-        {
-            eprintln!("paperchess: ignored {:?} in the catalogue", short(cmd));
             return;
         }
         if cmd != "state" {
@@ -662,15 +748,23 @@ impl Controller {
         }
         match cmd {
             "state" => {}
+            "back" => self.back(),
+            "openPlay" => self.open_group(Screen::Play),
+            "openPractice" => self.open_group(Screen::Practice),
+            "openGames" => self.open_group(Screen::Games),
+            "setup" => {
+                if self.screen == Screen::Play {
+                    self.setup_lichess = false;
+                    self.screen = Screen::Setup;
+                }
+            }
             "move" if self.screen == Screen::LocalPuzzle && self.offline_mode() => {
                 self.puzzle_move(text("from"), text("to"), text("promotion"))
             }
             "exportOpen" => self.export_open(),
             "export" => self.export_run(text("kind")),
-            "exportBack" => self.export_back(),
             "puzzles" => self.open_puzzles(),
             "puzzleChoose" | "puzzleStart" | "puzzleNext" | "puzzleRetry" | "puzzleHint"
-            | "puzzleBack"
                 if !self.offline_mode() =>
             {
                 eprintln!("paperchess: ignored `{cmd}` while a Lichess game or seek is open");
@@ -687,41 +781,18 @@ impl Controller {
                 self.puzzle_board_follow();
             }
             "puzzleHint" => self.puzzles.hint(),
-            "puzzleBack" => {
-                self.puzzles.leave();
-                self.screen = Screen::Puzzles;
-                self.puzzle_board_leave();
-            }
-            "move" if self.offline_mode() => {
-                self.user_move(text("from"), text("to"), text("promotion"))
-            }
-            "promote" if self.offline_mode() => self.promote(text("piece")),
             "move" if self.play_active() => {
                 self.play_move(text("from"), text("to"), text("promotion"));
                 // A move by touch (or the picker's) is the game's new position for the board.
                 self.play_board_sync();
             }
-            "menu"
-                if matches!(
-                    self.screen,
-                    Screen::Menu
-                        | Screen::Offline
-                        | Screen::Recent
-                        | Screen::Review
-                        | Screen::Openings
-                        | Screen::Opening
-                        | Screen::Puzzles
-                        | Screen::LocalPuzzle
-                ) =>
-            {
-                self.screen = Screen::Menu;
-                self.leave_review();
-                self.puzzles.leave();
-                self.catalogue.close();
+            "move" if self.offline_mode() => {
+                self.user_move(text("from"), text("to"), text("promotion"))
             }
+            "promote" if self.offline_mode() => self.promote(text("piece")),
             "analyse" => self.analyse_command(),
             "analysisStop" => self.analysis_stop(),
-            "marksList" | "marksPage" | "marksOpen" | "marksStep" | "marksClose" => {
+            "marksList" | "marksPage" | "marksOpen" | "marksStep" => {
                 self.marks_command(cmd, &command)
             }
             "openings" => self.open_openings(),
@@ -736,16 +807,11 @@ impl Controller {
             "openingPly" if self.screen == Screen::Opening => {
                 self.catalogue.set_ply(command.get("ply"))
             }
-            "openingsSide" | "openOpening" | "openingPly" => {
-                eprintln!("paperchess: ignored {:?} on this screen", short(cmd))
-            }
             "recent" if self.offline_mode() => self.open_recent(),
             "recentPage" if self.offline_mode() => self.recent_page_command(command.get("page")),
             "openGame" if self.offline_mode() => self.open_game(text("id")),
-            "lichess" => self.open_lichess(),
-            "lichessBack" if self.screen == Screen::LichessMenu => self.screen = Screen::Menu,
+            "lichess" => self.choose_lichess(),
             "signIn" => self.sign_in(),
-            "signInCancel" => self.sign_in_cancel(),
             "signOut" => self.sign_out(),
             "play" => self.enter_seek(),
             "seek" => self.seek_command(
@@ -753,7 +819,6 @@ impl Controller {
                 command.get("rated").and_then(Value::as_bool),
             ),
             "seekCancel" => self.seek_cancel(),
-            "seekBack" => self.leave_seek(),
             "continueGame" if self.offline_mode() => self.continue_game(),
             "newGame" if self.offline_mode() => {
                 self.new_game(text("colour"), command.get("strength"))
@@ -763,14 +828,13 @@ impl Controller {
                     self.begin_game(colour, strength);
                 }
             }
-            "cancelNewGame" => {}
+            "cancelNewGame" if self.offline_mode() => {}
             "takeBack" if self.offline_mode() => self.take_back(),
             "resign" if self.play_active() => self.play_act(play::Act::Resign),
             "abort" if self.play_active() => self.play_act(play::Act::Abort),
             "drawOffer" if self.play_active() => self.play_act(play::Act::Offer),
             "drawAccept" if self.play_active() => self.play_act(play::Act::Accept),
             "drawDecline" if self.play_active() => self.play_act(play::Act::Decline),
-            "done" => self.play_done(),
             "resign" if self.offline_mode() => {
                 if self.game.resign().is_ok() {
                     self.changed();
@@ -787,10 +851,6 @@ impl Controller {
             "look" if self.screen == Screen::Review => self.review_look(command.get("to")),
             "look" if self.offline_mode() => self.look_command(command.get("to")),
             "restartEngine" if self.offline_mode() => self.restart_engine(),
-            "move" | "promote" | "continueGame" | "newGame" | "confirmNewGame" | "takeBack"
-            | "resign" | "restartEngine" | "recent" | "recentPage" | "openGame" => {
-                eprintln!("paperchess: refused `{cmd}`: a Lichess game or seek is open");
-            }
             "connectBoard" => {
                 self.board_notice = None;
                 self.board.connect();
@@ -1061,34 +1121,21 @@ impl Controller {
         }
     }
 
-    /// `openings`: the catalogue's list, from the menu or back from an opening; nothing from the
-    /// game or the archive screens.
+    /// `openings`: the catalogue's list, from `Practice` or back from an opening.
     fn open_openings(&mut self) {
-        if matches!(self.screen, Screen::Menu | Screen::Opening) {
+        if matches!(self.screen, Screen::Practice | Screen::Opening) {
             self.catalogue.show_list();
             self.screen = Screen::Openings;
         }
     }
 
-    /// `recent`: the list, from the menu (first page) or back from the viewer (the page it was
-    /// on).
+    /// `recent`: the list, from `Games` (first page).
     fn open_recent(&mut self) {
-        match self.screen {
-            Screen::Menu => self.recent_page = 1,
-            Screen::Review | Screen::Recent | Screen::Marks => {}
-            Screen::Offline
-            | Screen::Openings
-            | Screen::Opening
-            | Screen::Puzzles
-            | Screen::LocalPuzzle
-            | Screen::LichessMenu
-            | Screen::SignIn
-            | Screen::Seek
-            | Screen::Game
-            | Screen::Export => return,
+        if self.screen != Screen::Games {
+            return;
         }
         self.leave_review();
-        self.recent_page = self.recent_page.clamp(1, self.recent_pages());
+        self.recent_page = 1;
         self.screen = Screen::Recent;
     }
 
@@ -1508,13 +1555,133 @@ impl Controller {
         self.net.as_ref()
     }
 
-    /// `Play on Lichess`: the Lichess menu. A signed-out menu opens nothing; a signed-in one
-    /// asks for the name when it has none.
-    fn open_lichess(&mut self) {
+    /// The home screen's group buttons: Play, Practice or Games.
+    fn open_group(&mut self, group: Screen) {
         if self.screen != Screen::Menu {
             return;
         }
-        self.screen = Screen::LichessMenu;
+        self.screen = group;
+    }
+
+    /// The parent of every screen but Home (menu-navigation, design decision 3): where its
+    /// `Back` goes. Export and sign-in remember where they were opened from.
+    fn parent_of(&self, screen: Screen) -> Option<Screen> {
+        match screen {
+            Screen::Menu => None,
+            Screen::Play | Screen::Practice | Screen::Games => Some(Screen::Menu),
+            Screen::Setup | Screen::Offline | Screen::Seek | Screen::Game => {
+                Some(if screen == Screen::Setup || screen == Screen::Offline {
+                    Screen::Play
+                } else {
+                    Screen::Setup
+                })
+            }
+            Screen::Recent => Some(Screen::Games),
+            Screen::Review => Some(Screen::Recent),
+            Screen::Marks => Some(Screen::Review),
+            Screen::Openings => Some(Screen::Practice),
+            Screen::Opening => Some(Screen::Openings),
+            Screen::Puzzles => Some(Screen::Practice),
+            Screen::LocalPuzzle => Some(Screen::Puzzles),
+            Screen::SignIn => Some(if self.sign_in_from_game {
+                match self.lock.as_ref().map(|l| l.marker.phase) {
+                    Some(MarkerPhase::Seeking) => Screen::Seek,
+                    _ => Screen::Game,
+                }
+            } else if self.sign_in_from_seek {
+                Screen::Seek
+            } else {
+                Screen::Setup
+            }),
+            Screen::Export => Some(self.export.from().unwrap_or(Screen::Games)),
+        }
+    }
+
+    /// The `back` field of the state: `none` on Home, `inactive` where Back must not leave
+    /// (a running Lichess game, an open seek request, a token being exchanged), else `active`.
+    fn back_state(&self) -> &'static str {
+        if self.screen == Screen::Menu {
+            return "none";
+        }
+        let blocked = (self.screen == Screen::Game && self.lock.is_some() && !self.play_finished())
+            || (self.screen == Screen::Seek && !self.seek.choosing())
+            || (self.screen == Screen::SignIn && self.flow.exchanging());
+        if blocked {
+            "inactive"
+        } else {
+            "active"
+        }
+    }
+
+    /// The one `back` command (menu-navigation, design decision 5): modes first, then the screen's
+    /// own exit handler, then the parent. Ignored on Home and while inactive.
+    fn back(&mut self) {
+        if self.screen == Screen::Menu || self.back_state() == "inactive" {
+            eprintln!("paperchess: ignored `back` on {:?}", self.screen);
+            return;
+        }
+        // A mode that is open is left first; the screen stays.
+        if self.screen == Screen::Offline && self.look.is_some() {
+            self.leave_look();
+            return;
+        }
+        if self.screen == Screen::Review
+            && self.review.as_ref().is_some_and(|r| r.an.mistakes_mode())
+        {
+            if let Some(r) = self.review.as_mut() {
+                r.an.close_marks();
+            }
+            return;
+        }
+        // The tree lives in `parent_of` alone: the exit handler runs, then the parent is taken
+        // from the one table (menu-navigation, review N4). Seek, game and export set the screen
+        // themselves (or refuse, leaving the screen as it is).
+        let Some(parent) = self.parent_of(self.screen) else {
+            return;
+        };
+        match self.screen {
+            Screen::Setup => self.setup_lichess = false,
+            Screen::Review => self.leave_review(),
+            Screen::Marks => {
+                if let Some(r) = self.review.as_mut() {
+                    r.an.close_marks();
+                }
+            }
+            Screen::Opening => self.catalogue.show_list(),
+            Screen::LocalPuzzle => {
+                self.puzzles.leave();
+                self.puzzle_board_leave();
+            }
+            Screen::SignIn => {
+                self.sign_in_cancel();
+                if self.screen != Screen::SignIn {
+                    return;
+                }
+            }
+            Screen::Seek => {
+                self.leave_seek();
+                return;
+            }
+            Screen::Game => {
+                self.play_done();
+                return;
+            }
+            Screen::Export => {
+                self.export_back();
+                return;
+            }
+            _ => {}
+        }
+        self.screen = parent;
+    }
+
+    /// `lichess` on `New game`: the Lichess choice is made. Nothing is sent while signed out;
+    /// signed in with no name yet, the one name request of `lichess-play` is made here only.
+    fn choose_lichess(&mut self) {
+        if self.screen != Screen::Setup {
+            return;
+        }
+        self.setup_lichess = true;
         self.flow.menu_opened();
         if let Some(token) = self.flow.name_wanted() {
             if self.ensure_net().is_ok() {
@@ -1528,7 +1695,7 @@ impl Controller {
     /// `Sign in to Lichess`, `Sign in again` or `Try again`: the listener and the QR code. The
     /// network handle is made here, and nothing connects to Lichess before the callback.
     fn sign_in(&mut self) {
-        let from_menu = self.screen == Screen::LichessMenu && !self.flow.is_signed_in();
+        let from_setup = self.screen == Screen::Setup && !self.flow.is_signed_in();
         let from_seek =
             self.screen == Screen::Seek && self.seek.sign_in_again() && !self.flow.is_signed_in();
         let again = self.screen == Screen::SignIn && self.flow.sign_in_failed();
@@ -1541,10 +1708,10 @@ impl Controller {
         if from_game {
             return self.open_resume_sign_in();
         }
-        if !(from_menu || from_seek || again) {
+        if !(from_setup || from_seek || again) {
             return;
         }
-        if from_menu {
+        if from_setup {
             self.sign_in_from_seek = false;
         } else if from_seek {
             self.sign_in_from_seek = true;
@@ -1569,7 +1736,7 @@ impl Controller {
         }
     }
 
-    /// Where a sign-in that ended returns to: the Lichess menu, or the seek screen it came from.
+    /// Where a sign-in that ended returns to: `New game`, or the seek screen it came from.
     fn sign_in_return(&mut self) -> Screen {
         if self.sign_in_from_game {
             return self.resume_signed_in();
@@ -1577,13 +1744,14 @@ impl Controller {
         if std::mem::take(&mut self.sign_in_from_seek) && self.return_to_seek() {
             Screen::Seek
         } else {
-            Screen::LichessMenu
+            Screen::Setup
         }
     }
 
-    /// `Sign out` in the Lichess menu: the file goes at once, the revoke request after it.
+    /// `Sign out` in the Lichess panel of `New game`: the file goes at once, the revoke request
+    /// after it. Inactive while a seek or a game is open (those screens do not show New game).
     fn sign_out(&mut self) {
-        if self.screen != Screen::LichessMenu || !self.flow.can_sign_out() {
+        if self.screen != Screen::Setup || !self.flow.can_sign_out() {
             return;
         }
         if self.flow.is_signed_in() && self.ensure_net().is_ok() {
@@ -1887,23 +2055,11 @@ impl Controller {
         let Some(map) = state.as_object_mut() else {
             return state;
         };
-        let screen = match self.screen {
-            Screen::Menu => "menu",
-            Screen::Offline => "offline",
-            Screen::Recent => "recent",
-            Screen::LichessMenu => "lichessMenu",
-            Screen::SignIn => "signIn",
-            Screen::Seek => "seek",
-            Screen::Game => "game",
-            Screen::Review => "review",
-            Screen::Puzzles => "puzzles",
-            Screen::LocalPuzzle => "localPuzzle",
-            Screen::Export => "export",
-            Screen::Marks => "marks",
-            Screen::Openings => "openings",
-            Screen::Opening => "opening",
-        };
-        map.insert("screen".into(), json!(screen));
+        map.insert("screen".into(), json!(self.screen.name()));
+        map.insert("back".into(), json!(self.back_state()));
+        if self.screen == Screen::Setup {
+            map.insert("setupLichess".into(), json!(self.setup_lichess));
+        }
         if self.play_active() {
             for (key, value) in self.play_fields() {
                 map.insert(key.into(), value);
@@ -1944,7 +2100,7 @@ impl Controller {
         map.insert(
             "lichess".into(),
             match self.screen {
-                Screen::LichessMenu => self.flow.menu_state(),
+                Screen::Setup => self.flow.menu_state(),
                 Screen::SignIn => self.flow.sign_in_state(),
                 Screen::Seek => self.seek_state(),
                 Screen::Game if self.play_active() => self.play_lichess_state(),

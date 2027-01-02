@@ -4,7 +4,7 @@
 //!
 //! Order of a seek: the `seeking` marker is written, the event stream is opened and must answer
 //! `200`, then `POST /api/board/seek` is sent and its connection stays open. Closing that
-//! connection cancels the seek. `seekBack` works only while nothing was sent (`Step::Choosing`),
+//! connection cancels the seek. `back` works only while nothing was sent (`Step::Choosing`),
 //! `seekCancel` after that.
 
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -168,6 +168,11 @@ impl Seek {
         self.sign_in_again
     }
 
+    /// The choices are shown: no seek request was sent (Back may leave then).
+    pub fn choosing(&self) -> bool {
+        matches!(self.step, Step::Choosing)
+    }
+
     fn pick(&self) -> Option<Pick> {
         match &self.step {
             Step::Opening(p)
@@ -276,7 +281,8 @@ impl Controller {
         }
         self.drop_lock();
         self.seek.status = None;
-        self.screen = Screen::LichessMenu;
+        self.screen = Screen::Setup;
+        self.setup_lichess = true;
         self.settle();
     }
 

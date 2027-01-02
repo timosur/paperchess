@@ -157,7 +157,7 @@ done
 The captured pieces of the player bars are the same drawings at 36×36 px
 (`frontend/small-<colour><piece>.png`, queen, rook, bishop, knight and pawn of both colours), made
 the same way with `--output-width 36 --output-height 36`. The avatars (`avatar-engine`,
-`avatar-person`, 72×72) and the icons of the buttons (56×56) are our own work, drawn by
+`avatar-person`, 72×72) and the icons of the buttons (56×56: `back`, `previous`, `next` for the header and the step buttons, `play`, `practice`, `games` for the group buttons, and the rest) are our own work, drawn by
 `perl scripts/make-art.pl frontend` (core Perl only) and committed; `scripts/check-art.pl` checks
 their sizes and content as part of `make check`. The board pieces and the captured pieces in the
 sandbox were rendered with `resvg`, not `cairosvg`; the icons and avatars are drawn by

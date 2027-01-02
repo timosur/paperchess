@@ -22,13 +22,13 @@ TestCase {
     Component {
         id: seekComponent
 
-        SeekScreen {}
+        SeekScreenWithHeader {}
     }
 
     Component {
-        id: lichessMenuComponent
+        id: newGameComponent
 
-        LichessMenu {}
+        NewGameScreen {}
     }
 
     Component {
@@ -39,10 +39,14 @@ TestCase {
 
     function seek(info, extra) {
         const f = createTemporaryObject(fakeComponent, testCase);
-        f.state = H.state(Object.assign({
-                "screen": "seek",
-                "lichess": info
-            }, extra || {}));
+        const st = Object.assign({
+            "screen": "seek",
+            "lichess": info
+        }, extra || {});
+        // The seek's status line sits in the header now: it comes from the state's `status`.
+        if (info && typeof info.status === "string" && !("status" in st))
+            st.status = info.status;
+        f.state = H.state(st);
         return createTemporaryObject(seekComponent, testCase, {
                 "backend": f
             });
@@ -81,28 +85,26 @@ TestCase {
         return shown.map(s => s[0]);
     }
 
-    readonly property var everything: ["seekStatus", "seekTitle", "seekLine", "seek-casual", "seek-rated", "seek-control-0", "seek-control-1", "seek-control-2", "seek-control-3", "seek-control-4", "seekLooking", "seekChosen", "seek-cancel", "seek-back", "seek-signin"]
+    readonly property var everything: ["statusLine", "seekTitle", "seekLine", "seek-casual", "seek-rated", "seek-control-0", "seek-control-1", "seek-control-2", "seek-control-3", "seek-control-4", "seekLooking", "seekChosen", "seek-cancel", "seek-signin"]
 
     // game-screen: The seek choices
     function test_the_seek_choices_are_where_the_design_puts_them() {
         const s = seek(H.seekInfo({}));
         const shown = checkLayout(s, everything);
-        compare(shown, ["seekStatus", "seekTitle", "seekLine", "seek-casual", "seek-rated", "seek-control-0", "seek-control-1", "seek-control-2", "seek-control-3", "seek-control-4", "seek-back"]);
-        compare(H.find(s, "seekTitle").text, "Play a game");
+        compare(shown, ["seekTitle", "seekLine", "seek-casual", "seek-rated", "seek-control-0", "seek-control-1", "seek-control-2", "seek-control-3", "seek-control-4"]);
+        compare(H.find(s, "seekTitle").text, "Find a game");
         compare(H.find(s, "seekLine").text, "Random opponent · casual");
-        compare(box(H.find(s, "seekTitle")).slice(1, 2).concat(H.find(s, "seekTitle").y + H.find(s, "seekTitle").height), [130, 230]);
-        compare(box(H.find(s, "seek-casual")), [24, 290, 672, 120]);
-        compare(box(H.find(s, "seek-rated")), [708, 290, 672, 120]);
+        compare(box(H.find(s, "seekTitle")).slice(1, 2).concat(H.find(s, "seekTitle").y + H.find(s, "seekTitle").height), [148, 248]);
+        compare(box(H.find(s, "seek-casual")), [24, 308, 672, 120]);
+        compare(box(H.find(s, "seek-rated")), [708, 308, 672, 120]);
         verify(H.find(s, "seek-casual").chosen);
         verify(!H.find(s, "seek-rated").chosen);
         const labels = ["Rapid 10 + 0", "Rapid 10 + 5", "Rapid 15 + 10", "Classical 30 + 0", "Classical 30 + 20"];
         for (let i = 0; i < 5; i++) {
             const b = H.find(s, "seek-control-" + i);
-            compare(box(b), [24, 450 + 170 * i, 1356, 150]);
+            compare(box(b), [24, 468 + 170 * i, 1356, 150]);
             compare(b.label, labels[i]);
         }
-        compare(box(H.find(s, "seek-back")), [24, 1722, 600, 150]);
-        compare(H.find(s, "seek-back").label, "Back");
     }
 
     // lichess-seek: Choosing rated
@@ -128,7 +130,7 @@ TestCase {
         mouseClick(H.find(s, "seek-rated"));
         verify(s.rated);
         s.backend.state = H.state({
-                "screen": "lichessMenu",
+                "screen": "setup",
                 "lichess": H.menuInfo({
                     "account": "in"
                 })
@@ -152,10 +154,10 @@ TestCase {
                 "back": false
             }));
         const shown = checkLayout(s, everything);
-        compare(shown, ["seekStatus", "seekTitle", "seekLine", "seekLooking", "seekChosen", "seek-cancel"]);
+        compare(shown, ["seekTitle", "seekLine", "seekLooking", "seekChosen", "seek-cancel"]);
         compare(H.find(s, "seekLooking").text, "Looking for an opponent…");
         compare(H.find(s, "seekChosen").text, "Rapid 10 + 5 · casual");
-        compare(box(H.find(s, "seek-cancel")), [24, 600, 1356, 150]);
+        compare(box(H.find(s, "seek-cancel")), [24, 618, 1356, 150]);
         compare(H.find(s, "seek-cancel").label, "Cancel seek");
         mouseClick(H.find(s, "seek-cancel"));
         compare(s.backend.commands, [
@@ -180,7 +182,7 @@ TestCase {
         const s = seek(H.seekInfo({
                 "status": "Seek cancelled."
             }));
-        compare(H.find(s, "seekStatus").text, "Seek cancelled.");
+        compare(H.find(s, "statusLine").text, "Seek cancelled.");
         verify(H.find(s, "seek-control-0").visible);
     }
 
@@ -191,7 +193,7 @@ TestCase {
                 "signInAgain": true
             }));
         const shown = checkLayout(s, everything);
-        compare(shown, ["seekStatus", "seekTitle", "seekLine", "seek-back", "seek-signin"]);
+        compare(shown, ["statusLine", "seekTitle", "seekLine", "seek-signin"]);
         compare(H.find(s, "seek-signin").label, "Sign in again");
         mouseClick(H.find(s, "seek-signin"));
         compare(s.backend.commands, [
@@ -201,26 +203,35 @@ TestCase {
             ]);
     }
 
-    // The lost-seek state: the choices without Back (the backend keeps a marker to resolve).
-    function test_back_is_hidden_when_the_backend_does_not_offer_it() {
+    // The seek screen has no Back of its own (menu-navigation): the one header Back is inactive
+    // while a seek is open, so the screen offers only its choices.
+    function test_the_seek_screen_has_no_back_button_of_its_own() {
         const s = seek(H.seekInfo({
                 "back": false,
                 "status": "The seek was cancelled."
             }));
-        verify(!H.find(s, "seek-back").visible);
+        verify(H.find(s, "seek-back") === null);
         verify(H.find(s, "seek-control-0").visible);
         mouseClick(H.find(s, "seek-control-0"));
         compare(s.backend.commands.length, 1);
     }
 
-    function test_back_sends_seek_back() {
-        const s = seek(H.seekInfo({}));
-        mouseClick(H.find(s, "seek-back"));
-        compare(s.backend.commands, [
-                {
-                    "cmd": "seekBack"
-                }
-            ]);
+    // While a seek is open the one header Back is inactive (the backend says `inactive`).
+    function test_back_is_inactive_while_a_seek_is_open() {
+        const main = createTemporaryObject(mainComponent, testCase);
+        const backend = main.children[0];
+        backend.state = H.state({
+                "screen": "seek",
+                "back": "inactive",
+                "lichess": H.seekInfo({
+                    "phase": "waiting",
+                    "label": "Rapid 10 + 5"
+                })
+            });
+        const back = H.find(main, "backButton");
+        verify(back.visible);
+        verify(!back.active);
+        mouseClick(back);
     }
 
     function test_a_locked_seek_shows_only_its_status() {
@@ -230,7 +241,7 @@ TestCase {
                 "status": "Resuming your Lichess game…"
             }));
         const shown = checkLayout(s, everything);
-        compare(shown, ["seekStatus", "seekTitle", "seekLine"]);
+        compare(shown, ["statusLine", "seekTitle", "seekLine"]);
     }
 
     // A seek left unresolved by a 401 offers `Sign in again` and nothing else: no choice, no `Back`.
@@ -242,9 +253,9 @@ TestCase {
                 "status": "Your Lichess sign-in is no longer valid."
             }));
         const shown = checkLayout(s, everything);
-        compare(shown, ["seekStatus", "seekTitle", "seekLine", "seek-signin"]);
+        compare(shown, ["statusLine", "seekTitle", "seekLine", "seek-signin"]);
         compare(H.find(s, "seek-signin").label, "Sign in again");
-        verify(!H.find(s, "seek-back").visible);
+        verify(H.find(s, "seek-back") === null);
         verify(!H.find(s, "seek-control-0").visible);
     }
 
@@ -257,8 +268,8 @@ TestCase {
                 "status": "The seek was cancelled."
             }));
         const shown = checkLayout(s, everything);
-        compare(shown, ["seekStatus", "seekTitle", "seekLine"]);
-        compare(H.find(s, "seekStatus").text, "The seek was cancelled.");
+        compare(shown, ["statusLine", "seekTitle", "seekLine"]);
+        compare(H.find(s, "statusLine").text, "The seek was cancelled.");
     }
 
     // game-screen: Hostile state (the seek fields)
@@ -298,53 +309,56 @@ TestCase {
     function test_leaving_is_not_offered_while_a_game_runs() {
         const main = createTemporaryObject(mainComponent, testCase);
         const backend = main.children[0];
-        const names = ["lichess-back", "lichess-signout", "lichess-play", "seek-back", "menu-start"];
+        const names = ["choice-stockfish", "seek-cancel", "home-play", "backButton"];
         const visible = () => names.filter(n => H.find(main, n).visible);
-        // A seek that is open: only `Cancel seek` leaves it.
+        // A seek that is open: only `Cancel seek` leaves it, the header Back is inactive.
         backend.state = H.state({
                 "screen": "seek",
+                "back": "inactive",
                 "lichess": H.seekInfo({
                     "phase": "waiting",
                     "label": "Rapid 10 + 5",
                     "back": false
                 })
             });
-        compare(visible(), []);
+        compare(visible(), ["seek-cancel", "backButton"]);
+        verify(!H.find(main, "backButton").active);
         verify(H.find(main, "seek-cancel").visible);
-        // A game that is open (the state of a game the frontend cannot show yet): the menus of
-        // the Lichess screens are not shown, so neither `Back to menu` nor `Sign out` is.
-        const lichessMenu = createTemporaryObject(lichessMenuComponent, testCase, {
+        // A game that is open: the New game screen is not shown, and Back is inactive while the
+        // game runs.
+        const setup = createTemporaryObject(newGameComponent, testCase, {
                 "backend": backend
             });
         backend.state = H.state({
                 "screen": "game",
+                "back": "inactive",
                 "lichess": H.menuInfo({
                     "account": "in"
                 })
             });
-        verify(!H.find(lichessMenu, "lichess-back").visible);
-        verify(!H.find(lichessMenu, "lichess-signout").visible);
-        verify(!H.find(main, "lichess-back").visible);
-        verify(!H.find(main, "lichess-signout").visible);
-        verify(!H.find(main, "seek-back").visible);
+        verify(!setup.open);
+        verify(!H.find(main, "choice-stockfish").visible);
+        verify(!H.find(main, "home-play").visible);
+        verify(H.find(main, "backButton").visible);
+        verify(!H.find(main, "backButton").active);
     }
 
-    // lichess-play: `Play a game` is on now that the game screen exists, and sends `play`.
-    function test_play_a_game_is_active_and_sends_play() {
+    // lichess-play: `Find a game` on New game sends `play` when signed in.
+    function test_find_a_game_is_active_and_sends_play() {
         const f = createTemporaryObject(fakeComponent, testCase);
         f.state = H.state({
-                "screen": "lichessMenu",
+                "screen": "setup",
+                "setupLichess": true,
                 "lichess": H.menuInfo({
                     "account": "in"
                 })
             });
-        const menu = createTemporaryObject(lichessMenuComponent, testCase, {
+        const setup = createTemporaryObject(newGameComponent, testCase, {
                 "backend": f
             });
-        const play = H.find(menu, "lichess-play");
-        verify(menu.playEnabled);
-        verify(play.active);
-        mouseClick(play);
+        const action = H.find(setup, "lichess-action");
+        verify(action.active);
+        mouseClick(action);
         compare(f.commands, [{
                 "cmd": "play"
             }]);

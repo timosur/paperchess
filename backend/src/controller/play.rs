@@ -986,8 +986,16 @@ impl Controller {
         }
     }
 
-    /// `done`: leave a finished game (or one the app cannot play) for the Lichess menu. The
-    /// marker of a game that cannot be played goes here; the engine may run again.
+    /// `back` after the end of a Lichess game (or one the app cannot play): leave for `New game`
+    /// with Lichess chosen (`done` of `lichess-play` is the same way out). The marker of a game
+    /// that cannot be played goes here; the engine may run again.
+    /// The game on the screen is over, unsupported or released: Back may leave it.
+    pub(super) fn play_finished(&self) -> bool {
+        self.play.game.as_ref().is_some_and(LiveGame::is_over)
+            || self.play.error == Some(LiveError::Unsupported)
+            || self.play.released.is_some()
+    }
+
     pub(super) fn play_done(&mut self) {
         let over = self.play.game.as_ref().is_some_and(LiveGame::is_over);
         let unsupported = self.play.error == Some(LiveError::Unsupported);
@@ -1002,7 +1010,8 @@ impl Controller {
         self.stop_streams_after_lock();
         self.play.reset();
         self.flow.menu_opened();
-        self.screen = Screen::LichessMenu;
+        self.screen = Screen::Setup;
+        self.setup_lichess = true;
         self.net_changed = true;
         self.settle();
     }
