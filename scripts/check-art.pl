@@ -59,7 +59,7 @@ sub read_png {
 
 my @files = (
     (map { [ $_, 72 ] } qw(avatar-engine avatar-person)),
-    (map { [ $_, 56 ] } qw(menu moves takeback resign flip board board-off restart abort draw done back previous next play practice games)),
+    (map { [ $_, 56 ] } qw(moves takeback resign flip board board-off restart abort draw back previous next play practice games)),
     (map { my $c = $_; map { [ "small-$c$_", 36 ] } qw(Q R B N P) } qw(w b)),
     (map { my $c = $_; map { [ "piece-$c$_", 140 ] } qw(K Q R B N P) } qw(w b)),
 );

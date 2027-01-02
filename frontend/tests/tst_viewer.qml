@@ -177,7 +177,7 @@ TestCase {
         verify(H.find(screen, "buttons").visible);
     }
 
-    function test_the_viewer_row_has_recent_games_and_goes_back_to_the_list() {
+    function test_the_viewer_row_has_the_steps_and_no_own_exit() {
         const screen = makeScreen(archived(6));
         compare(labels(H.find(screen, "stepButtons")), ["Start", "Previous", "Next", "End", "Flip board", "Analyse"]);
         compare(H.find(screen, "statusLine").text, "Checkmate — you win.");

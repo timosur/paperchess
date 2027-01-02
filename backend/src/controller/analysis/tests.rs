@@ -412,17 +412,13 @@ fn leaving_the_viewer_stops_the_analysis_and_no_engine_remains() {
             c.state()["analysis"]["done"].as_u64().unwrap() >= 2
         });
         cmd(&mut c, leave);
-        assert_ne!(c.state()["screen"], "review");
+        assert_eq!(c.state()["screen"], "recent");
         assert_eq!(dir.alive(), 0, "no engine process remains");
         assert!(!c.analysis.owns_engine());
         // What was done is on disk.
         let file = dir.0.join("analysis").join(format!("{}.json", entry.id));
         assert!(file.is_file());
         // The viewer, opened again from the list, offers to go on.
-        if c.state()["screen"] != "recent" {
-            cmd(&mut c, json!({"cmd": "back"}));
-        }
-        assert_eq!(c.state()["screen"], "recent");
         cmd(&mut c, json!({"cmd": "openGame", "id": entry.id}));
         assert_eq!(c.state()["analysis"]["state"], "partial");
         let done = c.state()["analysis"]["done"].as_u64().unwrap();

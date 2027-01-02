@@ -4,7 +4,7 @@
 //!
 //! Order of a seek: the `seeking` marker is written, the event stream is opened and must answer
 //! `200`, then `POST /api/board/seek` is sent and its connection stays open. Closing that
-//! connection cancels the seek. `seekBack` works only while nothing was sent (`Step::Choosing`),
+//! connection cancels the seek. `back` works only while nothing was sent (`Step::Choosing`),
 //! `seekCancel` after that.
 
 use std::time::{Duration, Instant, UNIX_EPOCH};

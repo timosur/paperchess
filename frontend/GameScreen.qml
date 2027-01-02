@@ -337,8 +337,8 @@ Rectangle {
         }
     }
 
-    // While an earlier move or an archived game is shown: `Close` (or `Recent games`), the steps
-    // and `Flip board`. Inactive buttons are drawn inactive, not hidden, so nothing moves.
+    // While an earlier move or an archived game is shown: the steps and `Flip board`. Inactive
+    // buttons are drawn inactive, not hidden, so nothing moves.
     Row {
         id: stepButtons
 
@@ -502,7 +502,7 @@ Rectangle {
         }
 
         ScreenButton {
-            objectName: "marks-back"
+            objectName: "marks-previous-move"
             width: (marksButtons.width - 60) / 6
             height: marksButtons.height
             label: Texts.stepBack
@@ -515,7 +515,7 @@ Rectangle {
         }
 
         ScreenButton {
-            objectName: "marks-forward"
+            objectName: "marks-next-move"
             width: (marksButtons.width - 60) / 6
             height: marksButtons.height
             label: Texts.stepForward

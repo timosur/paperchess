@@ -1,7 +1,7 @@
 // The sign-in screen (lichess-auth, design decision 14), laid out at 1404×1872: the status, three
 // steps, the QR code, the two addresses, the hint and the buttons. Nothing is animated and the QR
 // code is drawn once: only the status line, the hint and the buttons change. It shows what the
-// backend's `lichess` object says and sends `signInCancel` and `signIn`.
+// backend's `lichess` object says and sends `signIn`; Back in the header cancels.
 pragma ComponentBehavior: Bound
 import QtQuick
 import "Texts.js" as Texts

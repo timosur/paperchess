@@ -1,6 +1,6 @@
 // One opening of the catalogue on a board (opening-library design decision 5): the header, a board
-// of 1080 px that takes no moves, the line as text, `Back`, `Forward` and `Start`, the idea text
-// and `Back to list`, laid out at 1404×1872. The backend owns the ply and the position; this
+// of 1080 px that takes no moves, the line as text, `Start`, `Previous` and `Next`, the idea
+// text and the header's Back, laid out at 1404×1872. The backend owns the ply and the position; this
 // draws them and sends `openingPly`. `backend` is Backend.qml, or a stand-in in the tests.
 pragma ComponentBehavior: Bound
 import QtQuick

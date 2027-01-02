@@ -347,10 +347,10 @@ TestCase {
                 }], ["marks-next", {
                     "cmd": "marksStep",
                     "to": "next"
-                }], ["marks-back", {
+                }], ["marks-previous-move", {
                     "cmd": "look",
                     "to": "back"
-                }], ["marks-forward", {
+                }], ["marks-next-move", {
                     "cmd": "look",
                     "to": "forward"
                 }], ["marks-flip", {
@@ -402,8 +402,8 @@ TestCase {
                 },
                 "mark": null
             }));
-        verify(!button(screen, "marks-back").active);
-        verify(button(screen, "marks-forward").active);
+        verify(!button(screen, "marks-previous-move").active);
+        verify(button(screen, "marks-next-move").active);
         screen = makeScreen(atMark({}, {
                 "view": {
                     "kind": "archive",
@@ -413,8 +413,8 @@ TestCase {
                 },
                 "mark": null
             }));
-        verify(button(screen, "marks-back").active);
-        verify(!button(screen, "marks-forward").active);
+        verify(button(screen, "marks-previous-move").active);
+        verify(!button(screen, "marks-next-move").active);
     }
 
     // ---- layout at 1404×1872 ----

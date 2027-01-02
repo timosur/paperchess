@@ -21,30 +21,10 @@ Rectangle {
     readonly property bool boardChosen: boardState !== "disconnected"
     readonly property bool boardAvailable: ready && gameState.boardAvailable === true
 
-    // The choices for a new game are kept here, so they survive a state while Play is open.
-    property string colour: "white"
-    property int strength: 1800
-    property bool seeded: false
-
     visible: open
     width: 1404
     height: 1872
     color: "white"
-
-    function seed(): void {
-        if (seeded || gameState === null || gameState.screen !== "play")
-            return;
-        seeded = true;
-        colour = gameState.userColour === "black" ? "black" : "white";
-        strength = gameState.strength;
-    }
-
-    onOpenChanged: {
-        seeded = false;
-        seed();
-    }
-    onGameStateChanged: seed()
-    Component.onCompleted: seed()
 
     function send(command: var): void {
         if (backend && ready)

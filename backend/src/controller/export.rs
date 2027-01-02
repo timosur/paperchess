@@ -1,5 +1,5 @@
 //! Export in the controller (change `pdf-export`, sections 4 and 5): the screen `export`, the
-//! commands `exportOpen`, `export {kind}` and `exportBack`, and the `export` fields of the
+//! commands `exportOpen`, `export {kind}` and `back`, and the `export` fields of the
 //! state. It opens from the menu and the game screen (the running game), the archive viewer (the
 //! archived game, with the mistake pages of its analysis) and the puzzle screen (the puzzle).
 //! The files are written by `crate::export`; this file only joins them to the loop. The file

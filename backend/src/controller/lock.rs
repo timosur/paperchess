@@ -57,7 +57,7 @@ pub(super) struct Lock {
     /// A listed game is looked at again then.
     pub recheck: Option<Instant>,
     /// Restored from the marker at start: it ends only by the rules of design 9 and by
-    /// `account/playing`, never by `seekBack`.
+    /// `account/playing`, never by `back`.
     pub resumed: bool,
     pub resume: Resume,
 }

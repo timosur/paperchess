@@ -1926,7 +1926,10 @@ fn back_after_a_lichess_game_asks_the_pending_offline_reply_again() {
         let mut c = rig.start();
         send(&mut c, json!({"cmd":"openPlay"}));
         send(&mut c, json!({"cmd":"setup"}));
-        send(&mut c, json!({"cmd":"newGame","colour":"white","strength":1800}));
+        send(
+            &mut c,
+            json!({"cmd":"newGame","colour":"white","strength":1800}),
+        );
         send(&mut c, json!({"cmd":"move","from":"e2","to":"e4"}));
         until_gos(&mut c, "the engine to be asked", |_| rig.gos() >= 1);
         c.shutdown();
@@ -1937,7 +1940,9 @@ fn back_after_a_lichess_game_asks_the_pending_offline_reply_again() {
     rig.engine_is_off(&c, 0);
     inject_line(&mut c, full("", 600_000, 600_000));
     inject_line(&mut c, ended("", "resign", Some("black")));
-    until(&mut c, "the game over", |c| c.lichess_mode() && c.state()["back"] == "active");
+    until(&mut c, "the game over", |c| {
+        c.lichess_mode() && c.state()["back"] == "active"
+    });
     rig.engine_is_off(&c, 0);
     send(&mut c, json!({"cmd":"back"}));
     assert_eq!(c.state()["screen"], "setup");

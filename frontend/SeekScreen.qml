@@ -1,6 +1,7 @@
 // The seek screen (lichess-seek, design decision 14): the choice `Casual` / `Rated`, five time
-// controls and `Back`; while a seek is open `Looking for an opponent…` and `Cancel seek`. It shows
-// what the backend's `lichess` object says and sends `seek`, `seekCancel`, `seekBack` and `signIn`.
+// controls and the header's Back; while a seek is open `Looking for an opponent…` and
+// `Cancel seek`. It shows
+// what the backend's `lichess` object says and sends `seek`, `seekCancel` and `signIn`.
 // The choice `Casual` / `Rated` is not remembered: every visit starts as `Casual`.
 pragma ComponentBehavior: Bound
 import QtQuick

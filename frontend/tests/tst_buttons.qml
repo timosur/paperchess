@@ -189,7 +189,7 @@ TestCase {
     function test_a_chosen_button_and_a_button_without_an_icon_show_no_icon() {
         const chosen = createTemporaryObject(buttonComponent, testCase, {
                 "label": "Strong",
-                "icon": "menu.png",
+                "icon": "back.png",
                 "chosen": true
             });
         verify(!icon(chosen).visible);

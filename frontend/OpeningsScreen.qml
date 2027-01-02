@@ -1,5 +1,5 @@
 // The list of the opening catalogue (opening-library design decision 5): the title, the two side
-// buttons, up to 14 rows and `Back to menu`, laid out at 1404×1872. Nothing scrolls; the list area
+// buttons, up to 14 rows and the header's Back, laid out at 1404×1872. Nothing scrolls; the list area
 // has a fixed height. It shows what the backend's state message says and sends commands;
 // `backend` is Backend.qml, or a stand-in in the tests.
 pragma ComponentBehavior: Bound

@@ -1,6 +1,6 @@
 //! The analysis of an archived game in the controller (change `game-analysis`): the commands
-//! `analyse`, `analysisStop`, `marksList`, `marksPage`, `marksOpen`, `marksStep` and
-//! `marksClose`, the engine that scores one position per loop turn, the saving of the result,
+//! `analyse`, `analysisStop`, `marksList`, `marksPage`, `marksOpen` and `marksStep`,
+//! the engine that scores one position per loop turn, the saving of the result,
 //! and the fields of the state. The rules are in `crate::analysis`; this file only joins them
 //! to the loop. Nothing here touches the saved game or the archive.
 
@@ -432,10 +432,6 @@ impl Controller {
                     }
                     None => eprintln!("paperchess: ignored a `marksStep` that goes nowhere"),
                 }
-            }
-            ("marksClose", Screen::Marks | Screen::Review) => {
-                r.an.mode = Mode::Viewer;
-                self.screen = Screen::Review;
             }
             _ => eprintln!("paperchess: ignored {cmd:?} outside the marks"),
         }

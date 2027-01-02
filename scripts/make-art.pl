@@ -4,8 +4,8 @@
 # shapes are tested per pixel on a grid four times finer than the picture and averaged.
 #   perl scripts/make-art.pl frontend
 # Avatars (72×72, black on white): avatar-engine, avatar-person.
-# Icons (56×56, black on transparent, strokes of at least 4 px): menu, takeback, resign, flip,
-# board, board-off, restart, abort, draw, done, moves.
+# Icons (56×56, black on transparent, strokes of at least 4 px): takeback, resign, flip,
+# board, board-off, restart, abort, draw, moves.
 use strict;
 use warnings;
 use Compress::Zlib;
@@ -125,13 +125,6 @@ avatar('avatar-person', sub {
 
 # ---- icons ----
 
-icon('menu', sub {
-    my $cv = shift;
-    rect($cv, 8, 10, 48, 17);
-    rect($cv, 8, 24.5, 48, 31.5);
-    rect($cv, 8, 39, 48, 46);
-});
-
 icon('takeback', sub {
     my $cv = shift;
     ring($cv, 30, 32, 12, 18, -180, 150);        # an arc over the top, from the left to the lower right
@@ -185,12 +178,6 @@ icon('draw', sub {
     my $cv = shift;                              # an equals sign: the game is level
     rect($cv, 8, 15, 48, 22);
     rect($cv, 8, 34, 48, 41);
-});
-
-icon('done', sub {
-    my $cv = shift;
-    seg($cv, 9, 30, 22, 43, 7);
-    seg($cv, 22, 43, 48, 12, 7);
 });
 
 icon('moves', sub {

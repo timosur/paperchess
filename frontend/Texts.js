@@ -30,7 +30,6 @@ var homePlay = "Play";
 var homePractice = "Practice";
 var homeGames = "Games";
 var newGameOrLichess = "Stockfish or Lichess";
-var noGamesYet = "No games yet";
 var playTitle = "Play";
 var setupTitle = "New game";
 var practiceTitle = "Practice";
@@ -110,7 +109,6 @@ function pageLine(page, pages) {
 
 // The game screen's stepping row and the viewer (game-archive design decisions 5 and 6).
 var buttonMoves = "Moves";
-var buttonClose = "Close";
 var stepStart = "Start";
 var stepBack = "Previous";
 var stepForward = "Next";

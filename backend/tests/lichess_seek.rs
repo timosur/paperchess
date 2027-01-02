@@ -779,7 +779,7 @@ fn back_works_only_before_the_seek_request_and_only_cancel_after_it() {
     open_seek(&mut c);
     start_seek(&mut c, "10+5", false);
     until(&mut c, "the seek request", |_| rig.seek_requests() == 1);
-    // After the request: `seekBack` does nothing, the seek stays open.
+    // After the request: `back` does nothing, the seek stays open.
     send(&mut c, json!({"cmd": "back"}));
     assert_eq!(c.state()["screen"], "seek");
     assert_eq!(phase(&c), "waiting");
@@ -790,7 +790,7 @@ fn back_works_only_before_the_seek_request_and_only_cancel_after_it() {
         .is_none());
     send(&mut c, json!({"cmd":"seekCancel"}));
     assert!(rig.marker().is_none());
-    // Before the request (a fresh visit): `seekBack` leaves and `seekCancel` is ignored.
+    // Before the request (a fresh visit): `back` leaves and `seekCancel` is ignored.
     send(&mut c, json!({"cmd": "back"}));
     assert_eq!(c.state()["screen"], "setup");
     send(&mut c, json!({"cmd":"play"}));
