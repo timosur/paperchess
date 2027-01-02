@@ -45,7 +45,7 @@ for c in w b; do for p in K Q R B N P; do pieces="$pieces piece-$c$p.png"; done;
 # The game screen's own pictures (game-screen-players; scripts/make-art.pl and the renders of
 # docs/packaging.md): avatars, icons and the captured pieces.
 art="avatar-engine.png avatar-person.png"
-for i in moves takeback resign flip board board-off restart abort draw; do art="$art $i.png"; done
+for i in moves takeback resign flip board board-off restart abort draw back previous next play practice games; do art="$art $i.png"; done
 for c in w b; do for p in Q R B N P; do art="$art small-$c$p.png"; done; done
 
 check_qrc() { # qrc
