@@ -244,5 +244,5 @@ The menu SHALL have a `Puzzles` button that opens the `Puzzles` screen of `local
 
 #### Scenario: Layout with the new button
 
-- **WHEN** the menu is rendered at 1404×1872 with a game in progress and with none, together with `Recent games` of `game-archive` and `Play on Lichess` of `lichess-play`
+- **WHEN** the menu is rendered at 1404×1872 with a game in progress and with none: `Puzzles` and `Openings` on Practice, with a game in progress and with none
 - **THEN** all its parts are visible, nothing overlaps, no text is cut off, and no part moves between the two
