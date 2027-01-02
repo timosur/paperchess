@@ -266,12 +266,13 @@ Rectangle {
         // switch the USB port, and Restart engine while the engine is stopped. The exit is the
         // header's Back button.
         readonly property int shown: 4 + (screen.boardAvailable ? 1 : 0) + (screen.engineStopped ? 1 : 0)
-        readonly property real buttonWidth: (width - 12 * (shown - 1)) / shown
+        // Integer widths that with the 12 px gaps fill the row exactly.
+        readonly property var widths: Geo.buttonRowWidths(width, shown, 12)
 
         // Inactive until a move was played.
         ScreenButton {
             objectName: "button-moves"
-            width: buttons.buttonWidth
+            width: buttons.widths[0]
             height: buttons.height
             label: Texts.buttonMoves
             icon: "moves.png"
@@ -284,7 +285,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "button-takeBack"
-            width: buttons.buttonWidth
+            width: buttons.widths[1]
             height: buttons.height
             label: Texts.buttonTakeBack
             icon: "takeback.png"
@@ -295,7 +296,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "button-resign"
-            width: buttons.buttonWidth
+            width: buttons.widths[2]
             height: buttons.height
             label: Texts.buttonResign
             icon: "resign.png"
@@ -305,7 +306,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "button-flip"
-            width: buttons.buttonWidth
+            width: buttons.widths[3]
             height: buttons.height
             label: Texts.buttonFlip
             icon: "flip.png"
@@ -317,7 +318,7 @@ Rectangle {
         ScreenButton {
             objectName: "button-board"
             visible: screen.boardAvailable
-            width: visible ? buttons.buttonWidth : 0
+            width: visible ? buttons.widths[Math.min(4, buttons.shown - 1)] : 0
             height: buttons.height
             label: screen.boardState === "disconnected" ? Texts.buttonConnectBoard : Texts.buttonDisconnectBoard
             icon: screen.boardState === "disconnected" ? "board.png" : "board-off.png"
@@ -330,7 +331,7 @@ Rectangle {
         ScreenButton {
             objectName: "button-restartEngine"
             visible: screen.engineStopped
-            width: visible ? buttons.buttonWidth : 0
+            width: visible ? buttons.widths[Math.min(5, buttons.shown - 1)] : 0
             height: buttons.height
             label: Texts.buttonRestartEngine
             icon: "restart.png"
@@ -352,7 +353,9 @@ Rectangle {
         // `Mistakes`, `Analyse` and `Export` are all there); the look at the running game has
         // five. The exit is the header's Back button.
         readonly property int archiveButtons: 6 + (screen.marksToo ? 1 : 0) + (screen.exportOffered ? 1 : 0)
-        readonly property real buttonWidth: (1356 - 12 * ((screen.mode === "archive" ? archiveButtons : 5) - 1)) / (screen.mode === "archive" ? archiveButtons : 5)
+        readonly property int shown: screen.mode === "archive" ? archiveButtons : 5
+        // Integer widths that with the 12 px gaps fill the 1356 px row exactly.
+        readonly property var widths: Geo.buttonRowWidths(width, shown, 12)
         x: 24
         y: screen.buttonRowTop
         width: 1356
@@ -360,7 +363,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "step-start"
-            width: stepButtons.buttonWidth
+            width: stepButtons.widths[0]
             height: stepButtons.height
             label: Texts.stepStart
             active: screen.viewPly > 0
@@ -372,7 +375,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "step-previous"
-            width: stepButtons.buttonWidth
+            width: stepButtons.widths[1]
             height: stepButtons.height
             label: Texts.stepBack
             icon: "previous.png"
@@ -385,7 +388,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "step-next"
-            width: stepButtons.buttonWidth
+            width: stepButtons.widths[2]
             height: stepButtons.height
             label: Texts.stepForward
             icon: "next.png"
@@ -399,7 +402,7 @@ Rectangle {
         // In the running game `End` also leaves, so it works at the last move too.
         ScreenButton {
             objectName: "step-end"
-            width: stepButtons.buttonWidth
+            width: stepButtons.widths[3]
             height: stepButtons.height
             label: Texts.stepEnd
             active: screen.mode === "look" || screen.viewPly < screen.viewPlies
@@ -411,7 +414,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "step-flip"
-            width: stepButtons.buttonWidth
+            width: stepButtons.widths[4]
             height: stepButtons.height
             label: Texts.buttonFlip
             onClicked: screen.send({
@@ -423,7 +426,7 @@ Rectangle {
         ScreenButton {
             objectName: "step-mistakes"
             visible: screen.mode === "archive" && screen.marksToo
-            width: visible ? stepButtons.buttonWidth : 0
+            width: visible ? stepButtons.widths[Math.min(5, stepButtons.shown - 1)] : 0
             height: stepButtons.height
             label: Texts.analysisMistakes
             onClicked: screen.send({
@@ -435,7 +438,7 @@ Rectangle {
         ScreenButton {
             objectName: "step-analysis"
             visible: screen.mode === "archive"
-            width: visible ? stepButtons.buttonWidth : 0
+            width: visible ? stepButtons.widths[Math.min(6, stepButtons.shown - 1)] : 0
             height: stepButtons.height
             label: screen.analysisButton === "stop" ? Texts.analysisStop : (screen.analysisButton === "mistakes" ? Texts.analysisMistakes : Texts.analysisAnalyse)
             active: screen.analysisInfo !== null && screen.viewPlies > 0 && (screen.analysisButton !== "analyse" || screen.analysisInfo.canStart)
@@ -448,7 +451,7 @@ Rectangle {
         ScreenButton {
             objectName: "step-export"
             visible: screen.mode === "archive" && screen.exportOffered
-            width: visible ? stepButtons.buttonWidth : 0
+            width: visible ? stepButtons.widths[Math.min(7, stepButtons.shown - 1)] : 0
             height: stepButtons.height
             label: Texts.buttonExport
             onClicked: screen.send({
@@ -469,10 +472,11 @@ Rectangle {
         y: screen.buttonRowTop
         width: 1356
         height: screen.buttonRowHeight
+        readonly property var widths: Geo.buttonRowWidths(width, 6, 12)
 
         ScreenButton {
             objectName: "marks-list"
-            width: (marksButtons.width - 60) / 6
+            width: marksButtons.widths[0]
             height: marksButtons.height
             label: Texts.marksList
             onClicked: screen.send({
@@ -482,7 +486,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "marks-previous"
-            width: (marksButtons.width - 60) / 6
+            width: marksButtons.widths[1]
             height: marksButtons.height
             label: Texts.marksPrevious
             active: screen.markIndex > 0
@@ -494,7 +498,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "marks-next"
-            width: (marksButtons.width - 60) / 6
+            width: marksButtons.widths[2]
             height: marksButtons.height
             label: Texts.marksNext
             active: screen.markIndex >= 0 && screen.markIndex < screen.markCount - 1
@@ -506,7 +510,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "marks-previous-move"
-            width: (marksButtons.width - 60) / 6
+            width: marksButtons.widths[3]
             height: marksButtons.height
             label: Texts.stepBack
             icon: "previous.png"
@@ -519,7 +523,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "marks-next-move"
-            width: (marksButtons.width - 60) / 6
+            width: marksButtons.widths[4]
             height: marksButtons.height
             label: Texts.stepForward
             icon: "next.png"
@@ -532,7 +536,7 @@ Rectangle {
 
         ScreenButton {
             objectName: "marks-flip"
-            width: (marksButtons.width - 60) / 6
+            width: marksButtons.widths[5]
             height: marksButtons.height
             label: Texts.buttonFlip
             onClicked: screen.send({
@@ -562,7 +566,7 @@ Rectangle {
             objectName: "evalFill"
             x: 3
             y: 3
-            width: evalBar.fill
+            width: Math.round(evalBar.fill)
             height: evalBar.height - 6
             color: "black"
         }
@@ -572,9 +576,9 @@ Rectangle {
             id: numberBox
 
             objectName: "evalNumber"
-            x: evalBar.inside ? 3 + evalBar.fill - number.width - 14 : 3 + evalBar.fill + 6
+            x: Math.round(evalBar.inside ? 3 + evalBar.fill - number.width - 14 : 3 + evalBar.fill + 6)
             y: 5
-            width: number.width + 8
+            width: Math.round(number.width + 8)
             height: evalBar.height - 10
             color: "white"
 

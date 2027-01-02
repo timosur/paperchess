@@ -185,7 +185,8 @@ TestCase {
             for (let j = i + 1; j < shown.length; j++) {
                 const [, a] = shown[i];
                 const [, b] = shown[j];
-                verify(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, shown[i][0] + " overlaps " + shown[j][0]);
+                // Neighbouring rows overlap by 3 px: their borders share one line.
+                verify(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y + 3 || b.y + b.height <= a.y + 3, shown[i][0] + " overlaps " + shown[j][0]);
             }
         }
         for (let i = 0; i < 8; i++) {
@@ -202,6 +203,18 @@ TestCase {
             verify(!text.truncated);
         }
         verify(H.find(list, "headerTitle").contentWidth <= 1260);
+    }
+
+    // icon-set: stacked rows are placed at `top + i*(height-3)`, so neighbouring borders overlap
+    // into one 3 px line while each row keeps its full height as touch area.
+    function test_stacked_rows_share_one_line() {
+        const list = makeList(page(8, 1, 2));
+        for (let i = 0; i < 8; i++) {
+            const r = H.find(list, "recent-row-" + i);
+            compare(r.height, 150, "row " + i);
+            if (i > 0)
+                compare(r.y, H.find(list, "recent-row-" + (i - 1)).y + 150 - 3, "row " + i);
+        }
     }
 
     // The longest row texts still fit in two lines.

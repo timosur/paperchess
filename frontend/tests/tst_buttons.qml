@@ -95,8 +95,8 @@ TestCase {
 
     // Spec scenario "Six and seven buttons"
     function test_six_and_seven_buttons_keep_every_label_whole() {
-        const cases = [["idle", true, 5, 261.6], ["stopped", true, 6, 216]];
-        for (const [engine, board, count, width] of cases) {
+        const cases = [["idle", true, 5], ["stopped", true, 6]];
+        for (const [engine, board, count] of cases) {
             const screen = makeScreen(H.state({
                     "boardAvailable": board,
                     "board": "connected",
@@ -107,8 +107,8 @@ TestCase {
                 const b = H.find(screen, "button-" + name);
                 if (!b.visible)
                     continue;
+                compare(b.width, count === 5 ? [262, 262, 262, 261, 261][shown] : 216, name);
                 shown++;
-                verify(Math.abs(b.width - width) < 0.01, name + " " + b.width);
                 verify(b.width >= 120 && b.height >= 100, name);
                 const text = labelOf(b);
                 verify(!text.truncated, name + " is cut off");
@@ -200,6 +200,42 @@ TestCase {
         verify(!icon(plain).visible);
         compare(labelOf(plain).font.pixelSize, 34);
         compare(labelOf(plain).anchors.topMargin, 8);
+    }
+
+    // icon-set: one border width of 3 px on every button, dialog, panel, picker and list row.
+    function test_borders_are_3_px() {
+        const plain = createTemporaryObject(buttonComponent, testCase, {
+                "label": "Back"
+            });
+        compare(plain.border.width, 3);
+        const inactive = createTemporaryObject(buttonComponent, testCase, {
+                "label": "Back",
+                "active": false
+            });
+        compare(inactive.border.width, 3);
+        compare(String(inactive.border.color), "#909090");
+        const screen = makeScreen(H.state({
+                "gameInProgress": true
+            }));
+        compare(H.find(screen, "confirmResign").children[1].border.width, 3);
+        compare(H.find(screen, "gameOverPanel").children[1].border.width, 3);
+        const picker = H.find(screen, "promotionPicker");
+        compare(picker.children[1].border.width, 3);
+        compare(H.find(picker, "promotion-q").border.width, 3);
+        const recent = createTemporaryObject(recentComponent, testCase, {
+                "backend": (() => {
+                    const f = createTemporaryObject(fakeComponent, testCase);
+                    f.state = H.stateFor("recent");
+                    return f;
+                })()
+            });
+        compare(H.find(recent, "recent-row-0").border.width, 3);
+    }
+
+    Component {
+        id: recentComponent
+
+        RecentScreenWithHeader {}
     }
 
     // The confirmation of `Resign` is unchanged: `Resign` and `Cancel`, over the screen.

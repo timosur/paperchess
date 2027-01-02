@@ -267,14 +267,23 @@ Rectangle {
     // How many of the row's buttons are shown, and their width: Resign or Abort, Offer draw,
     // Flip board, and Connect board where the tablet can switch the USB port.
     readonly property int rowCount: screen.asking ? 2 : (screen.canDone ? 0 : 3 + (screen.boardAvailable ? 1 : 0))
-    readonly property real rowWidth: (1356 - 12 * (Math.max(rowCount, 1) - 1)) / Math.max(rowCount, 1)
+    // Integer widths that with the 12 px gaps fill the 1356 px row exactly.
+    readonly property var rowWidths: Geo.buttonRowWidths(1356, Math.max(rowCount, 1), 12)
+
+    // The x of the row's k-th button.
+    function buttonX(k) {
+        let x = 24;
+        for (let i = 0; i < k; i++)
+            x += rowWidths[i] + 12;
+        return x;
+    }
 
     ScreenButton {
         objectName: "game-resign"
         visible: !screen.canDone && !screen.asking && !screen.canAbort
         x: 24
         y: screen.buttonRowTop
-        width: screen.rowWidth
+        width: screen.rowWidths[0]
         height: screen.buttonRowHeight
         label: Texts.gameResign
         icon: "resign.png"
@@ -287,7 +296,7 @@ Rectangle {
         visible: !screen.canDone && !screen.asking && screen.canAbort
         x: 24
         y: screen.buttonRowTop
-        width: screen.rowWidth
+        width: screen.rowWidths[0]
         height: screen.buttonRowHeight
         label: Texts.gameAbort
         icon: "abort.png"
@@ -297,9 +306,9 @@ Rectangle {
     ScreenButton {
         objectName: "game-draw"
         visible: !screen.canDone && !screen.asking
-        x: 24 + (screen.rowWidth + 12)
+        x: screen.buttonX(1)
         y: screen.buttonRowTop
-        width: screen.rowWidth
+        width: screen.rowWidths[1]
         height: screen.buttonRowHeight
         label: Texts.gameOfferDraw
         icon: "draw.png"
@@ -312,9 +321,9 @@ Rectangle {
     ScreenButton {
         objectName: "game-flip"
         visible: !screen.canDone && !screen.asking
-        x: 24 + 2 * (screen.rowWidth + 12)
+        x: screen.buttonX(2)
         y: screen.buttonRowTop
-        width: screen.rowWidth
+        width: screen.rowWidths[2]
         height: screen.buttonRowHeight
         label: Texts.buttonFlip
         icon: "flip.png"
@@ -326,9 +335,9 @@ Rectangle {
     ScreenButton {
         objectName: "game-board"
         visible: !screen.canDone && !screen.asking && screen.boardAvailable
-        x: 24 + 3 * (screen.rowWidth + 12)
+        x: screen.buttonX(3)
         y: screen.buttonRowTop
-        width: screen.rowWidth
+        width: screen.rowWidths[3]
         height: screen.buttonRowHeight
         label: screen.boardState === "disconnected" ? Texts.buttonConnectBoard : Texts.buttonDisconnectBoard
         icon: screen.boardState === "disconnected" ? "board.png" : "board-off.png"

@@ -126,7 +126,7 @@ Rectangle {
             objectName: "recent-row-" + index
             visible: game !== null
             x: 72
-            y: screen.rowsTop + index * screen.rowHeight
+            y: screen.rowsTop + index * (screen.rowHeight - 3)
             width: 1260
             height: screen.rowHeight
             color: "white"

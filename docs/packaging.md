@@ -11,7 +11,7 @@ section 10).
 
 ```text
 manifest.json            id "paperchess", name "Paperchess", loadsBackend true, entry "/Main.qml"
-icon.png                 our own drawing (see below)
+icon.png                 Tabler Icons `chess-knight` (see below)
 resources.rcc            the compiled QML, JS and piece pictures of frontend/, nothing from frontend/tests/
 backend/entry            POSIX sh wrapper (backend/entry in the repository)
 backend/paperchess       the backend, built for armv7-unknown-linux-gnueabihf or aarch64-unknown-linux-gnu
@@ -131,9 +131,9 @@ the real one behaves so on a tablet is Manual 4.1 of the `multi-device` change.
 
 ## The icon
 
-`package/icon.png` is drawn by `scripts/make-icon.pl` (core Perl, `Compress::Zlib`): a 128×128
-greyscale chessboard with a black frame. It is our own work, no third-party art; run
-`perl scripts/make-icon.pl package/icon.png` to make it again.
+`package/icon.png` is the Tabler Icons `chess-knight` (filled), rendered by `scripts/make-icons.sh`
+to a 128×128 greyscale PNG, black on white (see "The icons" below). Run
+`scripts/make-icons.sh` to make it again.
 
 ## The pieces
 
@@ -156,12 +156,31 @@ done
 
 The captured pieces of the player bars are the same drawings at 36×36 px
 (`frontend/small-<colour><piece>.png`, queen, rook, bishop, knight and pawn of both colours), made
-the same way with `--output-width 36 --output-height 36`. The avatars (`avatar-engine`,
-`avatar-person`, 72×72) and the icons of the buttons (56×56: `back`, `previous`, `next` for the header and the step buttons, `play`, `practice`, `games` for the group buttons, and the rest) are our own work, drawn by
-`perl scripts/make-art.pl frontend` (core Perl only) and committed; `scripts/check-art.pl` checks
-their sizes and content as part of `make check`. The board pieces and the captured pieces in the
-sandbox were rendered with `resvg`, not `cairosvg`; the icons and avatars are drawn by
-`scripts/make-art.pl`.
+the same way with `--output-width 36 --output-height 36`.
+
+## The icons
+
+The avatars (`avatar-engine` = Tabler `robot`, `avatar-person` = Tabler `user`, 72×72, black on
+white, 8-bit greyscale) and the icons of the buttons (56×56, black on transparent: `back` =
+`arrow-left`, `previous` = `player-skip-back`, `next` = `player-skip-forward`, `play` =
+`player-play`, `practice` = `target`, `games` = `chess`, `moves` = `list`, `takeback` =
+`arrow-back-up`, `resign` = `flag`, `flip` = `arrows-up-down`, `restart` = `rotate-clockwise`,
+`abort` = `circle-x`, `draw` = `equal`, `board` = `plug-connected`, `board-off` =
+`plug-connected-x`) are from Tabler Icons v3.65.0
+(<https://github.com/tabler/tabler-icons>, npm `@tabler/icons` 3.65.0), licensed MIT, Copyright
+(c) 2020-2026 Paweł Kuna; the used SVG files and the licence are in `assets/icons/`. They are
+rendered by `scripts/make-icons.sh` (POSIX sh, `resvg`) and committed; `scripts/check-art.pl`
+checks their sizes and content as part of `make check`. To make them again, on a Mac with
+`cargo install resvg --locked`:
+
+```sh
+scripts/make-icons.sh          # resvg from PATH
+```
+
+(in the sandbox: `cargo install resvg --locked --root /tmp/resvg` first, then
+`PATH=/tmp/resvg/bin:$PATH scripts/make-icons.sh`). The board pieces and the captured pieces in
+the sandbox were rendered with `resvg`, not `cairosvg`; the icons and avatars are rendered by
+`scripts/make-icons.sh` too.
 
 ## The wrapper
 

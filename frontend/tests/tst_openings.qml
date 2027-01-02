@@ -97,8 +97,10 @@ TestCase {
             }, extra || {}));
     }
 
-    function overlap(a, b) {
-        return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    function overlap(a, b, tol) {
+        // Neighbouring list rows overlap by 3 px: their borders share one line.
+        tol = tol || 0;
+        return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height - tol && b.y < a.y + a.height - tol;
     }
 
     function noOverlap(root, names) {
@@ -110,8 +112,10 @@ TestCase {
             });
         for (let i = 0; i < items.length; i++) {
             verify(items[i].x >= 0 && items[i].y >= 0 && items[i].x + items[i].width <= root.width && items[i].y + items[i].height <= root.height, names[i] + " is outside the screen");
-            for (let j = i + 1; j < items.length; j++)
-                verify(!overlap(items[i], items[j]), names[i] + " overlaps " + names[j]);
+            for (let j = i + 1; j < items.length; j++) {
+                const rowPair = names[i].startsWith("openings-row-") && names[j].startsWith("openings-row-");
+                verify(!overlap(items[i], items[j], rowPair ? 3 : 0), names[i] + " overlaps " + names[j]);
+            }
         }
     }
 

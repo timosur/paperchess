@@ -557,7 +557,7 @@ TestCase {
                 "gameOver": true
             });
         compare(H.find(screen, "statusLine").text, "Checkmate — you win.");
-        compare(box(screen, "backButton"), [24, 4, 200, 140]);
+        compare(box(screen, "backButton"), [24, 12, 200, 121]);
         compare(H.find(screen, "backButton").label, "Back");
         for (const name of ["game-resign", "game-abort", "game-draw", "game-flip", "game-board"])
             verify(!H.find(screen, name).visible, name);

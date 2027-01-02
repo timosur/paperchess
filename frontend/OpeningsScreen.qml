@@ -107,7 +107,7 @@ Rectangle {
             objectName: "openings-row-" + index
             visible: opening !== null
             x: 72
-            y: screen.listTop + index * screen.rowHeight
+            y: screen.listTop + index * (screen.rowHeight - 3)
             width: 1260
             height: screen.rowHeight
             color: "white"

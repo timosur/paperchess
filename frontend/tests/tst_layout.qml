@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
 import "Helpers.js" as H
+import "../GameGeometry.js" as Geo
 
 TestCase {
     id: testCase
@@ -125,21 +126,22 @@ TestCase {
 
     // Spec scenarios "A tablet without the role file" and "A reMarkable 2"
     function test_button_row_shares_its_width_by_the_visible_buttons() {
-        const cases = [[true, "idle", 5, 261.6], [false, "idle", 4, 330], [false, "stopped", 5, 261.6], [true, "stopped", 6, 216]];
-        for (const [available, engine, count, width] of cases) {
+        const cases = [[true, "idle", 5], [false, "idle", 4], [false, "stopped", 5], [true, "stopped", 6]];
+        for (const [available, engine, count] of cases) {
             const screen = makeScreen(H.state({
                     "boardAvailable": available,
                     "engine": engine
                 }));
             compare(H.find(screen, "button-board").visible, available);
+            const widths = Geo.buttonRowWidths(1356, count, 12);
             let shown = 0;
             for (const name of ["moves", "takeBack", "resign", "flip", "board", "restartEngine"]) {
                 const b = H.find(screen, "button-" + name);
                 if (!b.visible)
                     continue;
-                shown++;
-                verify(Math.abs(b.width - width) < 0.01, name + " " + b.width);
+                compare(b.width, widths[shown], name);
                 verify(b.height >= 100 && b.width >= 120, name);
+                shown++;
             }
             compare(shown, count);
         }
@@ -246,5 +248,41 @@ TestCase {
     function test_the_move_list_does_not_coast_after_a_flick() {
         const list = H.find(makeScreen(H.state({})), "moveList");
         verify(list.flickDeceleration >= 100000);
+    }
+
+    // The button rows split 1356 px into integer widths that with the 12 px gaps fill x 24–1380
+    // exactly, for 4 to 8 buttons.
+    function test_button_rows_have_integer_widths_that_fill_the_row() {
+        for (let count = 4; count <= 8; count++) {
+            const widths = Geo.buttonRowWidths(1356, count, 12);
+            compare(widths.length, count, count + " buttons");
+            let x = 24;
+            for (const w of widths) {
+                verify(Number.isInteger(w), count + " buttons: width " + w);
+                x += w + 12;
+            }
+            compare(x - 12, 1380, count + " buttons end at 1380");
+        }
+        // On the screen: 4, 5 and 6 visible buttons in the game screen's row.
+        const cases = [[false, "idle", 4], [true, "idle", 5], [true, "stopped", 6]];
+        for (const [available, engine, count] of cases) {
+            const screen = makeScreen(H.state({
+                    "boardAvailable": available,
+                    "engine": engine
+                }));
+            const row = H.find(screen, "buttons");
+            let x = 0;
+            let shown = 0;
+            for (const b of row.children) {
+                if (!b.visible)
+                    continue;
+                shown++;
+                verify(Number.isInteger(b.x) && Number.isInteger(b.width), b.objectName + " " + b.x + " " + b.width);
+                compare(b.x, x, b.objectName);
+                x += b.width + 12;
+            }
+            compare(shown, count);
+            compare(row.x + x - 12, 1380, count + " buttons end at 1380");
+        }
     }
 }
